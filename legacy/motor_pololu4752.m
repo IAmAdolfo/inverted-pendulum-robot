@@ -1,0 +1,65 @@
+function motor = motor_pololu4752(run_test)
+%motor_pololu4752 Specifications, derived coefficients, shaft model and motor-only test.
+%   m = motor_pololu4752(false); % Used by rover_setup; no figures
+%   m = motor_pololu4752(true);  % Check endpoints and plot torque/current vs output RPM
+% Source checked 2026-10-11: https://www.pololu.com/product/4752
+% Output-shaft quantities already include the gearbox. Do not gear them twice.
+if nargin<1, run_test=false; end
+motor.name='Pololu 4752';
+motor.gear_ratio=30;
+motor.rated_voltage=12;
+motor.no_load_rpm=330;
+motor.stall_torque_Nm=14*0.0980665;
+motor.stall_current=5.5;
+motor.no_load_current=0.2;
+motor.R=motor.rated_voltage/motor.stall_current;
+motor.omega0=motor.no_load_rpm*2*pi/60;
+motor.Kt=motor.stall_torque_Nm/motor.stall_current;
+motor.Ke=(motor.rated_voltage-motor.R*motor.no_load_current)/motor.omega0;
+motor.b=motor.Kt*motor.no_load_current/motor.omega0;
+% Empirical output-shaft fit: torque=Kt*I-b*omega, V=R*I+Ke*omega.
+% Kt and Ke are effective coefficients, not lossless equal SI constants.
+% Viscous loss is only an approximation, especially near zero speed.
+spec=motor;
+motor.evaluate=@(i,w,V,Imax) evaluate(i,w,V,Imax,spec);
+motor.current_for_torque=@(tau,w) (tau+spec.b*w)/spec.Kt;
+if run_test
+    assert(abs(motor.Kt*motor.stall_current-motor.stall_torque_Nm)<1e-10);
+    assert(abs(motor.Kt*motor.no_load_current-motor.b*motor.omega0)<1e-10);
+    assert(abs(motor.R*motor.no_load_current+motor.Ke*motor.omega0-12)<1e-10);
+    for w=[-motor.omega0/2 0 motor.omega0/2]
+        a=evaluate(100,w,12,0.25*motor.stall_current,spec);
+        z=evaluate(-100,-w,12,0.25*motor.stall_current,spec);
+        assert(abs(a.torque+z.torque)<1e-10);
+        assert(abs(a.voltage)<=12+1e-10);
+        assert(abs(a.current)<=0.25*motor.stall_current+1e-10);
+    end
+    rpm=linspace(0,motor.no_load_rpm,200);
+    w=rpm*2*pi/60;
+    current=(12-motor.Ke*w)/motor.R;
+    torque=motor.Kt*current-motor.b*w;
+    figure('Name',[motor.name ' motor-only test']);
+    subplot(2,1,1);plot(rpm,torque);grid on;
+    xlabel('Output speed [RPM]');ylabel('Torque [N m]');
+    title('12 V endpoint curve: NOT a continuous safe operating envelope');
+    subplot(2,1,2);plot(rpm,current);grid on;
+    xlabel('Output speed [RPM]');ylabel('Current [A]');
+    fprintf('%s: endpoint and signed-model checks passed.\n',motor.name);
+end
+end
+
+function out=evaluate(command,omega,Vmax,Imax,m)
+% Ideal fast signed current regulation, constrained by terminal voltage.
+% Assumes bidirectional drive and a bus that can absorb braking energy.
+lo=max(-Imax,(-Vmax-m.Ke*omega)/m.R);
+hi=min(Imax,( Vmax-m.Ke*omega)/m.R);
+if lo>hi
+    error('Motor:Overspeed','No feasible current: add driver/bus dynamics.');
+end
+out.current=min(hi,max(lo,command));
+out.voltage=m.R*out.current+m.Ke*omega;
+out.torque=m.Kt*out.current-m.b*omega;
+out.torque_min=m.Kt*lo-m.b*omega;
+out.torque_max=m.Kt*hi-m.b*omega;
+end
+

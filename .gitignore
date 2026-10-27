@@ -1,0 +1,25 @@
+# MATLAB temporary files
+*.asv
+*.autosave
+*.m~
+
+# MATLAB generated files
+*.mex*
+slprj/
+codegen/
+
+# Simulation generated outputs
+results/
+*.log
+
+# STM32 build outputs
+Debug/
+Release/
+build/
+*.elf
+*.bin
+*.hex
+*.map
+
+# VS Code local settings
+.vscode/
