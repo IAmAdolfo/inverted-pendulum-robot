@@ -1,4 +1,7 @@
 function [s,o]=lab_build(c,row)
+% Turns one experiment row into a complete setup plus sensor/timing options.
+% Rebuilding through rover_setup recalculates mass, inertia, radius and LQR weights.
+% Angles named in degrees are converted before entering the radian-based model.
 % Always rebuild derived parameters from INPUTS.
 b=rover_setup(false,c.motor,c.base);ov=c.base;
 o=struct('delay_samples',0,'noise_std',zeros(4,1),'initial_angular_rate',0);
@@ -12,6 +15,7 @@ for j=1:numel(names)
   case 'q_angle_multiplier',q(3)=v;
   case 'q_rate_multiplier',q(4)=v;
   case 'r_multiplier',rm=v;
+% Keep chassis and rod mass fixed when changing payload; update total mass too.
   case 'payload_kg'
    ov.m_load=v;ov.total_mass=b.M+b.m_rod+v;
   case 'initial_rate_deg_s',o.initial_angular_rate=v*pi/180;
@@ -24,6 +28,8 @@ for j=1:numel(names)
  end
 end
 assert(all(q>0)&&rm>0,'Weight multipliers must be positive.');
+% Since Q uses inverse squared scales, dividing a scale by sqrt(q)
+% multiplies its state penalty by q. The force scale applies the same rule to R.
 ov.state_scales=b.state_scales./sqrt(q);ov.force_scale=b.force_scale/sqrt(rm);
 s=rover_setup(false,c.motor,ov);
 if isfield(row,'delay_s')

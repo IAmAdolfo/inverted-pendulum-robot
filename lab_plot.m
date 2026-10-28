@@ -1,4 +1,7 @@
 function fig=lab_plot(folder,xname,yname,metric,filters)
+% Displays one exact two-axis slice of the results; it does not average repetitions.
+% Filter every other varying axis so each colored cell corresponds to one case.
+% Gray cells represent missing/error results, not successful recovery.
 %LAB_PLOT Exact-grid map. Filters required for additional varying axes.
 % lab_plot(folder,'wheel_diameter','initial_angle_deg','pass')
 % lab_plot(folder,'q_angle_multiplier','r_multiplier','settling_time_s', ...

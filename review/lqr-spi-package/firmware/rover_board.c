@@ -1,3 +1,6 @@
+/* Connects selected CubeMX timer/GPIO handles and sensor callbacks to RoverApp.
+   Compile-time binding flags keep unfinished wiring from being treated as valid.
+   The battery and stop callbacks are deliberately incomplete integration points. */
 #include "rover_board.h"
 #include "rover_board_map.h"
 #include <string.h>

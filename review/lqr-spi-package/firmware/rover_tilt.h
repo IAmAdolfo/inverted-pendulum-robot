@@ -1,3 +1,6 @@
+/* Mount configuration and persistent complementary-filter state.
+   correction_tau_s sets how quickly accelerometer tilt corrects gyro integration;
+   it is not the control sample period. valid and calibrated must both be checked. */
 #ifndef ROVER_TILT_H
 #define ROVER_TILT_H
 #include <stdbool.h>

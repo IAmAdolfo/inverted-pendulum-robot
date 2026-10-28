@@ -1,3 +1,6 @@
+/* Mock sensor tests exercise this project's transport framing, including
+   accelerometer dummy bytes and CS release on failures. Fake Bosch functions
+   do not validate the real sensor configuration sequence on physical hardware. */
 /* Fake Bosch API and SPI slave: tests OUR adapter's wire framing and fault
    paths. This is not a substitute for testing the Bosch driver on real silicon. */
 #include "mex.h"

@@ -1,4 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
+# Project-owned build entry point. The CubeMX subdirectory supplies the current
+# generated sources; the empty user sections below are integration extension points.
+# Merely storing review code elsewhere in the repository does not compile it here.
 
 #
 # This file is generated only once,
@@ -44,11 +47,14 @@ target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
 
 # Add sources to executable
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
+    # Add each approved Core/Src implementation here after copying it into place.
+    # Host tests and MATLAB code must never be included in the STM32 target.
     # Add user sources here
 )
 
 # Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
+    # Additional header directories go here; this does not compile their .c files.
     # Add user defined include paths
 )
 

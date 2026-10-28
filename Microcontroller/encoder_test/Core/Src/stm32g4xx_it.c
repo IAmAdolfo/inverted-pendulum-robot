@@ -51,6 +51,9 @@
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+/* Interrupt entry points are connected by the startup vector table.
+   There is no TIM2 encoder ISR here: hardware counts while main reads CNT.
+   Fault handlers halt; they do not yet implement an independent motor stop. */
 
 /* USER CODE END 0 */
 
@@ -183,6 +186,8 @@ void PendSV_Handler(void)
 void SysTick_Handler(void)
 {
   /* USER CODE BEGIN SysTick_IRQn 0 */
+/* Advance the HAL timebase used by HAL_GetTick and HAL_Delay.
+   Blocking this interrupt prevents the polling delay from completing normally. */
 
   /* USER CODE END SysTick_IRQn 0 */
   HAL_IncTick();
@@ -204,6 +209,8 @@ void SysTick_Handler(void)
 void EXTI15_10_IRQHandler(void)
 {
   /* USER CODE BEGIN EXTI15_10_IRQn 0 */
+/* Forward the shared external-interrupt group to the Nucleo user-button handler.
+   This is button handling, not an encoder edge measurement or an arm command. */
 
   /* USER CODE END EXTI15_10_IRQn 0 */
   BSP_PB_IRQHandler(BUTTON_USER);

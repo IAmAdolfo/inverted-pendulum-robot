@@ -1,3 +1,6 @@
+/* Board callbacks separate wiring and sensor acquisition from control scheduling.
+   RoverApp owns persistent counters, reference, command diagnostics and arm/fault state.
+   Use the same object on each call; do not recreate it every control period. */
 #ifndef ROVER_STM32_H
 #define ROVER_STM32_H
 #include "main.h"

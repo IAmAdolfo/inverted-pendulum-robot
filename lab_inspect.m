@@ -1,4 +1,7 @@
 function r=lab_inspect(folder,id)
+% Plots one previously saved run, including state and actuator histories.
+% Angles are converted to degrees for display only; the stored states use radians.
+% Use this after ranking to inspect saturation and transient behavior.
 % Inspect saved time histories without rerunning a simulation.
 a=load(fullfile(folder,'runs',sprintf('run_%05d.mat',id)));
 assert(isfield(a.record,'trace'),'No trace (error or save_traces=false).');r=a.record.trace;

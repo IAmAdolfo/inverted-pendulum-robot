@@ -1,4 +1,6 @@
 function test_presets
+% Runs a short first case for every preset and checks seeded noise reproducibility.
+% These are configuration smoke tests, not a full validation sweep of every case.
 names={'smoke','angle','wheel','tuning','battery','payload','geometry','traction','current','timing','noise','initial_state','validation'};
 for j=1:numel(names)
  c=lab_config(names{j});rows=lab_cases(c);[s,o]=lab_build(c,rows(1));

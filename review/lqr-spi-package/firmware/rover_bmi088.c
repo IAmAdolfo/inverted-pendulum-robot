@@ -1,3 +1,6 @@
+/* Adapts Bosch SensorAPI callbacks to STM32 SPI and manual chip selects.
+   Initialization is blocking with motors off; polling converts new raw samples
+   to SI units and passes them to the complementary tilt estimator. */
 #include "rover_bmi088.h"
 #include <string.h>
 #include <stdlib.h>
@@ -122,6 +125,8 @@ void rover_bmi088_poll(RoverBmi088 *b) {
         b->gyro[0]=raw.x*scale;b->gyro[1]=raw.y*scale;b->gyro[2]=raw.z*scale;
         b->gyro_ms=now;b->pending_gyro=true;
     }
+/* Require a fresh pair before advancing the estimator. Sequential polling
+      does not make accelerometer and gyro hardware-synchronized measurements. */
     if(b->pending_accel && b->pending_gyro) {
         if((uint32_t)(now-b->accel_ms)>10 || (uint32_t)(now-b->gyro_ms)>10) {
             b->tilt.valid=false;return;
@@ -131,6 +136,8 @@ void rover_bmi088_poll(RoverBmi088 *b) {
         b->pending_accel=b->pending_gyro=false;
     }
 }
+/* Return cached estimates without SPI traffic so the control callback stays
+      bounded. The caller still checks the returned timestamp for freshness. */
 bool rover_bmi088_snapshot(RoverBmi088 *b,float *theta,float *omega,uint32_t *stamp) {
     if(!b || !theta || !omega || !stamp || !b->initialized || !b->tilt.valid || !b->tilt.calibrated) return false;
     *theta=b->tilt.theta;*omega=b->tilt.omega;*stamp=b->tilt.last_ms;return true;

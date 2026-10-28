@@ -34,6 +34,9 @@ extern "C" {
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+/* Shared application declarations include HAL and Nucleo board support.
+   A pin-name macro below is only a label; GPIO initialization configures its mode.
+   Keep custom interfaces in separate headers or inside these USER CODE regions. */
 
 /* USER CODE END Includes */
 

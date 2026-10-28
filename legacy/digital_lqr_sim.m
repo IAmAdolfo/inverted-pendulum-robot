@@ -1,6 +1,11 @@
 function result = digital_lqr_sim(make_plots, fs, initial_angle_deg, setup)
+% Historical baseline used by the regression test; do not put legacy on the
+% active MATLAB path alongside model.
+% Each controller sample reads state, computes force, and converts it to a
+% held CURRENT target. ode45 evolves the nonlinear mechanics between samples.
+% For direct PWM drive, compare with review/.../matlab/simulate_voltage_hold.m.
 %DIGITAL_LQR_SIM Sampled outer LQR driving the configured nonlinear plant.
-% digital_lqr_sim;                       % setup defaults, Pololu
+% digital_lqr_sim;                       % setup defaults (goBILDA)
 % s=rover_setup(false,'gobilda');
 % r=digital_lqr_sim(true,100,10,s);
 % Pass [] for fs/angle to use setup defaults.
@@ -24,6 +29,8 @@ for j=1:numel(inputs)
 end
 s=rover_setup(true,setup.motor_choice,override);
 plant=rover_plant(s); A=plant.A;B=plant.B;Q=s.Q;R=s.R;
+% Solve the continuous-time force-input LQR design. Sampling this K later
+% does not turn it into a discrete-time LQR optimization.
 H=[A -B*(R\B');-Q -A'];
 [W,E]=eig(H);stable=real(diag(E))<0;
 assert(nnz(stable)==4,'Cannot identify LQR stable subspace.');
@@ -38,6 +45,8 @@ assert(all(real(eig(A-B*K))<0),'Ideal continuous loop unstable.');
 % samples the viscous loss acts on the continuously changing velocity.
 drag=s.motor_count*s.motor.b/s.wheel_radius^2;
 Ahold=A-B*[0 drag 0 0];
+% The augmented matrix exponential gives exact local zero-order-hold
+% linear dynamics. Pole magnitude below one is a local unsaturated diagnostic.
 T=expm([Ahold B;zeros(1,5)]*s.Ts);
 Ad=T(1:4,1:4);Bd=T(1:4,5);
 sampled_poles=eig(Ad+Bd*([0 drag 0 0]-K));
@@ -50,6 +59,8 @@ clock=(0:s.Ts:s.duration)';
 if clock(end)<s.duration,clock(end+1)=s.duration;end
 tc=cell(numel(clock)-1,1);xc=tc;dc=tc;
 x=s.x0;fell=false;fall_time=NaN;
+% Controller instants and ODE integration steps are different: feedback is
+% updated once here, while the plant advances through the whole sample interval.
 for k=1:numel(clock)-1
     requested=-K*(x-s.x_ref);
     command=plant.current_for_force(requested,x(2));
@@ -59,6 +70,8 @@ for k=1:numel(clock)-1
         mask=tt<te(1);tt=[tt(mask);te(1)];xx=[xx(mask,:);xe(1,:)];
         fell=true;fall_time=te(1);
     end
+% Log the held request alongside actual constrained actuator behavior
+% at every ODE output time, rather than assuming requested equals applied.
     dd=zeros(numel(tt),7);
     for j=1:numel(tt)
         a=plant.actuator(command,xx(j,2));

@@ -1,4 +1,7 @@
 function T=lab_table(folder)
+% Collects saved per-case records into a table without rerunning the physics.
+% Missing records stay pending; simulation exceptions stay visible as error rows.
+% NaN marks unavailable numerical results rather than a measured zero.
 a=load(fullfile(folder,'manifest.mat'));cases=a.manifest.cases;
 T=struct2table(cases);n=height(T);
 T.status=repmat("pending",n,1);T.failure_reason=strings(n,1);T.error_message=strings(n,1);

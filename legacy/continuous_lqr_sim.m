@@ -1,4 +1,8 @@
 function result = continuous_lqr_sim(make_plots, initial_angle_deg)
+% Historical force-limited continuous-feedback experiment, outside the active lab.
+% It expects plant.parameters.F_max; the current plant/setup do not define that
+% field, so this legacy entry point is not directly runnable with them.
+% Keep it as a reference; use START_HERE or the review voltage-hold simulation.
 %CONTINUOUS_LQR_SIM Original saturated LQR with continuous state feedback.
 %   continuous = continuous_lqr_sim;        % Simulate and plot
 %   continuous = continuous_lqr_sim(false); % Simulate without figures

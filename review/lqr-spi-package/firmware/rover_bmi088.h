@@ -1,3 +1,6 @@
+/* Sensor driver state persists across polls, including Bosch configuration,
+   latest accel/gyro timestamps and estimator calibration. accel[] is m/s^2;
+   gyro[] is rad/s; the snapshot exposes lean/rate after axis mapping. */
 #ifndef ROVER_BMI088_H
 #define ROVER_BMI088_H
 #include "main.h"

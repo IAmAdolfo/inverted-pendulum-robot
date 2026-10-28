@@ -1,3 +1,6 @@
+/* Historical force-feedback skeleton, not the installed STM32 controller.
+   Its zero gains, zero output limit and disabled flag are intentional placeholders.
+   There is no encoder reader, IMU estimator, motor model or PWM output here. */
 /*
  * Inverted Pendulum Rover — Controller
  *

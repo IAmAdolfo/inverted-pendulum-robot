@@ -1,3 +1,5 @@
+/* Host gateway: no arguments run self-tests; five inputs compare one control step
+   against MATLAB. mxArray conversion is test infrastructure, not STM32 firmware. */
 /* MATLAB-hosted C verification gateway; not installed on STM32. */
 #include "mex.h"
 #include "rover_control.h"

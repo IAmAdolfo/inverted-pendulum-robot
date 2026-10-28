@@ -1,3 +1,5 @@
+/* Fake timer/GPIO/time callbacks exercise arming and fault paths without motors.
+   Assertions cover output signs and stale/timing/stop handling on the host. */
 #include "mex.h"
 #include "rover_stm32.h"
 #include "rover_parameters.h"

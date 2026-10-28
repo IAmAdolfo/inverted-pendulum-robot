@@ -1,4 +1,7 @@
 function test_review_package(repo_root)
+% Builds a host MEX gateway, tests mocked HAL/SPI behavior, then checks 500
+% C-versus-MATLAB cases. The demo regenerates output files as part of the run.
+% This compiler executes on the PC; it does not build or flash the ARM firmware.
 here=fileparts(mfilename('fullpath')); pkg=fileparts(here);
 run_review_demo(repo_root);
 S=load(fullfile(pkg,'demo-output','voltage_hold_demo.mat')); c=S.c;
@@ -14,6 +17,8 @@ mex('-R2018a',['-I' fullfile(pkg,'demo-output')], ...
     '-outdir',fullfile(pkg,'tests'),'-output','rover_mex');
 oldpath=path; restore=onCleanup(@()path(oldpath));addpath(fullfile(pkg,'tests'));
 rover_mex();
+% Restore caller RNG state on exit. A fixed seed makes comparison failures
+% repeatable, while the tolerance allows C float versus MATLAB double rounding.
 oldrng=rng; restorerng=onCleanup(@()rng(oldrng));rng(4752);
 for k=1:500
     w=randn(1,2)*3;

@@ -1,4 +1,8 @@
 function motor = motor_pololu4752(run_test)
+% Historical copy; active experiments use the matching file under model/.
+% Fits a steady-state output-shaft motor model from stall and no-load endpoints.
+% Inputs to evaluate are signed current target [A], speed [rad/s], voltage [V],
+% and current bound [A]. This ideal current regulator is not MDD20A PWM firmware.
 %motor_pololu4752 Specifications, derived coefficients, shaft model and motor-only test.
 %   m = motor_pololu4752(false); % Used by rover_setup; no figures
 %   m = motor_pololu4752(true);  % Check endpoints and plot torque/current vs output RPM
@@ -12,6 +16,8 @@ motor.no_load_rpm=330;
 motor.stall_torque_Nm=14*0.0980665;
 motor.stall_current=5.5;
 motor.no_load_current=0.2;
+% At stall, back EMF is zero, so R is voltage/current. Kt converts current
+% to output torque; Ke models speed-dependent voltage; b fits no-load loss.
 motor.R=motor.rated_voltage/motor.stall_current;
 motor.omega0=motor.no_load_rpm*2*pi/60;
 motor.Kt=motor.stall_torque_Nm/motor.stall_current;
@@ -51,6 +57,8 @@ end
 function out=evaluate(command,omega,Vmax,Imax,m)
 % Ideal fast signed current regulation, constrained by terminal voltage.
 % Assumes bidirectional drive and a bus that can absorb braking energy.
+% Intersect the requested current range with the range the supply voltage
+% can produce at this speed. Reverse motion/current use the same signed equations.
 lo=max(-Imax,(-Vmax-m.Ke*omega)/m.R);
 hi=min(Imax,( Vmax-m.Ke*omega)/m.R);
 if lo>hi

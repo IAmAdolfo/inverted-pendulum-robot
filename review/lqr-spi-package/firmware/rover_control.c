@@ -1,3 +1,6 @@
+/* Hardware-independent calculations: count differences -> distance/speed ->
+   LQR force -> feasible force -> voltage/duty. This file calls no STM32 HAL.
+   Invalid inputs return a status and leave command output zeroed. */
 #include "rover_control.h"
 #include <math.h>
 #include <stddef.h>
@@ -27,6 +30,8 @@ bool rover_config_valid(const RoverConfig *c) {
 bool rover_encoder_init(RoverEncoder *e,uint32_t count,uint32_t arr,int sign) {
     if(!e || arr<1 || count>arr || (sign!=1 && sign!=-1)) return false;
     memset(e,0,sizeof(*e)); e->previous=count;
+/* Use 64 bits for ARR+1: a full 32-bit timer wraps at 2^32, which
+      cannot itself be represented in a uint32_t. */
     e->modulus=(uint64_t)arr+1u; e->sign=sign; return true;
 }
 bool rover_encoder_update(RoverEncoder *e,uint32_t count,float dt,const RoverConfig *c) {
@@ -40,6 +45,8 @@ bool rover_encoder_update(RoverEncoder *e,uint32_t count,float dt,const RoverCon
     if(2*d>m) d-=m;
     if(2*d<-m) d+=m;
     d*=e->sign;
+/* A raw timer value is not distance. Convert its signed change into wheel
+      radians, then multiply by radius; dividing by elapsed seconds gives speed. */
     float radians=(float)d*6.28318530718f/c->counts_per_rev;
     if(!isfinite(radians/dt) || fabsf(radians/dt)>c->max_wheel_rad_s) return false;
     if((d>0 && e->total_counts>INT64_MAX-d) ||
@@ -77,6 +84,8 @@ RoverStatus rover_force_to_pwm(const RoverConfig *c,float F,const float w[2],
         hi=fminf(hi,scale*(c->kt_Nm_A*ihi-c->viscous_Nm_s_rad*w[j]));
     }
     if(!isfinite(lo) || !isfinite(hi) || lo>hi) return ROVER_NO_FEASIBLE_FORCE;
+/* Build a temporary command and publish it only after every side is valid.
+      This prevents a half-calculated left/right command escaping on failure. */
     RoverCommand result={0};
     result.requested_force_N=F; result.feasible_min_N=lo; result.feasible_max_N=hi;
     result.limited_force_N=clip(F,lo,hi);

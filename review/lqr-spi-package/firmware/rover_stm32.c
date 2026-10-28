@@ -1,3 +1,6 @@
+/* Main-loop adapter between HAL peripherals and the hardware-independent controller.
+   It reads snapshots, checks timing, computes commands while disarmed, and only
+   applies PWM after explicit arming. Faults latch rather than automatically retry. */
 #include "rover_stm32.h"
 #include <math.h>
 #include <string.h>
@@ -57,6 +60,7 @@ bool rover_app_arm(RoverApp *a) {
     /* This does not establish physical readiness; operator must support upright. */
     if(fabsf(a->state.theta)>a->config.max_angle_rad*0.25f || fabsf(a->state.v)>0.05f ||
        fabsf(a->state.omega)>0.1f) return false;
+/* Balance about the position at arming, not necessarily the power-on origin. */
     a->reference=(RoverState){a->state.p,0,0,0};
     a->armed=true; return true;
 }
@@ -72,6 +76,8 @@ static bool apply(RoverApp *a,unsigned j,float duty) {
     }
     HAL_GPIO_WritePin(p->dir_port,p->dir_pin,direction>0?GPIO_PIN_SET:GPIO_PIN_RESET);
     uint32_t arr=__HAL_TIM_GET_AUTORELOAD(p->timer);
+/* PWM mode 1 uses ARR+1 timer ticks per cycle. Duty magnitude sets CCR;
+      the separate direction GPIO carries the physical voltage sign. */
     uint32_t compare=(uint32_t)lroundf(fabsf(physical)*(float)(arr+1u));
     __HAL_TIM_SET_COMPARE(p->timer,p->channel,compare);
     a->direction[j]=direction;
@@ -84,6 +90,8 @@ static bool apply(RoverApp *a,unsigned j,float duty) {
 void rover_app_poll(RoverApp *a) {
     if(!a || !a->initialized || a->fault) return;
     if(a->board.stop_requested()) { rover_app_fault(a); return; }
+/* Unsigned elapsed-time subtraction handles the millisecond tick wrapping.
+      Late polls fault rather than replaying missed updates with stale measurements. */
     uint32_t now=HAL_GetTick(), elapsed=now-a->last_ms;
     if(elapsed<a->period_ms) return;
     a->last_ms=now;
@@ -111,6 +119,8 @@ void rover_app_poll(RoverApp *a) {
         if(a->armed) rover_app_fault(a);
         return;
     }
+/* Average the two side measurements for straight-line rover translation.
+      This does not estimate yaw or detect slip of an unmeasured parallel motor. */
     a->state=(RoverState){(a->encoder[0].position_m+a->encoder[1].position_m)*0.5f,
         (a->encoder[0].velocity_m_s+a->encoder[1].velocity_m_s)*0.5f,theta,omega};
     float w[2]={a->encoder[0].velocity_m_s/a->config.radius_m,

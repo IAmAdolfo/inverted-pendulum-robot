@@ -1,3 +1,6 @@
+/* Converts mounted sensor axes into forward/up acceleration and pitch rate.
+   Stationary upright calibration estimates gyro bias and the zero-angle offset.
+   The complementary filter corrects slow gyro drift using gravity-based tilt. */
 #include "rover_tilt.h"
 #include <math.h>
 #include <string.h>
@@ -31,6 +34,8 @@ bool rover_tilt_update(RoverTilt *t,const float a[3],const float g[3],uint32_t m
         t->sum_g+=rate;t->sum_g2+=rate*rate;t->sum_forward+=af;t->sum_up+=au;
         t->calibration_samples++;
         if(t->calibration_samples<400) return false;
+/* The second moment minus mean squared estimates gyro variance. Excess
+      motion discards the calibration; a steady sample alone cannot prove true vertical. */
         float mean=t->sum_g/400;
         if(t->sum_g2/400-mean*mean>0.0004f) {
             RoverTiltConfig c=t->config;(void)rover_tilt_init(t,&c);return false;
@@ -42,6 +47,8 @@ bool rover_tilt_update(RoverTilt *t,const float a[3],const float g[3],uint32_t m
     if(delta==0 || delta>30) {t->valid=false;return false;}
     float dt=delta*0.001f;
     t->omega=rate-t->bias;
+/* Integrate bias-corrected angular rate first. Wrapped angle differences
+      make the accelerometer correction follow the shorter angular direction. */
     float predicted=wrap(t->theta+t->omega*dt);
     /* Norm gating rejects large acceleration, but cannot remove all horizontal
        acceleration errors. This is a starting complementary filter, not an EKF. */

@@ -1,4 +1,6 @@
 @echo off
+rem Compiles only the PC self-test executable; no board is connected or flashed.
+rem demo-output supplies example parameters; firmware keeps its invalid placeholder.
 rem Run from a Visual Studio x64 Native Tools command prompt.
 cd /d "%~dp0.."
 if not exist tests\build mkdir tests\build

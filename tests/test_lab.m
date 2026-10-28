@@ -1,4 +1,7 @@
 function test_lab
+% Regression checks for case construction, metrics, simulator parity and saved runs.
+% Temporary original_sim.m is removed on cleanup; experiment outputs go under results.
+% Assertions fail fast when numerical behavior or experiment bookkeeping changes.
 root=fileparts(fileparts(mfilename('fullpath')));addpath(root,fullfile(root,'model'));
 c=lab_config('wheel');cases=lab_cases(c);assert(numel(cases)==25);
 [s,~]=lab_build(c,cases(1));assert(abs(s.wheel_radius-.03)<1e-12);

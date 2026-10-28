@@ -1,3 +1,5 @@
+/* Minimal compatibility layer for the host tests; it is not the MATLAB API.
+   Never include this header in STM32 or a real MATLAB MEX build. */
 /* Native self-test shim only. Never put this folder on MATLAB/STM32 paths. */
 #ifndef NATIVE_MEX_SHIM_H
 #define NATIVE_MEX_SHIM_H

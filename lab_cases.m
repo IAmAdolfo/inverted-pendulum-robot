@@ -1,4 +1,6 @@
 function cases=lab_cases(c)
+% Expands each sweep axis into every combination, assigning stable case IDs.
+% These IDs name saved run files; max_runs prevents an accidental oversized sweep.
 % Cartesian grid in deterministic field order. Last axis varies fastest.
 names=fieldnames(c.axes);cases=struct('case_id',1);
 for j=1:numel(names)
