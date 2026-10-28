@@ -1,0 +1,23 @@
+    0.4919
+    0.3364
+    0.2618
+    0.8533
+
+Demo exported to demo-output; firmware placeholder unchanged.
+Building with 'Microsoft Visual C++ 2022 (C)'.
+MEX completed successfully.
+C core rollover, saturation, sign, invalid-input and timing tests passed.
+STM32 adapter host tests: arming, DIR signs, tilt, stale data, timing and stop passed.
+BMI088 SPI tests passed: CS selection/release, dummy bytes, bursts, modes 0/3, SI units, calibration and faults (mock Bosch API/slave).
+500 C/MATLAB LQR + force-to-PWM comparisons passed.
+Voltage-hold run: fell=1, current bound exceeded=0, local stable=1
+    initial_deg    duty_cap    force_cap_N    tilt_stop    model_failure    current_bound_exceeded    peak_current_A    final_position_m    final_velocity_m_s    final_theta_rad    final_omega_rad_s
+    ___________    ________    ___________    _________    _____________    ______________________    ______________    ________________    __________________    _______________    _________________
+
+         1           0.25           10            0              0                    0                  0.38027           4.2669e-07          -4.0905e-07          -7.5162e-08          2.8497e-07
+         5           0.25           10            1              0                    0                  0.51324              0.49191              0.33635               0.2618             0.85326
+        -5           0.25           10            1              0                    0                  0.51324             -0.49191             -0.33635              -0.2618            -0.85326
+         5              1          100            0              0                    0                    1.375           2.2174e-06          -2.1009e-06          -4.0108e-07          1.4998e-06
+        -5              1          100            0              0                    0                    1.375          -2.2174e-06           2.1009e-06           4.0108e-07         -1.4998e-06
+
+Full-duty cases are modeling comparisons, NOT hardware authorization or recommended limits.

@@ -1,0 +1,80 @@
+REVIEW FILE ONLY -- do not compile this whole file.
+Target: Microcontroller/encoder_test/Core/Src/main.c
+
+1. In USER CODE BEGIN Includes:
+
+#include "rover_parameters.h"
+#include "rover_board.h"
+
+2. In USER CODE BEGIN PV, add (keep encoder_count if you want a debugger watch):
+
+static RoverApp rover = {0};
+static RoverBoard rover_board;
+volatile uint32_t rover_arm_request = 0;
+volatile uint32_t rover_disarm_request = 0;
+
+3. In USER CODE BEGIN 2, REPLACE the existing TIM2 counter reset/start block:
+   CubeMX must already have called MX_GPIO_Init, MX_SPIx_Init, and all
+   encoder/PWM init functions. Both IMU chip-select outputs start HIGH.
+   rover_app_init starts both encoder timers. Do not start them twice.
+
+if (!rover_board_make(&rover_board) ||
+    !rover_app_init(&rover, &ROVER_CONFIG, &rover_board)) {
+    Error_Handler();
+}
+
+4. BSP serial/button initialization currently follows USER CODE 2. It may take
+   longer than one control period. At USER CODE BEGIN WHILE, BEFORE while(1), add:
+
+rover.last_ms = HAL_GetTick();
+
+5. Replace the contents of USER CODE BEGIN 3 (remove HAL_Delay(10)):
+
+rover_app_poll(&rover);
+if (rover_disarm_request) {
+    rover_disarm_request = 0;
+    rover_app_disarm(&rover);
+}
+if (rover_arm_request) {
+    rover_arm_request = 0;
+    (void)rover_app_arm(&rover);
+}
+encoder_count = __HAL_TIM_GET_COUNTER(&htim2);
+rover_board_poll();
+
+6. At the beginning of Error_Handler's USER CODE BEGIN Error_Handler_Debug,
+   BEFORE __disable_irq():
+
+rover_app_fault(&rover);
+
+7. No automatic arm call is supplied. After complete hardware review, set the
+   config hardware_reviewed flag true, collect valid sensor frames, then use an
+   explicit operator action to set rover_arm_request=1. Do not arm by default.
+   A debugger HALT is not a stop button; PWM can continue while the CPU is halted.
+   Any fault requires deliberate disarm/reinitialization; do not reset in a loop.
+
+8. Inspect these in the debugger/telemetry while DISARMED:
+   rover.status, rover.fault, rover.good_samples
+   rover.encoder[0/1].total_counts, position_m, velocity_m_s
+   rover.state, rover.command.requested_force_N, limited_force_N,
+   estimated_force_N, feasible_min_N, feasible_max_N, voltage_V, duty
+
+9. CMakeLists.txt: in the EXISTING target_sources(${CMAKE_PROJECT_NAME} PRIVATE ...)
+   add these paths (relative to Microcontroller/encoder_test):
+
+Core/Src/rover_control.c
+Core/Src/rover_stm32.c
+Core/Src/rover_board.c
+Core/Src/rover_tilt.c
+Core/Src/rover_bmi088.c
+Drivers/BMI08x/bmi08a.c
+Drivers/BMI08x/bmi08g.c
+Drivers/BMI08x/bmi08xa.c
+
+   Core/Inc is already in your generated include path. Link math library m if
+   the toolchain does not already include it (target_link_libraries(... m)).
+   Do not compile tests/, matlab/, main_insertions.c.txt, or legacy/controller.c.
+   Avoid -ffast-math; this implementation relies on isfinite rejecting bad data.
+   Add Drivers/BMI08x to target_include_directories; retain the Bosch LICENSE.
+   CubeMX must generate/enable the HAL SPI driver. SPI initialization must run
+   before rover_board_make, which performs blocking IMU startup with PWM off.

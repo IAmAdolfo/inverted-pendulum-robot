@@ -1,0 +1,5 @@
+C core rollover, saturation, sign, invalid-input and timing tests passed.
+STM32 adapter host tests: arming, DIR signs, tilt, stale data, timing and stop passed.
+BMI088 SPI tests passed: CS selection/release, dummy bytes, bursts, modes 0/3, SI units, calibration and faults (mock Bosch API/slave).
+Native host self-tests complete. No ARM build or hardware test.
+MATLAB initially failed in sandbox; the retry outside it passed. See test-results-matlab-spi.txt for the fresh run.
