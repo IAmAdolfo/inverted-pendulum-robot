@@ -1,0 +1,9 @@
+DEMONSTRATION ONLY: repository nominal geometry, four motors assumed.
+K = [-50 -65.36449527 -448.5639414 -130.5907094]
+Local voltage-hold pole radius: 0.984255368
+Tilt stop reached: 1
+Failure:
+Modeled peak current per motor: 0.51323504 A
+Between-sample current estimate exceeded command bound: 0
+Final [m m/s rad rad/s]: 0.491910535 0.336350436 0.261799388 0.853256056
+No hardware validation; exported header remains disarmed.

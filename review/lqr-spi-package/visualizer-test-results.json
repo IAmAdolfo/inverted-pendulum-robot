@@ -1,0 +1,49 @@
+{
+  "comparisons": [
+    {
+      "initial": 1,
+      "duty": 25,
+      "reason": "complete",
+      "end": 8,
+      "maxFinalStateError": 2.80568763522747e-15,
+      "peakCurrentError": 5.240030631625814e-12
+    },
+    {
+      "initial": 5,
+      "duty": 25,
+      "reason": "tilt",
+      "end": 1.4656212278362364,
+      "maxFinalStateError": 4.614031379190919e-12,
+      "peakCurrentError": 4.0090153419214403e-13
+    },
+    {
+      "initial": -5,
+      "duty": 25,
+      "reason": "tilt",
+      "end": 1.4656212278362364,
+      "maxFinalStateError": 4.614031379190919e-12,
+      "peakCurrentError": 4.0090153419214403e-13
+    },
+    {
+      "initial": 5,
+      "duty": 100,
+      "reason": "complete",
+      "end": 8,
+      "maxFinalStateError": 1.4753869538236607e-14,
+      "peakCurrentError": 0
+    },
+    {
+      "initial": -5,
+      "duty": 100,
+      "reason": "complete",
+      "end": 8,
+      "maxFinalStateError": 1.4753869538236607e-14,
+      "peakCurrentError": 0
+    }
+  ],
+  "playbackVerified": true,
+  "zeroGain": "Paused · 15° stop reached",
+  "validation": "Enter finite values within each field’s limits.",
+  "mobile320NoHorizontalOverflow": true,
+  "errors": []
+}
