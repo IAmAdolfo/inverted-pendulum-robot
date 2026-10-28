@@ -1,0 +1,85 @@
+"""Build and load the SAME C calculations used by the firmware review package.
+
+Only the Python standard library and Visual Studio C build tools are required.
+Every DLL is content-addressed so Windows never overwrites a loaded library.
+"""
+from pathlib import Path
+import ctypes as ct
+import hashlib
+import os
+import subprocess
+
+HERE = Path(__file__).resolve().parent
+FIRMWARE = HERE.parent / 'review/lqr-spi-package/firmware'
+SOURCES = [FIRMWARE/'rover_control.c', FIRMWARE/'rover_control.h',
+           HERE/'controller_parameters.h', HERE/'native_bridge.c']
+BUILD = HERE/'build'
+
+def fingerprint():
+    h = hashlib.sha256()
+    for p in SOURCES:
+        h.update(p.name.encode()); h.update(p.read_bytes())
+    return h.hexdigest()
+
+def compiler_setup():
+    # vswhere finds Community/Professional/BuildTools installations without
+    # requiring their compiler to be on the user's normal PATH.
+    pf = Path(os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)'))
+    vswhere = pf/'Microsoft Visual Studio/Installer/vswhere.exe'
+    if vswhere.exists():
+        result = subprocess.run([str(vswhere), '-latest', '-products', '*',
+            '-requires', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64',
+            '-property', 'installationPath'], capture_output=True, text=True, check=True)
+        if result.stdout.strip():
+            p = Path(result.stdout.strip())/'VC/Auxiliary/Build/vcvars64.bat'
+            if p.exists(): return p
+    p = Path(r'C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat')
+    if p.exists(): return p
+    raise RuntimeError('Install Visual Studio Build Tools with Desktop development with C++, then restart.')
+
+def build(force=False):
+    if os.name != 'nt': raise RuntimeError('This launcher currently supports Windows x64.')
+    stamp = fingerprint()
+    BUILD.mkdir(exist_ok=True)
+    dll = BUILD/('controller_'+stamp+'.dll')
+    if force and dll.exists():
+        # A loaded DLL cannot be overwritten on Windows. A fresh name also
+        # ensures an explicit rebuild really invokes the compiler.
+        import time
+        dll = BUILD/('controller_'+stamp+'_'+str(time.time_ns())+'.dll')
+    if not dll.exists():
+        setup = compiler_setup()
+        # Shell metacharacters inside quotes except % are fine; reject % and
+        # newlines because cmd expands variables even inside quoted arguments.
+        for p in [HERE,FIRMWARE,BUILD,setup]:
+            if any(c in str(p) for c in '%\r\n"'): raise RuntimeError('Move the repository to a path without percent signs or quotes.')
+        script = BUILD/'compile.cmd'
+        script.write_text('@echo off\ncall "'+str(setup)+'" >nul\nif errorlevel 1 exit /b 1\n'
+            'cl /nologo /LD /std:c11 /O2 /fp:precise /W3 '
+            '/I"'+str(FIRMWARE)+'" /I"'+str(HERE)+'" '
+            '"'+str(HERE/'native_bridge.c')+'" "'+str(FIRMWARE/'rover_control.c')+'" '
+            '/Fe:"'+str(dll)+'" /link /INCREMENTAL:NO\n', encoding='utf-8')
+        result = subprocess.run(['cmd.exe','/d','/c',str(script)],cwd=BUILD,
+            capture_output=True,text=True,timeout=90)
+        (BUILD/'last-build.txt').write_text(result.stdout+result.stderr,encoding='utf-8')
+        if result.returncode or not dll.exists():
+            raise RuntimeError('C build failed. Fix the source and rebuild.\n'+(result.stdout+result.stderr)[-6000:])
+    if fingerprint()!=stamp: raise RuntimeError('Source changed during compilation; rebuild again.')
+    return Controller(dll,stamp)
+
+class Controller:
+    def __init__(self,path,stamp):
+        self.stamp=stamp; self.dll=ct.CDLL(str(path))
+        ptr=ct.POINTER(ct.c_double)
+        self.dll.sim_config.argtypes=[ptr];self.dll.sim_config.restype=ct.c_int
+        self.dll.sim_control.argtypes=[ptr,ptr,ct.c_double,ptr];self.dll.sim_control.restype=ct.c_int
+        values=(ct.c_double*18)()
+        if not self.dll.sim_config(values): raise RuntimeError('Invalid controller_parameters.h configuration.')
+        self.K=list(values[:4])
+        names=['dt','radius','cpr','R','kt','ke','b','motors','current_cap','force_cap','duty_cap','angle_limit','battery_min','battery_max']
+        self.config=dict(zip(names,values[4:]))
+        if not 0.002<=self.config['dt']<=0.1: raise RuntimeError('PC simulator supports sample_s from 0.002 to 0.1 seconds.')
+    def step(self,x,battery,reference=(0,0,0,0)):
+        out=(ct.c_double*9)()
+        status=self.dll.sim_control((ct.c_double*4)(*x),(ct.c_double*4)(*reference),battery,out)
+        return status,list(out)

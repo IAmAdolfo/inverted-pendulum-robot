@@ -1,0 +1,90 @@
+/* Hardware-independent protocol/state machine; exercised by host C tests.
+   Encoder-derived p/v are authoritative: the PC may only supply virtual
+   theta/omega, a position reference, and an entered supply voltage. */
+#include "demo_core.h"
+#include "demo_config.h"
+#include <math.h>
+#include <string.h>
+static void put32(uint8_t *p,uint32_t v) { for(unsigned i=0;i<4;i++)p[i]=(uint8_t)(v>>(8*i)); }
+static uint32_t get32(const uint8_t *p) { return (uint32_t)p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24); }
+uint16_t demo_crc(const uint8_t *p,size_t n) {
+    uint16_t c=0xffff;
+    while(n--) { c^=(uint16_t)*p++<<8; for(unsigned i=0;i<8;i++)c=(uint16_t)((c<<1)^((c&0x8000)?0x1021:0)); }
+    return c;
+}
+void demo_encode(const DemoFrame *f,uint8_t out[64]) {
+    memset(out,0,64);out[0]='R';out[1]='V';out[2]=1;out[3]=f->type;
+    put32(out+4,f->seq);put32(out+8,f->ms);put32(out+12,f->flags);put32(out+16,f->count);
+    for(unsigned i=0;i<10;i++) { uint32_t u;memcpy(&u,&f->v[i],4);put32(out+20+i*4,u); }
+    uint16_t c=demo_crc(out,62);out[62]=(uint8_t)c;out[63]=(uint8_t)(c>>8);
+}
+bool demo_decode(const uint8_t in[64],DemoFrame *f) {
+    if(in[0]!='R'||in[1]!='V'||in[2]!=1||in[60]||in[61]||demo_crc(in,62)!=((uint16_t)in[62]|((uint16_t)in[63]<<8)))return false;
+    memset(f,0,sizeof(*f));f->type=in[3];f->seq=get32(in+4);f->ms=get32(in+8);f->flags=get32(in+12);f->count=get32(in+16);
+    for(unsigned i=0;i<10;i++) { uint32_t u=get32(in+20+i*4);memcpy(&f->v[i],&u,4); }
+    return true;
+}
+bool demo_core_init(DemoCore *s,uint32_t count,uint32_t ms) {
+    memset(s,0,sizeof(*s));s->tick=ms;s->battery=11.1f;
+    return rover_config_valid(&DEMO_CONFIG)&&rover_encoder_init(&s->enc,count,UINT32_MAX,DEMO_ENCODER_SIGN);
+}
+void demo_core_stop(DemoCore *s,unsigned fault) {
+    s->mode=0;s->applied=0;s->fault=fault;s->stop_seen=false;
+    memset(&s->cmd,0,sizeof(s->cmd));
+}
+void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
+    if(f->type!=1)return;
+    /* Any valid STOP is honored even if delayed; it never turns a motor on. */
+    if(f->flags==0) { demo_core_stop(s,0);s->stop_seen=true;return; }
+    /* Echo the latest board seq/time: old buffered packets cannot renew the
+       watchdog. Sequence comparison is modular across uint32 wrap. */
+    if((f->flags!=1&&f->flags!=2)||s->seq-f->seq>5u||now-f->ms>DEMO_TIMEOUT_MS)return;
+    if(s->have_reply && (f->seq-s->accepted_seq==0 || f->seq-s->accepted_seq>=0x80000000u))return;
+    s->have_reply=true;s->accepted_seq=f->seq;s->echo_ms=f->ms;
+    for(unsigned i=0;i<5;i++)if(!isfinite(f->v[i])) { demo_core_stop(s,4);return; }
+    if(fabsf(f->v[0])>DEMO_CONFIG.max_angle_rad || fabsf(f->v[1])>20 ||
+       f->v[2]<DEMO_CONFIG.battery_min_V || f->v[2]>DEMO_CONFIG.battery_max_V ||
+       fabsf(f->v[3]-s->enc.position_m)>2 || fabsf(f->v[4])>.030001f) { demo_core_stop(s,4);return; }
+    if(!DEMO_MOTOR_ALLOWED) { demo_core_stop(s,7);return; }
+    if(s->mode==0) {
+        if(!s->stop_seen)return; /* Faults require STOP before a new Run. */
+        s->fault=0;s->mode=f->flags;s->stop_seen=false;s->jog_start=now;
+    }
+    if(s->mode!=f->flags) { demo_core_stop(s,4);return; }
+    s->theta=f->v[0];s->omega=f->v[1];s->battery=f->v[2];s->reference=f->v[3];s->jog=f->v[4];
+}
+void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
+    uint32_t elapsed=now-s->tick;s->tick=now;s->seq++;
+    float dt=(float)elapsed*.001f;
+    if(elapsed<8||elapsed>12)demo_core_stop(s,2);
+    if(!rover_encoder_update(&s->enc,count,dt,&DEMO_CONFIG)) {
+        demo_core_stop(s,3);
+        /* Discard invalid delta without inventing travel; allow later recovery. */
+        s->enc.previous=count;s->enc.velocity_m_s=0;
+    }
+    /* 30 ms velocity low-pass; position always uses accumulated raw counts. */
+    float alpha=dt/(.03f+dt);s->velocity+=alpha*(s->enc.velocity_m_s-s->velocity);
+    if(s->mode && now-s->echo_ms>DEMO_TIMEOUT_MS)demo_core_stop(s,1);
+    if(s->mode==2) {
+        if(now-s->jog_start>=200u)demo_core_stop(s,0);
+        else s->applied=s->jog;
+    } else if(s->mode==1) {
+        RoverState x={s->enc.position_m,s->velocity,s->theta,s->omega};
+        RoverState ref={s->reference,0,0,0};
+        float w[2]={s->velocity/DEMO_CONFIG.radius_m,s->velocity/DEMO_CONFIG.radius_m};
+        RoverStatus status=rover_step(&DEMO_CONFIG,&x,&ref,w,s->battery,dt,&s->cmd);
+        if(status!=ROVER_OK)demo_core_stop(s,10+(unsigned)status);
+        else s->applied=s->cmd.duty[0];
+    }
+    memset(out,0,sizeof(*out));out->type=2;out->seq=s->seq;out->ms=now;out->count=count;
+    out->flags=(s->mode?1u:0u)|(DEMO_MOTOR_ALLOWED?2u:0u)|(s->cmd.saturated?4u:0u)|(s->mode==2?8u:0u)|(s->fault<<8);
+    float values[10]={s->enc.position_m,s->velocity,s->cmd.requested_force_N,s->cmd.limited_force_N,s->applied,s->cmd.current_A[0],s->battery,DEMO_CONFIG.counts_per_rev,DEMO_CONFIG.radius_m,dt};
+    memcpy(out->v,values,sizeof(values));
+}
+void demo_core_config(DemoFrame *out) {
+    memset(out,0,sizeof(*out));out->type=3;
+    for(unsigned i=0;i<4;i++)out->v[i]=DEMO_CONFIG.K[i];
+    out->v[4]=DEMO_CONFIG.max_duty;out->v[5]=DEMO_CONFIG.max_force_N;
+    out->v[6]=DEMO_CONFIG.max_angle_rad;out->v[7]=DEMO_CONFIG.sample_s;
+    out->v[8]=DEMO_CONFIG.model_current_limit_A;out->v[9]=(float)(DEMO_CONFIG.motors[0]+DEMO_CONFIG.motors[1]);
+}

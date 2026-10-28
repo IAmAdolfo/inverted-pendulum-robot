@@ -1,5 +1,10 @@
 # SPI firmware review package
 
+For the current **real motor / virtual pendulum demo**, use
+[hardware-demo](../hardware-demo/README.md). This SPI package is the full-rover
+integration reference for later physical IMU work. Both live demos reuse its
+`firmware/rover_control.c` calculations; keep that shared source in one place.
+
 Start with [the package overview](lqr-spi-package/READ_ME_FIRST.md), then
 [the implementation guide](lqr-spi-package/IMPLEMENTATION_GUIDE.md).
 
@@ -15,3 +20,6 @@ hardware verification.
 
 See [the offline visualizer](../visualizer/README.md) to explore the nominal
 controller without connecting the robot.
+
+For continuous PC-only operation driven by compiled C instead, use
+[pc-sim](../pc-sim/README.md). The active MATLAB lab is in [matlab](../matlab/README.md).

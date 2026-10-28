@@ -1,5 +1,9 @@
 # Reading the rover repository
 
+See the [repository map](REPOSITORY_MAP.md) for the current folder layout. All
+MATLAB paths in the MATLAB/model/legacy sections below are relative to `matlab/`.
+Firmware and review-package paths are relative to the repository root.
+
 The comments explain purpose, units, data flow and model assumptions. They do
 not change controller gains, equations, pins, timing, arming or motor outputs.
 Project MATLAB, custom C headers/sources, host tests and simulator functions
@@ -9,13 +13,17 @@ explained here instead of inserting invalid comments or editing dependencies.
 
 ## Start with the correct path
 
-1. `START_HERE.m` and `lab_config.m`: choose a simulation experiment and criteria.
-2. `model/rover_setup.m`: understand hardware assumptions and derived parameters.
-3. `model/rover_plant.m` and `lab_gain.m`: connect the mechanics to the LQR gain.
-4. `review/lqr-spi-package/IMPLEMENTATION_GUIDE.md`: understand direct PWM drive.
-5. `Microcontroller/encoder_test/Core/Src/main.c`: see what runs on STM32 today.
+1. [Hardware demo](../hardware-demo/README.md): current encoder-driven motor demonstration.
+2. [PC-only simulator](../pc-sim/README.md): run compiled C against simulated mechanics.
+3. `matlab/START_HERE.m` and `matlab/lab_config.m`: choose a simulation experiment and criteria.
+4. `matlab/model/rover_setup.m`: understand hardware assumptions and derived parameters.
+5. `matlab/model/rover_plant.m` and `matlab/lab_gain.m`: connect the mechanics to the LQR gain.
+6. `review/lqr-spi-package/IMPLEMENTATION_GUIDE.md`: understand direct PWM drive.
+7. `Microcontroller/encoder_test/Core/Src/main.c`: inspect the original encoder-only target.
 
-The existing STM32 target only reads one encoder counter. The review package is
+The original STM32 target only reads one encoder counter. The separate
+`hardware-demo/firmware/main.c` adds the new demo's control/communication adapter;
+it requires a separate build and flash. The review package is
 separate code awaiting manual integration; putting it on GitHub does not add it
 to the STM32 build. The offline visualizer runs on the PC, not the robot.
 
@@ -37,7 +45,7 @@ signed differences over time: at 1920 counts per revolution and 97 mm wheel
 diameter, one count represents approximately 0.000158716 m of rolling travel.
 Velocity is that travel divided by elapsed seconds. This assumes no slip.
 
-## Root MATLAB files
+## MATLAB lab files (`matlab/`)
 
 | File | Role |
 |---|---|
@@ -155,7 +163,7 @@ reports are not rewritten to imply fresh hardware tests.
 CSV files are numeric data with headers, MAT files are MATLAB binary records,
 and JSON files are structured settings/test results. They are left unchanged:
 inserting source comments would corrupt their format or alter saved evidence.
-This includes root `angle_results.csv` and `example_experiment.mat`, and review
+This includes `matlab/examples/angle_results.csv` and `matlab/examples/example_experiment.mat`, and review
 `demo-output/*`, `test-results*.txt` and `visualizer-test-results.json`.
 `.gitignore` files control which generated outputs Git tracks; LICENSE files
 state third-party terms and remain intact.
