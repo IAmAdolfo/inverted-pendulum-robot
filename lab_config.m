@@ -1,4 +1,7 @@
 function c=lab_config(preset)
+% Defines the experiment inputs, sweep axes, and example acceptance criteria.
+% A fixed gain tests one controller across conditions; redesign retunes for each case.
+% Changing these requirements changes what pass means, not the simulated mechanics.
 %LAB_CONFIG Editable experiment specification. SI units unless named otherwise.
 % Presets are exploratory ranges, NOT approved hardware operating limits.
 if nargin==0,preset='smoke';end

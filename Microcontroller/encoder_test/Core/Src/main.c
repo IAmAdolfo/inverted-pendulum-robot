@@ -45,6 +45,8 @@ COM_InitTypeDef BspCOMInit;
 TIM_HandleTypeDef htim2;
 
 /* USER CODE BEGIN PV */
+/* volatile keeps repeated hardware snapshots visible to the debugger.
+   This uint32 value wraps; it is not yet accumulated signed wheel travel. */
 volatile uint32_t encoder_count = 0;
 /* USER CODE END PV */
 
@@ -58,6 +60,9 @@ static void MX_TIM2_Init(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+/* Encoder bring-up only: TIM2 counts one A/B pair and the loop copies CNT
+   into a debugger-visible variable. No IMU, LQR or motor PWM runs in this project.
+   Keep additions inside USER CODE regions so CubeMX regeneration preserves them. */
 
 /* USER CODE END 0 */
 
@@ -85,6 +90,8 @@ int main(void)
   SystemClock_Config();
 
   /* USER CODE BEGIN SysInit */
+/* Clock settings below use HSI 16 MHz / 4 * 85 / 2 = 170 MHz.
+   AHB/APB divisors are one. Encoder edges, not this CPU clock, advance TIM2 CNT. */
 
   /* USER CODE END SysInit */
 
@@ -92,6 +99,10 @@ int main(void)
   MX_GPIO_Init();
   MX_TIM2_Init();
   /* USER CODE BEGIN 2 */
+/* Reset establishes the startup count origin, then enable both encoder inputs.
+   HAL_TIM_Encoder_Start uses hardware counting; no per-edge ISR is required.
+   Subsequent BSP calls initialize LED, user-button EXTI and 115200-baud 8N1 COM1.
+   COM initialization alone does not transmit encoder measurements. */
 
   __HAL_TIM_SET_COUNTER(&htim2, 0);
 
@@ -125,6 +136,10 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+/* Sample the hardware counter about every 10 ms for inspection.
+   The timer keeps counting during HAL_Delay; this is not a precise control scheduler.
+   For 1920 counts/rev and 97 mm wheels, signed delta counts * pi*0.097/1920
+   gives inferred travel in meters; divide by measured dt for velocity. */
     encoder_count = __HAL_TIM_GET_COUNTER(&htim2);
     HAL_Delay(10);
   }
@@ -193,6 +208,10 @@ static void MX_TIM2_Init(void)
   TIM_MasterConfigTypeDef sMasterConfig = {0};
 
   /* USER CODE BEGIN TIM2_Init 1 */
+/* TI12 decodes both quadrature inputs; rising polarity here selects normal
+   input polarity, not a software instruction to count only one edge per cycle.
+   PSC=0 and ARR=2^32-1 retain the full count range. Both input filters are zero.
+   Actual rotation direction determines up/down counting despite the base UP setting. */
 
   /* USER CODE END TIM2_Init 1 */
   htim2.Instance = TIM2;
@@ -234,6 +253,9 @@ static void MX_TIM2_Init(void)
 static void MX_GPIO_Init(void)
 {
   /* USER CODE BEGIN MX_GPIO_Init_1 */
+/* This routine enables GPIO port clocks only. PA0/PA1 alternate functions
+   are configured by HAL_TIM_Encoder_MspInit, called from encoder initialization.
+   The board-support functions separately configure LED/button/serial pins. */
 
   /* USER CODE END MX_GPIO_Init_1 */
 
@@ -259,6 +281,8 @@ static void MX_GPIO_Init(void)
 void Error_Handler(void)
 {
   /* USER CODE BEGIN Error_Handler_Debug */
+/* This example halts the CPU on initialization failure. It does not implement
+   a motor shutdown; the review package supplies a separate fault-output path. */
   /* User can add his own implementation to report the HAL error return state */
   __disable_irq();
   while (1)

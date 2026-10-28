@@ -27,6 +27,9 @@ extern "C" {
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+/* Declares interrupt entry points implemented in stm32g4xx_it.c.
+   Declaring a handler does not enable its peripheral or NVIC interrupt.
+   TIM2 encoder counting in this example does not require a per-edge handler. */
 
 /* USER CODE END Includes */
 

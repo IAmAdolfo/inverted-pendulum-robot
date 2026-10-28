@@ -1,3 +1,6 @@
+% Self-contained early example with a 0.9144 m rod and an assumed 18 N force cap.
+% Unlike the active motor model, it directly clips force without voltage/current
+% conversion. Running this script clears the MATLAB workspace and closes figures.
 %% Initial setup
 clear;
 clc;

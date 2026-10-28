@@ -1,4 +1,7 @@
 function G=lab_rank(folder,design_fields)
+% Groups identical designs across scenarios to build a conservative shortlist.
+% All-pass designs rank first, then pass fraction and worst-case travel.
+% This ranking only covers scenarios actually simulated, not all possible disturbances.
 % Group candidates across scenarios. Rank by all-pass first, then worst travel.
 % This is a transparent shortlist, NOT a universal optimality score.
 % lab_rank(folder,{'q_angle_multiplier','r_multiplier','q_position_multiplier'})

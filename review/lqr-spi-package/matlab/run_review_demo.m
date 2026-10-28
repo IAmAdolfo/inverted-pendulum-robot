@@ -1,4 +1,7 @@
 function run_review_demo(repo_root)
+% Produces example parameter and trace files under this package's demo-output/.
+% The demo explicitly chooses Pololu motors and the 97 mm wheel diameter.
+% Outputs are regenerated on every run; keep your selected design separately.
 % Demonstration using repository defaults, NOT a selected final hardware design.
 % Usage: run_review_demo('C:\...\inverted-pendulum-robot')
 here=fileparts(mfilename('fullpath')); package=fileparts(here);

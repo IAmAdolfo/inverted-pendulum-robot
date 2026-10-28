@@ -1,3 +1,6 @@
+/* Shared units and data contracts used by MATLAB exports and the C controller.
+   p/v/theta/omega mean m, m/s, rad, rad/s. Two-element arrays are left then right.
+   A duty is signed terminal voltage / battery voltage, not a wheel-speed setpoint. */
 #ifndef ROVER_CONTROL_H
 #define ROVER_CONTROL_H
 #include <stdbool.h>

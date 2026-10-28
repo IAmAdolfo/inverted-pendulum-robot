@@ -1,3 +1,6 @@
+% Interactive entry script: select an experiment preset, preview its cases, then run.
+% The active preset below is noise; choosing smoke in lab_config gives a smaller trial.
+% This script writes simulation results, not firmware or motor commands.
 % CONTROLS LAB: edit the experiment name and requirements, then Run.
 % Begin with smoke. See README.md before large grids or design selection.
 lab_start

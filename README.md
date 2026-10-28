@@ -2,6 +2,8 @@
 
 A reproducible MATLAB sweep framework built around your supplied nonlinear mechanical and signed motor models. Requires base MATLAB (tested with the installed version when test_results.log reports success); no Control System Toolbox or parallel toolbox is required.
 
+For a file-by-file explanation of the models, firmware and visualizer, read [CODE_GUIDE.md](CODE_GUIDE.md). Source comments explain units and assumptions without changing behavior.
+
 ## Start here
 
 Open this folder as the MATLAB Current Folder. Do not use `addpath(genpath(...))`: legacy and result snapshots contain duplicate function names.

@@ -1,4 +1,6 @@
 function summary=compare_voltage_cases(repo_root)
+% Compares the same nominal K across five lean/actuator-envelope cases.
+% The CSV includes failures as well as recoveries; larger caps are model comparisons.
 here=fileparts(mfilename('fullpath'));pkg=fileparts(here);
 oldpath=path;restore=onCleanup(@()path(oldpath));addpath(repo_root,fullfile(repo_root,'model'),here);
 s0=rover_setup(false,'pololu4752',struct('wheel_diameter',0.097,'duration',8));

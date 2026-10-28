@@ -1,4 +1,7 @@
 function c = rover_export_config(s,K,L,header_path)
+% Creates a C-compatible parameter structure from the selected setup, gain and limits.
+% Optional header_path writes a review header; no existing STM32 file is auto-installed.
+% hardware_reviewed remains false regardless of simulation success.
 % Export an explicitly selected simulation setup. Does NOT certify hardware.
 % L must define motors, max_force_N, max_duty, max_angle_rad,
 % battery_min_V, battery_max_V, max_wheel_rad_s. Current bound comes from s.

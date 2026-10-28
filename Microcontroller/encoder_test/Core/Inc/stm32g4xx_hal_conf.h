@@ -1,4 +1,8 @@
 /* USER CODE BEGIN Header */
+/* HAL feature selection for the generated encoder-test project.
+   TIM and UART are enabled; SPI is still disabled in this original target.
+   Adding the review package to Git does not enable SPI: configure it in CubeMX
+   when integrating the BMI088 code, then regenerate the peripheral setup. */
 /**
   ******************************************************************************
   * @file    stm32g4xx_hal_conf.h

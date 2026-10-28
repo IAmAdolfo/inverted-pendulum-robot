@@ -1,4 +1,8 @@
 function setup = rover_setup(show_summary, motor_choice, overrides)
+% Historical setup copy; configure new experiments through model/rover_setup.
+% Start here for physical assumptions and controller tuning scales.
+% Overrides apply to inputs before derived quantities are calculated.
+% The default motor in this function is goBILDA; lab_config explicitly selects Pololu.
 %ROVER_SETUP Single source of rover inputs and derived parameters.
 % s=rover_setup; s=rover_setup(false,'gobilda');
 % s=rover_setup(false,'pololu4752',struct('motor_count',2));
@@ -92,6 +96,9 @@ setup.m=setup.m_rod+setup.m_load;
 assert(setup.m>0 && setup.total_mass>setup.m,'Invalid mass budget.');
 setup.M=setup.total_mass-setup.m;
 setup.rover_mass=setup.M;
+% For a uniform rod plus a tip point mass, the rod COM is at half length.
+% J sums pivot inertias; Ic uses the parallel-axis theorem; D is the coupled
+% mass determinant used by the upright linear model.
 setup.L=(setup.m_rod*setup.rod_length/2+setup.m_load*setup.rod_length)/setup.m;
 setup.J=(setup.m_rod/3+setup.m_load)*setup.rod_length^2;
 setup.Ic=setup.J-setup.m*setup.L^2;
@@ -134,6 +141,8 @@ setup.stall_current_per_channel_max = ...
 
 setup.theta_limit=setup.theta_limit_deg*pi/180;
 setup.Ts=1/setup.fs;
+% Bryson-style normalized penalties: smaller allowed state scales mean
+% larger Q penalties. force_scale changes optimization cost, not a force cap.
 setup.Q=diag(1./setup.state_scales.^2);
 setup.R=1/setup.force_scale^2;
 setup.x0=[0;setup.initial_velocity;setup.initial_angle_deg*pi/180;0];
@@ -145,6 +154,8 @@ else
         {'finite','positive','<=',setup.motor.stall_current});
     setup.current_limit=setup.driver_current_limit;
 end
+% NaN friction means grip has not been specified; infinity disables that
+% particular simulated bound. It does not establish unlimited physical traction.
 setup.traction_limit=Inf;
 if ~isnan(setup.tire_friction_coefficient)
     validateattributes(setup.tire_friction_coefficient,{'numeric'},{'finite','positive'});

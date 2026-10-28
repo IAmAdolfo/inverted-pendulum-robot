@@ -1,4 +1,7 @@
 <!doctype html>
+<!-- Offline export: the iframe contains the rover model and controls.
+     D3 and its license are bundled; no STM32 connection is made.
+     See VISUALIZER_GUIDE.md for units, model assumptions and validation. -->
 <html lang="en" data-visualize-standalone>
 <head>
 <meta charset="utf-8">
@@ -1865,6 +1868,7 @@ html&gt;body{padding:0}&lt;/style&gt;
   P.b=P.kt*0.2/(330*2*Math.PI/60);
   const limit=15*Math.PI/180, duration=8;
   const clamp=(x,a,b)=&gt;Math.max(a,Math.min(b,x));
+  // Convert LQR force to a voltage feasible at this wheel speed; predicted current is not measured current.
   function command(x,c) {
     const req=-c.K.reduce((a,k,i)=&gt;a+k*x[i],0),w=x[1]/P.r,scale=P.n/P.r;
     const vmax=c.battery*c.duty/100;
@@ -1876,21 +1880,25 @@ html&gt;body{padding:0}&lt;/style&gt;
     const F=clamp(req,lo,hi),I=(F/scale+P.b*w)/P.kt,V=P.R*I+P.ke*w;
     return {fault:false,req,F,V,duty:V/c.battery,saturated:Math.abs(F-req)&gt;1e-7};
   }
+  // Continuous motor response under held voltage: back EMF changes current as the rover accelerates.
   function motor(x,V) {
     const w=x[1]/P.r,I=(V-P.ke*w)/P.R;
     return {I,F:P.n*(P.kt*I-P.b*w)/P.r};
   }
+  // Nonlinear plant derivative [velocity, acceleration, angular rate, angular acceleration].
   function rhs(x,V) {
     const s=Math.sin(x[2]),c=Math.cos(x[2]),F=motor(x,V).F;
     const den=P.J*(P.M+P.m)-P.m*P.m*P.L*P.L*c*c;
     const a=(P.J*F+P.J*P.m*P.L*x[3]*x[3]*s-P.m*P.m*P.g*P.L*P.L*s*c)/den;
     return [x[1],a,x[3],(P.m*P.g*P.L*s-P.m*P.L*a*c)/P.J];
   }
+  // Four derivative evaluations approximate one plant step without updating the held controller voltage.
   function rk4(x,V,h) {
     const k1=rhs(x,V),k2=rhs(x.map((v,i)=&gt;v+h*k1[i]/2),V);
     const k3=rhs(x.map((v,i)=&gt;v+h*k2[i]/2),V),k4=rhs(x.map((v,i)=&gt;v+h*k3[i]),V);
     return x.map((v,i)=&gt;v+h*(k1[i]+2*k2[i]+2*k3[i]+k4[i])/6);
   }
+  // Precompute a finite trajectory; playback speed changes display timing, not these control updates.
   function simulate(c) {
     let x=[0,0,c.initial*Math.PI/180,0],t=0,peak=0,reason=&#x27;complete&#x27;,saturation=false;
     const samples=[],Ts=1/c.hz,steps=Math.ceil(Ts/0.0005),h=Ts/steps;
@@ -1923,6 +1931,7 @@ html&gt;body{padding:0}&lt;/style&gt;
   function fields(c) {c.K.forEach((v,i)=&gt;el(&#x27;k&#x27;+i).value=v);for(const k of [&#x27;initial&#x27;,&#x27;duty&#x27;,&#x27;force&#x27;,&#x27;battery&#x27;,&#x27;hz&#x27;,&#x27;current&#x27;])el(k).value=c[k];}
   function readFields(){const c={K:[0,1,2,3].map(i=&gt;el(&#x27;k&#x27;+i).valueAsNumber)};for(const k of [&#x27;initial&#x27;,&#x27;duty&#x27;,&#x27;force&#x27;,&#x27;battery&#x27;,&#x27;hz&#x27;,&#x27;current&#x27;])c[k]=el(k).valueAsNumber;return c;}
   function save(){const snapshot={modelContent:{controller:config,outcome:result.reason,settled:result.settled},privateContent:{time,experiment:el(&#x27;case&#x27;).value,speed:el(&#x27;speed&#x27;).value}};savedStateSignature=JSON.stringify(snapshot);if(window.openai?.setWidgetState)window.openai.setWidgetState(snapshot).catch(()=&gt;{});}
+  // Interpolate display state between saved samples while retaining the earlier held voltage command.
   function current(t) {
     const a=result.samples;let lo=0,hi=a.length-1;
     while(lo&lt;hi){const mid=Math.ceil((lo+hi)/2);if(a[mid].t&lt;=t)lo=mid;else hi=mid-1;}
@@ -1941,6 +1950,7 @@ html&gt;body{padding:0}&lt;/style&gt;
     const scale=Math.min(182,(width-44)/(max-min)),cx=width/2-(min+max)*scale/2,ground=272,py=ground-0.15*scale;
     sceneLayout={width,height,scale,cx,ground,py};drawScene();
   }
+  // Draw physical position/lean from the current state; chassis dimensions are illustrative.
   function drawScene(){
     if(!sceneLayout)return;const svg=el(&#x27;scene&#x27;),d=current(time),{width,scale,cx,ground,py}=sceneLayout;
     svg.replaceChildren();mark(svg,&#x27;title&#x27;,{},&#x27;Rover position &#x27;+d.x[0].toFixed(3)+&#x27; meters; pendulum lean &#x27;+(d.x[2]*180/Math.PI).toFixed(2)+&#x27; degrees&#x27;);
@@ -1966,6 +1976,7 @@ html&gt;body{padding:0}&lt;/style&gt;
     mark(svg,&#x27;text&#x27;,{x:16,y:20},`Force ${d.actualF.toFixed(2)} N · requested ${d.req.toFixed(2)} N`);
     mark(svg,&#x27;text&#x27;,{x:16,y:40},`Encoder model ${Math.round(d.x[0]/(2*Math.PI*P.r)*1920)} counts / side`);
   }
+  // Build D3 axes from computed traces; plotting does not feed back into the plant.
   function charts(){
     chartViews=[];el(&#x27;chart-status&#x27;).hidden=typeof d3!==&#x27;undefined&#x27;;
     if(typeof d3===&#x27;undefined&#x27;){el(&#x27;charts&#x27;).hidden=true;return;}el(&#x27;charts&#x27;).hidden=false;

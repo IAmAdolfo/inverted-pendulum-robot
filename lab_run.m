@@ -1,4 +1,7 @@
 function [T,folder]=lab_run(c,folder)
+% Coordinates simulation cases, reproducible random seeds, checkpoint files and CSVs.
+% Each run record stores inputs, K, outcomes and optional traces for later inspection.
+% Resuming requires identical configuration AND source text, including comments.
 %LAB_RUN Checkpointed sweep. Resume: lab_run(c,existing_folder).
 % Errors are recorded separately from physical falls. Never silently omitted.
 lab_start;cases=lab_cases(c);
@@ -11,6 +14,8 @@ if strcmp(c.gain_policy,'fixed')
 end
 nominal=rover_setup(false,c.motor,c.base);Knom=lab_gain(nominal);
 if isfield(c,'candidate_K'),Knom=c.candidate_K;end
+% A new experiment saves a manifest and source snapshot. The resume branch
+% compares that snapshot so results from different code cannot be mixed.
 if nargin<2
  if ~isfolder(c.output_root),mkdir(c.output_root);end
  folder=tempname(c.output_root);mkdir(folder);mkdir(fullfile(folder,'runs'));
@@ -40,6 +45,8 @@ for k=1:numel(cases)
  if isfile(target),continue;end
  row=cases(k);record=struct('case',row,'seed',c.seed+k,'status','error', ...
   'error_id','','error_message','','metrics',struct,'K',nan(1,4));
+% A case-specific seed makes noisy repeats reproducible without permanently
+% changing the caller's random-number stream.
  previous=rng;restore=onCleanup(@()rng(previous));rng(record.seed,'twister');
  try
   [s,o]=lab_build(c,row);
@@ -52,6 +59,8 @@ for k=1:numel(cases)
   record.error_id=ME.identifier;record.error_message=ME.message;
  end
  clear restore
+% Write a temporary record before renaming it to the checkpoint filename.
+% The summary is rebuilt from saved records, including failed simulations.
  temporary=[target '.tmp'];save(temporary,'record','-mat');movefile(temporary,target);
  fprintf('[%d/%d] %s\n',k,numel(cases),record.status);
  % Rebuild CSV each run so partial experiments remain inspectable.

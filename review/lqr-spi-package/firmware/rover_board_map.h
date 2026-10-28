@@ -1,3 +1,6 @@
+/* User wiring checklist, not a ready-to-flash pin allocation.
+   Resolve pin/timer conflicts in CubeMX before defining these handles and signs.
+   Sensor orientation signs and motor/encoder signs must be verified independently. */
 #ifndef ROVER_BOARD_MAP_H
 #define ROVER_BOARD_MAP_H
 /* Fill this AFTER choosing CubeMX resources; no pin assignments are assumed.

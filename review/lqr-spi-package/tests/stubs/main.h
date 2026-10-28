@@ -1,3 +1,5 @@
+/* Small fake HAL surface for host tests: timer counters, GPIO bits and SPI
+   configuration live in ordinary RAM. Timing and electrical behavior are not emulated. */
 #ifndef TEST_MAIN_H
 #define TEST_MAIN_H
 #include <stdint.h>

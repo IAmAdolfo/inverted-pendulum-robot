@@ -1,8 +1,13 @@
 function m=lab_metrics(r,c)
+% Converts a simulated trace into settling, travel, current and failure statistics.
+% Pass is an example requirements check, not a guarantee of hardware stability.
+% Use time-weighted integrals because adaptive ODE output is not evenly spaced.
 % Time-weighted statistics on adaptive ODE output with duplicate boundaries.
 t=r.t;X=r.X;elapsed=t(end)-t(1);assert(elapsed>0,'Empty simulation.');
 assert(all(isfinite(X(:)))&&all(diff(t)>=0),'Invalid simulation state.');
 err=abs(X-r.setup.x_ref');inside=all(err<=c.state_tolerance',2);
+% Settling starts after the LAST out-of-tolerance sample, so a brief early
+% visit near upright does not count as sustained balance.
 lastbad=find(~inside,1,'last');
 if isempty(lastbad),entry=1;else,entry=lastbad+1;end
 m=struct;m.completed=~r.fell && t(end)>=r.setup.duration-1e-8;

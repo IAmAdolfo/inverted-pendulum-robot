@@ -54,6 +54,8 @@
 /* USER CODE END ExternalFunctions */
 
 /* USER CODE BEGIN 0 */
+/* MSP means MCU Support Package: HAL calls these hooks to enable peripheral
+   clocks and route pins. This is where logical TIM2 channels reach physical pins. */
 
 /* USER CODE END 0 */
 /**
@@ -92,6 +94,9 @@ void HAL_TIM_Encoder_MspInit(TIM_HandleTypeDef* htim_encoder)
   if(htim_encoder->Instance==TIM2)
   {
     /* USER CODE BEGIN TIM2_MspInit 0 */
+/* PA0 = encoder A/TIM2_CH1, PA1 = encoder B/TIM2_CH2 using AF1.
+   No internal pull resistors are enabled. Verify the divider provides valid logic
+   levels and edges; these settings do not condition or level-shift the signal. */
 
     /* USER CODE END TIM2_MspInit 0 */
     /* Peripheral clock enable */
@@ -128,6 +133,8 @@ void HAL_TIM_Encoder_MspDeInit(TIM_HandleTypeDef* htim_encoder)
   if(htim_encoder->Instance==TIM2)
   {
     /* USER CODE BEGIN TIM2_MspDeInit 0 */
+/* Stopping/deinitializing TIM2 removes its clock and releases both encoder pins.
+   It is not called by the normal polling loop. */
 
     /* USER CODE END TIM2_MspDeInit 0 */
     /* Peripheral clock disable */
