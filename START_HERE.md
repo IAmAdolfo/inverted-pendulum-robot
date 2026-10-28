@@ -1,11 +1,11 @@
 # Your next step
 
-Open **pc-sim/START_LIVE_SIM.cmd** in File Explorer, then press **Run** in the browser.
+For the **real motor / encoder-driven demonstration**, start with [hardware-demo/README.md](hardware-demo/README.md). Its first step is monitor-only firmware: turn the shaft by hand and watch the rover follow the encoder. The controller runs on the STM32; the pendulum is virtual.
 
-This runs your C controller against a live simulated rover on the PC. Start with 1 degree of lean, then try a push.
+For the earlier **PC-only simulation**, open **pc-sim/START_LIVE_SIM.cmd** in File Explorer, then press **Run**. That version needs no board or motor.
 
-Read [the short simulator guide](pc-sim/README.md) when you want to change gains or controller logic.
+The two demos have separate parameter files. Follow the guide for the version you are running.
 
-The `review/lqr-spi-package` is a separate firmware integration kit. The simulator uses its C controller calculations, but the kit is not installed on your STM32. Leave hardware integration for the next step.
+The `review/lqr-spi-package` is the full-rover firmware integration kit. Both demos reuse its C controller calculations. The encoder-driven demo does not use its physical BMI088 driver.
 
-The older `visualizer/rover-visualizer.html` is the standalone test visualizer. Use the new launcher above for the live compiled-C simulator.
+The older `visualizer/rover-visualizer.html` is the standalone test visualizer; it does not read your encoder.

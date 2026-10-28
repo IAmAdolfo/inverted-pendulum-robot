@@ -1,0 +1,121 @@
+/* NUCLEO-G431RB bench adapter. TIM2 PA0/PA1 stays an encoder.
+   TIM3 CH1 on PA6 (AF2) is 20 kHz PWM; PB0 is direction.
+   BSP LPUART1 on PA2/PA3 reaches ST-LINK USB VCP at 230400 8N1.
+   Call poll continuously; do not add HAL_Delay or printf to this loop. */
+#include <stdbool.h>
+#include "demo_board.h"
+#include "demo_core.h"
+#include "demo_config.h"
+#include <math.h>
+#include <string.h>
+static TIM_HandleTypeDef pwm;
+static TIM_HandleTypeDef *enc;
+static UART_HandleTypeDef *serial;
+static DemoCore core;
+static uint8_t rx[64];
+/* Interrupt reception stays active during blocking telemetry transmission. */
+static uint8_t rx_byte;
+static volatile uint8_t rx_queue[256];
+static volatile uint16_t rx_head,rx_tail;
+static volatile bool uart_fault;
+static unsigned used;
+static volatile bool emergency;
+static bool initialized;
+static int direction=1;
+void demo_emergency_stop(void) {
+    emergency=true;
+    if(pwm.Instance) { pwm.Instance->CCR1=0;pwm.Instance->EGR=TIM_EGR_UG; }
+}
+/* Blue USER button latches stop until MCU reset; independent of PC messages. */
+void BSP_PB_Callback(Button_TypeDef button) { (void)button;demo_emergency_stop(); }
+void LPUART1_IRQHandler(void) { if(serial)HAL_UART_IRQHandler(serial); }
+void HAL_UART_RxCpltCallback(UART_HandleTypeDef *uart) {
+    if(uart!=serial)return;
+    if((uint16_t)(rx_head-rx_tail)>=256u)uart_fault=true;
+    else { rx_queue[rx_head&255u]=rx_byte;rx_head++; }
+    if(HAL_UART_Receive_IT(serial,&rx_byte,1)!=HAL_OK)uart_fault=true;
+}
+void HAL_UART_ErrorCallback(UART_HandleTypeDef *uart) { if(uart==serial)uart_fault=true; }
+static float output(float duty) {
+    uint32_t irq=__get_PRIMASK();__disable_irq();
+    if(emergency || !DEMO_MOTOR_ALLOWED || !isfinite(duty))duty=0;
+    duty=fmaxf(-DEMO_CONFIG.max_duty,fminf(DEMO_CONFIG.max_duty,duty));
+    int next=duty*DEMO_MOTOR_SIGN>=0?1:-1;
+    if(duty!=0 && next!=direction) {
+        /* Drop output and force the compare update BEFORE changing DIR.
+           Leave one full control interval blank on every direction reversal. */
+        __HAL_TIM_SET_COMPARE(&pwm,TIM_CHANNEL_1,0);
+        pwm.Instance->EGR=TIM_EGR_UG;
+        HAL_GPIO_WritePin(GPIOB,GPIO_PIN_0,next>0?GPIO_PIN_RESET:GPIO_PIN_SET);
+        direction=next;duty=0;
+    }
+    __HAL_TIM_SET_COMPARE(&pwm,TIM_CHANNEL_1,(uint32_t)(fabsf(duty)*8500));
+    if(!irq)__enable_irq();
+    return duty;
+}
+bool demo_board_init(TIM_HandleTypeDef *encoder,UART_HandleTypeDef *uart) {
+    enc=encoder;serial=uart;
+    __HAL_RCC_GPIOA_CLK_ENABLE();__HAL_RCC_GPIOB_CLK_ENABLE();__HAL_RCC_TIM3_CLK_ENABLE();
+    GPIO_InitTypeDef pin={0};
+    HAL_GPIO_WritePin(GPIOB,GPIO_PIN_0,GPIO_PIN_RESET);
+    pin.Pin=GPIO_PIN_0;pin.Mode=GPIO_MODE_OUTPUT_PP;pin.Pull=GPIO_PULLDOWN;pin.Speed=GPIO_SPEED_FREQ_LOW;
+    HAL_GPIO_Init(GPIOB,&pin);
+    pin.Pin=GPIO_PIN_6;pin.Mode=GPIO_MODE_AF_PP;pin.Alternate=GPIO_AF2_TIM3;
+    HAL_GPIO_Init(GPIOA,&pin);
+    /* Existing project has 170 MHz APB1 timer clock: 170e6/(0+1)/(8499+1). */
+    if(HAL_RCC_GetPCLK1Freq()!=170000000u)return false;
+    pwm.Instance=TIM3;pwm.Init.Prescaler=0;pwm.Init.Period=8499;
+    pwm.Init.CounterMode=TIM_COUNTERMODE_UP;pwm.Init.ClockDivision=TIM_CLOCKDIVISION_DIV1;
+    if(HAL_TIM_PWM_Init(&pwm)!=HAL_OK)return false;
+    TIM_OC_InitTypeDef oc={0};oc.OCMode=TIM_OCMODE_PWM1;oc.OCPolarity=TIM_OCPOLARITY_HIGH;
+    if(HAL_TIM_PWM_ConfigChannel(&pwm,&oc,TIM_CHANNEL_1)!=HAL_OK)return false;
+    if(HAL_TIM_PWM_Start(&pwm,TIM_CHANNEL_1)!=HAL_OK)return false;
+    if(!demo_core_init(&core,__HAL_TIM_GET_COUNTER(enc),HAL_GetTick()))return false;
+    HAL_NVIC_SetPriority(LPUART1_IRQn,1,0);HAL_NVIC_EnableIRQ(LPUART1_IRQn);
+    if(HAL_UART_Receive_IT(serial,&rx_byte,1)!=HAL_OK)return false;
+    /* LSI watchdog: approximately 200 ms (oscillator tolerance applies).
+       Reset returns PWM to input mode: fit external 10k PWM-to-GND pulldown.
+       Deliberately do not freeze this watchdog when a debugger halts the CPU. */
+    /* CMSIS registers avoid adding an absent HAL IWDG driver to the baseline. */
+    IWDG->KR=0xcccc;IWDG->KR=0x5555;
+    IWDG->PR=4;IWDG->RLR=99;IWDG->WINR=0xfff;
+    uint32_t start=HAL_GetTick();
+    while(IWDG->SR!=0)if(HAL_GetTick()-start>50u)return false;
+    IWDG->KR=0xaaaa;
+    initialized=true;return true;
+}
+static bool transmit(const DemoFrame *f) {
+    uint8_t bytes[64];demo_encode(f,bytes);
+    return HAL_UART_Transmit(serial,bytes,64,5)==HAL_OK;
+}
+void demo_board_poll(void) {
+    if(!initialized)return;
+    uint32_t now=HAL_GetTick();
+    if(uart_fault) {
+        demo_core_stop(&core,8);output(0);used=0;
+        HAL_NVIC_DisableIRQ(LPUART1_IRQn);HAL_UART_AbortReceive(serial);
+        __HAL_UART_CLEAR_OREFLAG(serial);rx_head=rx_tail=0;uart_fault=false;
+        if(HAL_UART_Receive_IT(serial,&rx_byte,1)!=HAL_OK)uart_fault=true;
+        HAL_NVIC_EnableIRQ(LPUART1_IRQn);
+    }
+    /* Bounded receive work prevents a noisy input from starving control. */
+    for(unsigned i=0;i<128 && rx_head!=rx_tail;i++) {
+        uint8_t b=rx_queue[rx_tail&255u];rx_tail++;
+        rx[used++]=b;
+        if(used==64) {
+            DemoFrame command;
+            if(demo_decode(rx,&command)) {
+                demo_core_receive(&core,&command,now);used=0;
+                if(core.mode==0)output(0);
+            } else { memmove(rx,rx+1,63);used=63; }
+        }
+    }
+    if(emergency) { demo_core_stop(&core,9);output(0); }
+    if(now-core.tick>=DEMO_PERIOD_MS) {
+        DemoFrame state;demo_core_tick(&core,__HAL_TIM_GET_COUNTER(enc),now,&state);
+        state.v[4]=output(core.applied); /* Actual applied command, including reversal blank. */
+        if(!transmit(&state)) { demo_core_stop(&core,8);output(0); }
+        if(core.seq%100u==0) { DemoFrame config;demo_core_config(&config);if(!transmit(&config)){demo_core_stop(&core,8);output(0);} }
+    }
+    IWDG->KR=0xaaaa;
+}

@@ -1,0 +1,30 @@
+#ifndef DEMO_CORE_H
+#define DEMO_CORE_H
+#include "rover_control.h"
+#include <stddef.h>
+#define DEMO_FRAME_SIZE 64
+/* Fixed-width little-endian wire format, never a packed native C struct.
+   RV/version/type, seq, board_ms, flags, count, float[10], reserved, CRC16.
+   CRC16-CCITT-FALSE covers bytes 0..61. See PROTOCOL.md. */
+typedef struct {
+    uint8_t type;
+    uint32_t seq, ms, flags, count;
+    float v[10];
+} DemoFrame;
+typedef struct {
+    RoverEncoder enc;
+    RoverCommand cmd;
+    uint32_t tick, seq, accepted_seq, echo_ms, jog_start;
+    float velocity, theta, omega, battery, reference, applied, jog;
+    unsigned mode, fault;
+    bool have_reply, stop_seen;
+} DemoCore;
+uint16_t demo_crc(const uint8_t *p,size_t n);
+void demo_encode(const DemoFrame *f,uint8_t out[DEMO_FRAME_SIZE]);
+bool demo_decode(const uint8_t in[DEMO_FRAME_SIZE],DemoFrame *f);
+bool demo_core_init(DemoCore *s,uint32_t count,uint32_t ms);
+void demo_core_stop(DemoCore *s,unsigned fault);
+void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now);
+void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out);
+void demo_core_config(DemoFrame *out);
+#endif
