@@ -1,5 +1,9 @@
 # Verification record
 
+Historical record: paths below describe the layout at the time of those runs.
+Active MATLAB files now live in `matlab/`; existing local result directories
+were not relocated. See [the repository map](REPOSITORY_MAP.md) for current paths.
+
 Executed in MATLAB R2025b on this machine.
 
 - Core automated tests passed (test_results.log): original-simulator baseline equivalence, derived parameter rebuilding, metrics, checkpoint/resume, candidate transfer, error capture.

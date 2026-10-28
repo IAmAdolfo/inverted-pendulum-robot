@@ -6,7 +6,7 @@ function run_review_demo(repo_root)
 % Usage: run_review_demo('C:\...\inverted-pendulum-robot')
 here=fileparts(mfilename('fullpath')); package=fileparts(here);
 oldpath=path; restore=onCleanup(@()path(oldpath));
-addpath(repo_root,fullfile(repo_root,'model'),here);
+addpath(fullfile(repo_root,'matlab'),fullfile(repo_root,'matlab','model'),here);
 s=rover_setup(false,'pololu4752',struct('wheel_diameter',0.097));
 K=lab_gain(s);
 % EXAMPLE integration limits. Confirm motor count, battery and limits yourself.

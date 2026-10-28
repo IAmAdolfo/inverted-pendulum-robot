@@ -2,7 +2,7 @@ function summary=compare_voltage_cases(repo_root)
 % Compares the same nominal K across five lean/actuator-envelope cases.
 % The CSV includes failures as well as recoveries; larger caps are model comparisons.
 here=fileparts(mfilename('fullpath'));pkg=fileparts(here);
-oldpath=path;restore=onCleanup(@()path(oldpath));addpath(repo_root,fullfile(repo_root,'model'),here);
+oldpath=path;restore=onCleanup(@()path(oldpath));addpath(fullfile(repo_root,'matlab'),fullfile(repo_root,'matlab','model'),here);
 s0=rover_setup(false,'pololu4752',struct('wheel_diameter',0.097,'duration',8));
 K=lab_gain(s0);
 angle=[1 5 -5 5 -5];duty=[0.25 0.25 0.25 1 1];force=[10 10 10 100 100];
