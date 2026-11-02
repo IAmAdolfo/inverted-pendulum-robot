@@ -36,6 +36,11 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *uart) {
     if(HAL_UART_Receive_IT(serial,&rx_byte,1)!=HAL_OK)uart_fault=true;
 }
 void HAL_UART_ErrorCallback(UART_HandleTypeDef *uart) { if(uart==serial)uart_fault=true; }
+/* SAFETY-CRITICAL OUTPUT BOUNDARY: turn the signed duty request into
+ * timer compare (PWM) plus PB0 direction. If emergency stop is latched
+ * or motor enable is false, the commanded output is forced to zero.
+ * Keep the one-cycle blanking on direction reversal when editing this.
+ */
 static float output(float duty) {
     uint32_t irq=__get_PRIMASK();__disable_irq();
     if(emergency || !DEMO_MOTOR_ALLOWED || !isfinite(duty))duty=0;
@@ -53,6 +58,10 @@ static float output(float duty) {
     if(!irq)__enable_irq();
     return duty;
 }
+/* Bind HAL encoder/UART handles to this adapter and initialize the
+ * separate TIM3 PWM output. The algorithm in demo_core.c does not
+ * manipulate GPIO pins directly; this board layer owns that hardware.
+ */
 bool demo_board_init(TIM_HandleTypeDef *encoder,UART_HandleTypeDef *uart) {
     enc=encoder;serial=uart;
     __HAL_RCC_GPIOA_CLK_ENABLE();__HAL_RCC_GPIOB_CLK_ENABLE();__HAL_RCC_TIM3_CLK_ENABLE();
