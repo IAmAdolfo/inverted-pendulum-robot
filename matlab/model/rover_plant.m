@@ -11,6 +11,9 @@ p=setup;
 plant.parameters=p;
 % Linearization around upright rest. A contains free/gravity dynamics;
 % B describes how one newton changes rover and angular acceleration.
+% With x=[p;v;theta;omega], x_dot=A*x+B*F approximates motion near upright.
+% LQR design uses this linear form; the simulation below retains sin/cos
+% and integrates the NONLINEAR model between controller samples.
 plant.A=[0 1 0 0;0 0 -p.m^2*p.g*p.L^2/p.D 0;0 0 0 1; ...
     0 0 (p.M+p.m)*p.m*p.g*p.L/p.D 0];
 plant.B=[0;p.J/p.D;0;-p.m*p.L/p.D];
@@ -44,6 +47,9 @@ a=actuator(command,x(2),p);
 dx=dynamics(x,a.force,p);
 end
 
+% Nonlinear equations of motion: horizontal force -> rover acceleration
+% and pendulum angular acceleration. ode45 uses the returned derivative
+% dx=[velocity; acceleration; angular rate; angular acceleration].
 function dx=dynamics(x,F,p)
 theta=x(3);omega=x(4);
 % Solve the coupled horizontal and angular equations with full sin/cos terms.
