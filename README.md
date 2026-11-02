@@ -2,7 +2,9 @@
 
 Texas A&M capstone: LQR control, motor commands, encoder feedback, and simulation for an inverted-pendulum rover.
 
-**Unified dashboard:** double-click **OPEN_ROVER_DASHBOARD.cmd** for Simulation, or use `hardware-demo/OPEN_ENCODER_DEMO.cmd` for Hardware. Both open the detailed `hardware-demo/web` dashboard with a mode selector. Switching stops/pauses the current session and opens the other mode disconnected.
+**Unified dashboard:** double-click **OPEN_ROVER_DASHBOARD.cmd** in the repository root. It starts in **Simulation**; select **Hardware** in the dashboard when you want to connect the STM32. Switching stops/pauses the current session and opens the other mode disconnected.
+
+Use this single launcher for both modes.
 
 **Hardware workflow: [encoder-driven motor + virtual pendulum](hardware-demo/README.md).** The NUCLEO-G431RB runs the C controller and drives a motor through the MDD20A. Real encoder readings determine the displayed rover movement; the PC simulates the pendulum in place of a physical IMU.
 

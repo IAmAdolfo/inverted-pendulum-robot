@@ -16,5 +16,5 @@ if (Test-Path -LiteralPath $bundledPython) {
     & $bundledPython server.py
     exit $LASTEXITCODE
 }
-Write-Host 'Python 3.10 or newer is needed. Install Python, then open START_LIVE_SIM.cmd again.'
+Write-Host 'Python 3.10 or newer is needed. Install Python, then open OPEN_ROVER_DASHBOARD.cmd again.'
 exit 1
