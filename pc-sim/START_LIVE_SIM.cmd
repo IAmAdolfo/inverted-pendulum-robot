@@ -1,5 +1,3 @@
 @echo off
-rem Unified dashboard: starts in Simulation without serial output.
-rem Open this file from Windows Explorer. No global execution policy is changed.
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0start.ps1"
-if errorlevel 1 pause
+rem Compatibility shortcut. Prefer OPEN_ROVER_DASHBOARD.cmd in the repository root.
+call "%~dp0..\OPEN_ROVER_DASHBOARD.cmd"

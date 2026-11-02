@@ -4,11 +4,11 @@ Start at the [repository homepage](../README.md). Use one workflow at a time.
 
 | Folder | Purpose | Entry point |
 |---|---|---|
-| `hardware-demo/` | Current real-encoder / virtual-pendulum demo | [README](../hardware-demo/README.md), then `OPEN_ENCODER_DEMO.cmd` |
+| `hardware-demo/` | Current real-encoder / virtual-pendulum demo | [README](../hardware-demo/README.md), then root `OPEN_ROVER_DASHBOARD.cmd` → Hardware |
 | `hardware-demo/firmware/` | Board adapter, protocol, configuration, and separate main | `demo_config.h` for gains and motor enable |
-| `hardware-demo/web/` | Serial dashboard and virtual pendulum | Launched by `OPEN_ENCODER_DEMO.cmd` |
+| `hardware-demo/web/` | Shared Simulation/Hardware dashboard and virtual pendulum | Root `OPEN_ROVER_DASHBOARD.cmd` |
 | `hardware-demo/tests/` | Host C and browser-model tests | Commands in its README |
-| `pc-sim/` | Entirely simulated rover driven by compiled C | [README](../pc-sim/README.md), then `START_LIVE_SIM.cmd` |
+| `pc-sim/` | Entirely simulated rover driven by compiled C | [README](../pc-sim/README.md), then root `OPEN_ROVER_DASHBOARD.cmd` → Simulation |
 | `matlab/` | Active MATLAB experiment framework | [README](../matlab/README.md), `lab_start`, then a small `smoke` run |
 | `matlab/model/` | Active mechanics, motor models, and sampled controller simulation | `rover_setup.m`, `rover_plant.m` |
 | `matlab/tests/` | MATLAB regression and preset checks | `test_lab`, `test_presets` |

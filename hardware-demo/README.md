@@ -1,6 +1,6 @@
 # Unified dashboard: Hardware mode
 
-`OPEN_ENCODER_DEMO.cmd` opens the same detailed dashboard as `pc-sim/START_LIVE_SIM.cmd`, initially in **Hardware** mode. The mode selector switches to **Simulation** without a board. Switching away from Hardware requests STOP and disconnects; switching back requires a new explicit connection and commissioning checkbox. The board's independent freshness watchdog remains the fallback if the final STOP cannot be delivered.
+Open **OPEN_ROVER_DASHBOARD.cmd** in the repository root, then select **Hardware** in the dashboard. The older `hardware-demo/OPEN_ENCODER_DEMO.cmd` remains a compatibility shortcut that starts directly in Hardware mode, disconnected. The mode selector switches to **Simulation** without a board. Switching away from Hardware requests STOP and disconnects; switching back requires a new explicit connection and commissioning checkbox. The board's independent freshness watchdog remains the fallback if the final STOP cannot be delivered.
 
 Hardware mode preserves the existing Web Serial packets and firmware: real encoder position/velocity, PC virtual pendulum until physical IMU integration, STM32-side shared C LQR and PWM. It never replaces missing encoder data with simulation. `DEMO_MOTOR_ALLOWED` remains **0** by default, and no launcher flashes or arms the board. Serial connection does not prove motor power or encoder wiring is present; verify these with the commissioning procedure below.
 
@@ -19,7 +19,7 @@ The rover drawing follows the encoder even while the controller is stopped. The 
 ## Do only this first
 
 1. Keep motor-driver power disconnected. Build and flash the **monitor-only** demo described below.
-2. Double-click **OPEN_ENCODER_DEMO.cmd**. Open its page in desktop **Chrome or Edge**. Leave the launcher window open.
+2. Double-click **OPEN_ROVER_DASHBOARD.cmd** in the repository root. Open its page in desktop **Chrome or Edge**, then select **Hardware**. Leave the launcher window open.
 3. Click **Connect STM32**, select the ST-LINK virtual COM port, and turn the motor shaft by hand. Travel and wheel rotation should follow your hand. No motor power is needed for this test, but the encoder needs its specified logic supply and common ground.
 
 Stop here until counts, distance, and direction are correct. This proves the encoder-to-visualizer link before tuning LQR.

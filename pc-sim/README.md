@@ -2,7 +2,7 @@
 
 **Today, use this folder. You do not need the STM32 connected.**
 
-1. In File Explorer, open `pc-sim` and double-click **START_LIVE_SIM.cmd**.
+1. In File Explorer, open the repository root and double-click **OPEN_ROVER_DASHBOARD.cmd**. It starts in **Simulation**. The older `pc-sim/START_LIVE_SIM.cmd` remains a compatibility shortcut.
 2. Leave its terminal open. In the browser, press **Run controller**. The rover starts leaning 1 degree and the C controller tries to balance it.
 3. Set a signed horizontal force and duration, then press **Apply timed force**, or try **Start continuous wind**. Motion and plots keep updating until you pause or a limit stops the run; there is no fixed test duration.
 
