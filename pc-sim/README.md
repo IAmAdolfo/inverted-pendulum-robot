@@ -2,7 +2,7 @@
 
 **Today, use this folder. You do not need the STM32 connected.**
 
-1. In File Explorer, open the repository root and double-click **OPEN_ROVER_DASHBOARD.cmd**. It starts in **Simulation**. The older `pc-sim/START_LIVE_SIM.cmd` remains a compatibility shortcut.
+1. In File Explorer, open the repository root and double-click **OPEN_ROVER_DASHBOARD.cmd**. It starts in **Simulation**.
 2. Leave its terminal open. In the browser, press **Run controller**. The rover starts leaning 1 degree and the C controller tries to balance it.
 3. Set a signed horizontal force and duration, then press **Apply timed force**, or try **Start continuous wind**. Motion and plots keep updating until you pause or a limit stops the run; there is no fixed test duration.
 
@@ -46,7 +46,7 @@ For checks, run `python -m unittest -v test_live_sim.py` from this folder. Build
 
 ## One dashboard, two sources
 
-Both launchers serve `hardware-demo/web` through `pc-sim/server.py`. Use the mode selector to switch. Simulation never requests a serial port or transmits PWM; Hardware starts disconnected and does not substitute predicted travel when encoder samples disappear. Hardware pages need Python but do not compile the PC controller until Simulation is selected.
+The root launcher serves `hardware-demo/web` through `pc-sim/server.py`. Use the mode selector to switch. Simulation never requests a serial port or transmits PWM; Hardware starts disconnected and does not substitute predicted travel when encoder samples disappear. Hardware pages need Python but do not compile the PC controller until Simulation is selected.
 
 Simulation uses the existing compiled `rover_control.c`, its C force/voltage/PWM allocator, and the existing nonlinear Python motor/pendulum plant. JavaScript only adapts telemetry and draws it. Requested PWM is the C allocator's bounded output, not a second browser calculation. Last applied model PWM is the voltage held over the last simulated interval (identical to the requested duty in this ideal driver model). Pausing freezes that interval and its telemetry; it does not imply a physical output. Both side voltages, currents, requested PWM, limited/requested force, predicted wheel force, lean, acceleration, and encoder-equivalent counts are shown. Physical output is explicitly None.
 

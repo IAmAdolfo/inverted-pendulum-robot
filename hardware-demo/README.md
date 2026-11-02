@@ -1,10 +1,10 @@
 # Unified dashboard: Hardware mode
 
-Open **OPEN_ROVER_DASHBOARD.cmd** in the repository root, then select **Hardware** in the dashboard. The older `hardware-demo/OPEN_ENCODER_DEMO.cmd` remains a compatibility shortcut that starts directly in Hardware mode, disconnected. The mode selector switches to **Simulation** without a board. Switching away from Hardware requests STOP and disconnects; switching back requires a new explicit connection and commissioning checkbox. The board's independent freshness watchdog remains the fallback if the final STOP cannot be delivered.
+Open **OPEN_ROVER_DASHBOARD.cmd** in the repository root, then select **Hardware** in the dashboard. Hardware starts disconnected. The mode selector switches to **Simulation** without a board. Switching away from Hardware requests STOP and disconnects; switching back requires a new explicit connection and commissioning checkbox. The board's independent freshness watchdog remains the fallback if the final STOP cannot be delivered.
 
 Hardware mode preserves the existing Web Serial packets and firmware: real encoder position/velocity, PC virtual pendulum until physical IMU integration, STM32-side shared C LQR and PWM. It never replaces missing encoder data with simulation. `DEMO_MOTOR_ALLOWED` remains **0** by default, and no launcher flashes or arms the board. Serial connection does not prove motor power or encoder wiring is present; verify these with the commissioning procedure below.
 
-The common server loads the PC compiler only on a Simulation request, so Hardware remains usable without host C build tools. Simulation requires the [PC prerequisites](../pc-sim/README.md). Keep the full repository structure. Both launchers print the URL and record it in `pc-sim/build/url.txt`.
+The common server loads the PC compiler only on a Simulation request, so Hardware remains usable without host C build tools. Simulation requires the [PC prerequisites](../pc-sim/README.md). Keep the full repository structure. The root launcher prints the URL and records it in `pc-sim/build/url.txt`.
 
 # Start here: your encoder-driven hardware demo
 
