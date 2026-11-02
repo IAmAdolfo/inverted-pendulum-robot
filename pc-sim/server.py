@@ -14,6 +14,10 @@ import webbrowser
 from native import HERE, SOURCES, fingerprint, build
 from plant import advance, motor
 
+# This object connects the COMPILED C controller to the Python physical
+# model: controller.step() chooses wheel voltages; plant.advance()
+# calculates the next simulated rover state. Browser graphics only view
+# telemetry and do not define the physics integration time step.
 class Simulation:
     def __init__(self,controller):
         self.lock=threading.RLock();self.stop=threading.Event()
