@@ -11,6 +11,10 @@ static bool port_ok(const RoverMotorPort *p) {
       (p->channel==TIM_CHANNEL_1 || p->channel==TIM_CHANNEL_2 ||
        p->channel==TIM_CHANNEL_3 || p->channel==TIM_CHANNEL_4);
 }
+/* Always remove PWM from both channels and clear armed state before
+ * initialization changes or after a fault. The LQR math can run while
+ * disarmed, but it must not move the motors until explicitly armed.
+ */
 void rover_app_disarm(RoverApp *a) {
     if(!a) return;
     a->armed=false;
@@ -24,6 +28,11 @@ void rover_app_fault(RoverApp *a) {
     if(!a) return;
     rover_app_disarm(a); a->fault=true;
 }
+/* Validate actual timer channels, encoder sources, board callbacks,
+ * and sampling period before allowing any control operation.
+ * rover_control.c provides the controller math; this file schedules it
+ * and translates results into STM32 HAL calls.
+ */
 bool rover_app_init(RoverApp *a,const RoverConfig *c,const RoverBoard *b) {
     if(!a || !b || !rover_config_valid(c)) return false;
     /* Reinitialization must be preceded by disarm; preserve no armed state. */
