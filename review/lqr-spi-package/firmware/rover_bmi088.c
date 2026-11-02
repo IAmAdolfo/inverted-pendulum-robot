@@ -16,6 +16,11 @@ static bool endpoint_ok(const RoverBmiEndpoint *e) {
    byte. Its read callback receives len INCLUDING that dummy for the accel.
    We remove only the byte received while transmitting the register address.
    Never discard another byte here: Bosch removes the accel dummy itself. */
+/* Bosch sensor API asks for a register read. Select the correct SPI
+ * chip, perform the transaction, release chip select even on error,
+ * and hand the received bytes back to Bosch's decoder. This code is
+ * an IMU interface, not the LQR algorithm or the motor PWM routine.
+ */
 static BMI08_INTF_RET_TYPE bus_read(uint8_t reg,uint8_t *data,uint32_t len,void *ctx) {
     RoverBmiEndpoint *e=ctx;
     if(!endpoint_ok(e) || !data || !len || len>ROVER_SPI_PAYLOAD_MAX) return -1;
