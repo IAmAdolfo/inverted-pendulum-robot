@@ -2,7 +2,9 @@
 
 Texas A&M capstone: LQR control, motor commands, encoder feedback, and simulation for an inverted-pendulum rover.
 
-**Current demo: [encoder-driven motor + virtual pendulum](hardware-demo/README.md).** The NUCLEO-G431RB runs the C controller and drives a motor through the MDD20A. Real encoder readings determine the displayed rover movement; the PC simulates the pendulum in place of a physical IMU.
+**Unified dashboard:** double-click **OPEN_ROVER_DASHBOARD.cmd** for Simulation, or use `hardware-demo/OPEN_ENCODER_DEMO.cmd` for Hardware. Both open the detailed `hardware-demo/web` dashboard with a mode selector. Switching stops/pauses the current session and opens the other mode disconnected.
+
+**Hardware workflow: [encoder-driven motor + virtual pendulum](hardware-demo/README.md).** The NUCLEO-G431RB runs the C controller and drives a motor through the MDD20A. Real encoder readings determine the displayed rover movement; the PC simulates the pendulum in place of a physical IMU.
 
 ## Start with one workflow
 

@@ -1,3 +1,11 @@
+# Unified dashboard: Hardware mode
+
+`OPEN_ENCODER_DEMO.cmd` opens the same detailed dashboard as `pc-sim/START_LIVE_SIM.cmd`, initially in **Hardware** mode. The mode selector switches to **Simulation** without a board. Switching away from Hardware requests STOP and disconnects; switching back requires a new explicit connection and commissioning checkbox. The board's independent freshness watchdog remains the fallback if the final STOP cannot be delivered.
+
+Hardware mode preserves the existing Web Serial packets and firmware: real encoder position/velocity, PC virtual pendulum until physical IMU integration, STM32-side shared C LQR and PWM. It never replaces missing encoder data with simulation. `DEMO_MOTOR_ALLOWED` remains **0** by default, and no launcher flashes or arms the board. Serial connection does not prove motor power or encoder wiring is present; verify these with the commissioning procedure below.
+
+The common server loads the PC compiler only on a Simulation request, so Hardware remains usable without host C build tools. Simulation requires the [PC prerequisites](../pc-sim/README.md). Keep the full repository structure. Both launchers print the URL and record it in `pc-sim/build/url.txt`.
+
 # Start here: your encoder-driven hardware demo
 
 **Use this folder for the new demo.** The older `pc-sim` is the motor-free simulation; this page waits for a real STM32 and never invents encoder motion.
