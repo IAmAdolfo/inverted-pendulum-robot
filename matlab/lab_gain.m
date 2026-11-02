@@ -3,6 +3,9 @@ function K=lab_gain(s)
 % State order is position [m], velocity [m/s], lean [rad], lean rate [rad/s].
 % The Hamiltonian stable subspace solves the Riccati equation without lqr().
 % Continuous LQR gain used by the existing sampled-current implementation.
+% rover_plant gives the LINEAR upright model A,B, while rover_setup
+% supplied the cost weights Q,R. LQR chooses K in F=-K*(x-x_ref).
+% A nonlinear simulation later checks K under actuator limits.
 p=rover_plant(s);A=p.A;B=p.B;
 % The stable eigenvectors partition into state and costate blocks. Their ratio
 % gives P; symmetrization removes small numerical asymmetry before computing K.
