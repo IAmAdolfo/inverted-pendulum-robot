@@ -3,6 +3,10 @@ function m=lab_metrics(r,c)
 % Pass is an example requirements check, not a guarantee of hardware stability.
 % Use time-weighted integrals because adaptive ODE output is not evenly spaced.
 % Time-weighted statistics on adaptive ODE output with duplicate boundaries.
+% Inputs come from digital_lqr_sim: t is simulation time and each row
+% of X is [position, speed, lean, angular rate]. The booleans below
+% indicate whether the USER-SELECTED criteria were satisfied, not whether
+% a physical rover has actually been demonstrated to balance.
 t=r.t;X=r.X;elapsed=t(end)-t(1);assert(elapsed>0,'Empty simulation.');
 assert(all(isfinite(X(:)))&&all(diff(t)>=0),'Invalid simulation state.');
 err=abs(X-r.setup.x_ref');inside=all(err<=c.state_tolerance',2);
