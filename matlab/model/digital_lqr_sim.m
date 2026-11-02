@@ -11,6 +11,10 @@ function result = digital_lqr_sim(make_plots, fs, initial_angle_deg, setup, opti
 % Ideal fast current regulation is assumed inside the driver. Current
 % TARGET is held per sample; force can change continuously with speed.
 % Optional synthetic state noise/delay; no motor inductance, heating, backlash or wheel inertia.
+% One simulated feedback loop: measure x -> compute F=-K*(x-x_ref)
+% -> convert F to a motor current target -> integrate nonlinear motion
+% until the next sample -> repeat and log the results.
+% This runs in MATLAB, not on the physical STM32 board.
 if nargin<5,options=struct;end
 if ~isfield(options,'K'),options.K=[];end
 if ~isfield(options,'delay_samples'),options.delay_samples=0;end
@@ -79,8 +83,13 @@ for k=1:numel(clock)-1
 % This models an integer sample delay and independent state noise, not an IMU.
     measurements=[measurements(:,2:end),x+options.noise_std.*randn(4,1)];
     measured=measurements(:,1);
-    requested=-K*(measured-s.x_ref);
-    command=plant.current_for_force(requested,measured(2));
+    % Sum weighted errors in position, speed, lean and lean rate.
+% This result is total REQUESTED horizontal force [N], not PWM duty.
+requested=-K*(measured-s.x_ref);
+    % Convert force into a desired current per motor, then let the actuator
+% enforce modeled limits. This sim assumes an ideal current regulator;
+% a basic PWM motor driver does not itself provide that regulator.
+command=plant.current_for_force(requested,measured(2));
     [tt,xx,te,xe]=ode45(@(~,z) plant.driven_dynamics(z,command), ...
         [clock(k) clock(k+1)],x,opts);
     if ~isempty(te)

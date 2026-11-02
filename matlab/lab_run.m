@@ -4,6 +4,9 @@ function [T,folder]=lab_run(c,folder)
 % Resuming requires identical configuration AND source text, including comments.
 %LAB_RUN Checkpointed sweep. Resume: lab_run(c,existing_folder).
 % Errors are recorded separately from physical falls. Never silently omitted.
+% Top-level experiment runner: c=lab_config('angle') defines the study,
+% lab_cases expands it, lab_build prepares each case, digital_lqr_sim
+% simulates it, and lab_metrics judges its trace. Results are saved to disk.
 lab_start;cases=lab_cases(c);
 assert(any(strcmp(c.gain_policy,{'fixed','redesign'})),'Invalid gain policy.');
 assert(all(c.criteria.state_tolerance>0)&&numel(c.criteria.state_tolerance)==4);

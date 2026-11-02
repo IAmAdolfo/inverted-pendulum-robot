@@ -11,6 +11,9 @@ if nargin<2, motor_choice='gobilda'; end
 if nargin<3,overrides=struct;end
 
 
+% FILE FLOW: lab_build/digital_lqr_sim -> rover_setup -> motor_pololu4752
+% (or motor_gobilda) -> rover_plant and lab_gain. These are ASSUMPTIONS,
+% not sensor readings coming from the STM32.
 %% INPUT: rover hardware
 
 % Rover physical parameters
@@ -53,6 +56,8 @@ setup.initial_velocity=0;
 setup.duration=5;
 setup.x_ref=zeros(4,1);
 setup.state_scales=[0.20;0.50;5*pi/180;30*pi/180]; %position, horizontal velocity, angle, angle velocity
+% This is a tuning scale used in R=1/force_scale^2, NOT a physical force cap.
+% Increasing it makes control force cheaper in the LQR optimization.
 setup.force_scale=10; % LQR tuning scale [N], NOT a force limit
 
 assert(isstruct(overrides)&&isscalar(overrides),'Overrides must be a scalar struct.');
@@ -144,6 +149,8 @@ setup.Ts=1/setup.fs;
 % larger Q penalties. force_scale changes optimization cost, not a force cap.
 setup.Q=diag(1./setup.state_scales.^2);
 setup.R=1/setup.force_scale^2;
+% Initial state = [position; velocity; pendulum lean; angular rate].
+% Convert the configured starting lean from degrees into radians.
 setup.x0=[0;setup.initial_velocity;setup.initial_angle_deg*pi/180;0];
 setup.current_limit_provisional=isnan(setup.driver_current_limit);
 if setup.current_limit_provisional

@@ -3,6 +3,8 @@ function r=lab_inspect(folder,id)
 % Angles are converted to degrees for display only; the stored states use radians.
 % Use this after ranking to inspect saturation and transient behavior.
 % Inspect saved time histories without rerunning a simulation.
+% lab_run saved a record in runs/run_XXXXX.mat. This function reads
+% that record for plotting; it does not repeat or modify the simulation.
 a=load(fullfile(folder,'runs',sprintf('run_%05d.mat',id)));
 assert(isfield(a.record,'trace'),'No trace (error or save_traces=false).');r=a.record.trace;
 figure('Name',sprintf('Saved run %d',id));

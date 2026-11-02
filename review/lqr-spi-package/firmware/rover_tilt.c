@@ -14,6 +14,11 @@ bool rover_tilt_init(RoverTilt *t,const RoverTiltConfig *c) {
        !isfinite(c->correction_tau_s) || c->correction_tau_s<=0) return false;
     memset(t,0,sizeof(*t));t->config=*c;return true;
 }
+/* Called when a new IMU sample arrives. Accelerometer gravity direction
+ * gives a drift-resistant angle; the gyroscope gives angular rate and
+ * short-term angle change. Calibration must finish while held upright.
+ * These estimates will become theta and omega inputs to the LQR controller.
+ */
 bool rover_tilt_update(RoverTilt *t,const float a[3],const float g[3],uint32_t ms) {
     if(!t || !a || !g) return false;
     for(unsigned j=0;j<3;j++) if(!isfinite(a[j]) || !isfinite(g[j])) {t->valid=false;return false;}

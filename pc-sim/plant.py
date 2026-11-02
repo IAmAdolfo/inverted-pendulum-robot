@@ -4,6 +4,9 @@ The C core holds two voltages; equal side speeds imply straight travel.
 """
 import math
 
+# This Python plant is separate from the shared C controller: the C code
+# selects voltages, and this function predicts motor current and wheel force
+# from voltage and wheel speed (including back-EMF).
 def motor(x,voltages,c):
     w=x[1]/c['radius']
     currents=[(v-c['ke']*w)/c['R'] for v in voltages]
@@ -19,6 +22,9 @@ def rhs(x,voltages,c,push=0):
     alpha=(m*g*L*sn-m*L*acceleration*cs)/J
     return [x[1],acceleration,x[3],alpha]
 
+# Fourth-order Runge-Kutta integrates the nonlinear motion between
+# controller samples using four derivative evaluations per small time step.
+# No actual hardware or sensor is involved in the PC-only simulation.
 def rk4(x,voltages,c,h,push=0):
     k1=rhs(x,voltages,c,push)
     k2=rhs([v+h*k/2 for v,k in zip(x,k1)],voltages,c,push)

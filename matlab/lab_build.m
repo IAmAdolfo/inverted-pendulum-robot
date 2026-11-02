@@ -3,6 +3,9 @@ function [s,o]=lab_build(c,row)
 % Rebuilding through rover_setup recalculates mass, inertia, radius and LQR weights.
 % Angles named in degrees are converted before entering the radian-based model.
 % Always rebuild derived parameters from INPUTS.
+% lab_run gives us one row from lab_cases. We convert that row into
+% updated rover inputs (s) and measurement/timing options (o), then
+% digital_lqr_sim uses both to simulate precisely that case.
 b=rover_setup(false,c.motor,c.base);ov=c.base;
 o=struct('delay_samples',0,'noise_std',zeros(4,1),'initial_angular_rate',0);
 q=ones(4,1);rm=1;names=fieldnames(row);

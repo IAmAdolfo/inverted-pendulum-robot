@@ -7,6 +7,11 @@
 #include <string.h>
 #include <limits.h>
 
+/* SHARED C CONTROLLER: both STM32 demos and the PC simulation can use it.
+ * It never reads hardware pins: callers provide estimated position/speed,
+ * IMU lean/rate, battery voltage and wheel speed.
+ * Signal path: encoder_update -> rover_lqr -> force_to_pwm -> board output.
+ */
 static float clip(float x,float lo,float hi) { return fminf(hi,fmaxf(lo,x)); }
 static bool positive(float x) { return isfinite(x) && x>0.0f; }
 static bool state_ok(const RoverState *x) {
@@ -56,11 +61,19 @@ bool rover_encoder_update(RoverEncoder *e,uint32_t count,float dt,const RoverCon
     e->velocity_m_s=radians*c->radius_m/dt;
     return isfinite(e->position_m) && isfinite(e->velocity_m_s);
 }
+/* Gain entries correspond to [position, velocity, lean, angular rate].
+ * Subtract the desired state and calculate a REQUESTED total ground force,
+ * in newtons. Real motor limits are imposed only in the next function.
+ */
 float rover_lqr(const RoverConfig *c,const RoverState *x,const RoverState *r) {
     if(!rover_config_valid(c) || !state_ok(x) || !state_ok(r)) return NAN;
     return -(c->K[0]*(x->p-r->p)+c->K[1]*(x->v-r->v)+
              c->K[2]*(x->theta-r->theta)+c->K[3]*(x->omega-r->omega));
 }
+/* Force is not PWM: at each wheel speed, use back-EMF, torque constant,
+ * battery voltage and modeled limits to calculate feasible voltage and
+ * signed duty cycle. Hardware direction/PWM pins belong to the board layer.
+ */
 RoverStatus rover_force_to_pwm(const RoverConfig *c,float F,const float w[2],
                               float V,RoverCommand *out) {
     if(!out) return ROVER_BAD_SAMPLE;

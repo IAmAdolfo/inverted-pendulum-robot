@@ -5,6 +5,12 @@
 #include "demo_config.h"
 #include <math.h>
 #include <string.h>
+/* THIS IS A HYBRID DEMO: encoder counts are read from the REAL motor,
+ * while lean and angular rate are supplied by a VIRTUAL PC pendulum.
+ * The shared C controller computes a duty, and the board adapter may apply
+ * that duty only when the demo is explicitly enabled and safe to run.
+ * This is not yet physical pendulum balancing with an IMU.
+ */
 static void put32(uint8_t *p,uint32_t v) { for(unsigned i=0;i<4;i++)p[i]=(uint8_t)(v>>(8*i)); }
 static uint32_t get32(const uint8_t *p) { return (uint32_t)p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24); }
 uint16_t demo_crc(const uint8_t *p,size_t n) {
@@ -53,6 +59,10 @@ void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
     if(s->mode!=f->flags) { demo_core_stop(s,4);return; }
     s->theta=f->v[0];s->omega=f->v[1];s->battery=f->v[2];s->reference=f->v[3];s->jog=f->v[4];
 }
+/* Nominal 10-ms step: update real encoder travel, check for stale or
+ * invalid commands, run the shared LQR core if armed, and report telemetry.
+ * 'requested' force and current are modeled, not directly measured.
+ */
 void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
     uint32_t elapsed=now-s->tick;s->tick=now;s->seq++;
     float dt=(float)elapsed*.001f;
