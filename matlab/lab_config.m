@@ -5,6 +5,9 @@ function c=lab_config(preset)
 %LAB_CONFIG Editable experiment specification. SI units unless named otherwise.
 % Presets are exploratory ranges, NOT approved hardware operating limits.
 if nargin==0,preset='smoke';end
+% The returned struct c is the experiment recipe passed to lab_run(c).
+% "motor" chooses Pololu, "base" supplies rover settings, and "axes"
+% below determines which parameter combinations the lab will simulate.
 c.schema_version=1;c.name=char(preset);c.motor='pololu4752';
 c.base=struct('wheel_diameter',0.097,'battery_voltage',11.1, ...
     'duration',8,'initial_angle_deg',5);
@@ -15,6 +18,9 @@ c.criteria_note='EXAMPLE acceptance criteria: replace with team requirements; In
 c.gain_policy='fixed'; % fixed nominal K for robustness; redesign for tuning/hardware
 c.axes=struct;c.seed=2700;c.max_runs=500;c.save_traces=true;
 c.output_root=fullfile(fileparts(mfilename('fullpath')),'results');
+% A preset does not run anything; it only specifies a collection of tests.
+% Example: c=lab_config('angle'); [T,folder]=lab_run(c);
+% To test additional tilt angles, edit c.axes.initial_angle_deg.
 switch char(preset)
  case 'smoke'
   c.axes.initial_angle_deg=[1 5];
