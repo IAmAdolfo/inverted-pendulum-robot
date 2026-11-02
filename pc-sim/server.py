@@ -12,7 +12,8 @@ import threading
 import time
 import webbrowser
 from native import HERE, SOURCES, fingerprint, build
-from plant import advance, motor
+from plant import advance, motor, rhs
+from urllib.parse import urlsplit
 
 # This object connects the COMPILED C controller to the Python physical
 # model: controller.step() chooses wheel voltages; plant.advance()
@@ -79,7 +80,7 @@ class Simulation:
             force,currents=motor(self.x,self.command[2:4],c)
             return dict(running=self.running,stale=self.stale,building=self.building,message=self.message,
                 t=self.t,x=self.x[:],command=self.command[:],status=self.status,fell=self.fell,
-                force=force,currents=currents,peak_current=self.peak_current,trace=list(self.trace),
+                force=force,currents=currents,acceleration=rhs(self.x,self.command[2:4],c,self.push if self.t<self.push_until else 0)[1],peak_current=self.peak_current,trace=list(self.trace),
                 push=self.push if self.t<self.push_until else 0,
                 counts=round(self.x[0]/(2*math.pi*c['radius'])*c['cpr']),
                 rate=self.rate,config=c,K=self.controller.K,build=self.controller.stamp[:12],
@@ -118,6 +119,12 @@ class Simulation:
                 if not math.isfinite(angle) or abs(math.radians(angle))>=c['angle_limit']:raise ValueError('Initial lean must be inside the compiled tilt limit')
                 if not math.isfinite(battery) or not c['battery_min']<=battery<=c['battery_max']:raise ValueError('Battery is outside the compiled voltage limits')
                 self.initial=angle;self.battery=battery;self.reset()
+            elif action=='force':
+                force=float(data.get('force',0));duration=float(data.get('duration',.2))
+                if not math.isfinite(force) or abs(force)>20:raise ValueError('Force must be within +/-20 N')
+                if not math.isfinite(duration) or not .01<=duration<=10:raise ValueError('Duration must be .01 to 10 s')
+                if force and not self.running:raise ValueError('Run before applying force')
+                self.push=force;self.push_until=math.inf if data.get('continuous') is True else self.t+duration
             elif action=='push':
                 direction=float(data.get('direction',1))
                 if not self.running or direction not in (-1,1):raise ValueError('Run the simulation before applying a push')
@@ -125,15 +132,24 @@ class Simulation:
                 self.push=direction*5;self.push_until=self.t+0.1
             else:raise ValueError('Unknown action')
 
-def serve(port=0,open_browser=True):
-    print('Building/loading C controller...',flush=True)
-    sim=Simulation(build());token=secrets.token_urlsafe(24)
+def serve(port=0,open_browser=True,initial_mode='simulation'):
+    # Hardware UI must remain available even if no host C compiler is installed.
+    sim=None;worker=None;init_lock=threading.Lock();token=secrets.token_urlsafe(24)
+    web=HERE.parent/'hardware-demo/web'
+    def get_sim():
+        nonlocal sim,worker
+        with init_lock:
+            if sim is None:
+                sim=Simulation(build())
+                worker=threading.Thread(target=sim.worker,daemon=True);worker.start()
+        return sim
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args):pass
         def reply(self,status,body,kind='application/json'):
             raw=body.encode() if isinstance(body,str) else json.dumps(body,allow_nan=False).encode()
             self.send_response(status);self.send_header('Content-Type',kind)
             self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff')
+            self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'")
             self.send_header('Content-Length',str(len(raw)));self.end_headers()
             try:self.wfile.write(raw)
             except (ConnectionResetError,BrokenPipeError):pass
@@ -141,10 +157,15 @@ def serve(port=0,open_browser=True):
             return self.headers.get('Host')=='127.0.0.1:'+str(self.server.server_port)
         def do_GET(self):
             if not self.local():return self.reply(403,{'error':'Local access only'})
-            if self.path=='/':
-                page=(HERE/'index.html').read_text(encoding='utf-8').replace('__SESSION_TOKEN__',token)
+            path=urlsplit(self.path).path
+            if path in ('/','/index.html'):
+                page=(web/'index.html').read_text(encoding='utf-8').replace('__SESSION_TOKEN__',token)
                 return self.reply(200,page,'text/html; charset=utf-8')
-            if self.path=='/state':return self.reply(200,sim.snapshot())
+            if path in ('/app.js','/model.js','/simulation.js'):
+                return self.reply(200,(web/path[1:]).read_text(encoding='utf-8'),'text/javascript; charset=utf-8')
+            if path=='/state':
+                try:return self.reply(200,get_sim().snapshot())
+                except Exception as e:return self.reply(503,{'error':str(e)})
             self.reply(404,{'error':'Not found'})
         def do_POST(self):
             if not self.local() or self.headers.get('X-Sim-Token')!=token:return self.reply(403,{'error':'Invalid session'})
@@ -154,18 +175,21 @@ def serve(port=0,open_browser=True):
                 if not 0<size<=4096:raise ValueError('Invalid request size')
                 data=json.loads(self.rfile.read(size))
                 if not isinstance(data,dict):raise ValueError('Expected object')
-                sim.action(data);self.reply(200,sim.snapshot())
-            except (ValueError,TypeError,OSError) as e:self.reply(400,{'error':str(e)})
+                active=get_sim();active.action(data);self.reply(200,active.snapshot())
+            except (ValueError,TypeError,OSError,RuntimeError) as e:self.reply(400,{'error':str(e)})
     server=ThreadingHTTPServer(('127.0.0.1',port),Handler)
-    worker=threading.Thread(target=sim.worker,daemon=True);worker.start()
-    url='http://127.0.0.1:'+str(server.server_port)
+    url='http://127.0.0.1:'+str(server.server_port)+'/?mode='+initial_mode
+    (HERE/'build').mkdir(exist_ok=True)
     (HERE/'build/url.txt').write_text(url,encoding='utf-8')
-    print('Live simulator: '+url,flush=True)
-    print('Close this terminal or press Ctrl+C to stop. No STM32 connection.',flush=True)
+    print('Unified rover dashboard: '+url,flush=True)
+    print('Close this terminal or press Ctrl+C to stop. Hardware connection is explicit in the browser.',flush=True)
     if open_browser:webbrowser.open(url)
     try:server.serve_forever(poll_interval=0.2)
     except KeyboardInterrupt:pass
-    finally:sim.stop.set();server.server_close();worker.join(timeout=2)
+    finally:
+        if sim:sim.stop.set()
+        server.server_close()
+        if worker:worker.join(timeout=2)
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser();parser.add_argument('--port',type=int,default=0)

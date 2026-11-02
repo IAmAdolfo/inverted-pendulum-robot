@@ -1,3 +1,4 @@
 @echo off
+rem Unified dashboard: starts in Hardware, disconnected and motor off.
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0start.ps1"
 if errorlevel 1 pause
