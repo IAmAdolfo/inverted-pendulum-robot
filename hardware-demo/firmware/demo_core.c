@@ -42,6 +42,11 @@ void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
     if(f->type!=1)return;
     /* Any valid STOP is honored even if delayed; it never turns a motor on. */
     if(f->flags==0) { demo_core_stop(s,0);s->stop_seen=true;return; }
+#if defined(DEMO_SCOPE_TEST) && DEMO_SCOPE_TEST
+    /* Scope build permits only the existing bounded 3% / 200 ms jog.
+       Never run closed-loop control without verified encoder feedback. */
+    if(f->flags!=2) { demo_core_stop(s,7);return; }
+#endif
     /* Echo the latest board seq/time: old buffered packets cannot renew the
        watchdog. Sequence comparison is modular across uint32 wrap. */
     if((f->flags!=1&&f->flags!=2)||s->seq-f->seq>5u||now-f->ms>DEMO_TIMEOUT_MS)return;

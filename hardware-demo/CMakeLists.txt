@@ -21,6 +21,10 @@ target_include_directories(encoder_demo.elf PRIVATE firmware ${CONTROL} ${BASE}/
     ${HAL}/Inc ${HAL}/Inc/Legacy ${BSP} ${BASE}/Drivers/CMSIS/Include
     ${BASE}/Drivers/CMSIS/Device/ST/STM32G4xx/Include)
 target_compile_definitions(encoder_demo.elf PRIVATE USE_NUCLEO_64 USE_HAL_DRIVER STM32G431xx)
+option(DEMO_SCOPE_TEST "Enable bounded jog pulses only; motor supply must be disconnected" OFF)
+if(DEMO_SCOPE_TEST)
+    target_compile_definitions(encoder_demo.elf PRIVATE DEMO_SCOPE_TEST=1 DEMO_MOTOR_ALLOWED=1)
+endif()
 target_compile_options(encoder_demo.elf PRIVATE ${MCU} -Os -g3 -Wall -Wextra -ffunction-sections -fdata-sections)
 target_link_options(encoder_demo.elf PRIVATE ${MCU} --specs=nano.specs --specs=nosys.specs
     -T${BASE}/STM32G431xx_FLASH.ld -Wl,--gc-sections -Wl,-Map=encoder_demo.map -Wl,--print-memory-usage)

@@ -1,5 +1,5 @@
 /* NUCLEO-G431RB bench adapter. TIM2 PA0/PA1 stays an encoder.
-   TIM3 CH1 on PA6 (AF2) is 20 kHz PWM; PB0 is direction.
+   TIM3 CH2 on PC7 / D9 (AF2) is 20 kHz PWM; PA9 / D8 is direction.
    BSP LPUART1 on PA2/PA3 reaches ST-LINK USB VCP at 230400 8N1.
    Call poll continuously; do not add HAL_Delay or printf to this loop. */
 #include <stdbool.h>
@@ -24,7 +24,7 @@ static bool initialized;
 static int direction=1;
 void demo_emergency_stop(void) {
     emergency=true;
-    if(pwm.Instance) { pwm.Instance->CCR1=0;pwm.Instance->EGR=TIM_EGR_UG; }
+    if(pwm.Instance) { pwm.Instance->CCR2=0;pwm.Instance->EGR=TIM_EGR_UG; }
 }
 /* Blue USER button latches stop until MCU reset; independent of PC messages. */
 void BSP_PB_Callback(Button_TypeDef button) { (void)button;demo_emergency_stop(); }
@@ -37,7 +37,7 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *uart) {
 }
 void HAL_UART_ErrorCallback(UART_HandleTypeDef *uart) { if(uart==serial)uart_fault=true; }
 /* SAFETY-CRITICAL OUTPUT BOUNDARY: turn the signed duty request into
- * timer compare (PWM) plus PB0 direction. If emergency stop is latched
+ * timer compare (PWM) plus PA9 / D8 direction. If emergency stop is latched
  * or motor enable is false, the commanded output is forced to zero.
  * Keep the one-cycle blanking on direction reversal when editing this.
  */
@@ -49,12 +49,12 @@ static float output(float duty) {
     if(duty!=0 && next!=direction) {
         /* Drop output and force the compare update BEFORE changing DIR.
            Leave one full control interval blank on every direction reversal. */
-        __HAL_TIM_SET_COMPARE(&pwm,TIM_CHANNEL_1,0);
+        __HAL_TIM_SET_COMPARE(&pwm,TIM_CHANNEL_2,0);
         pwm.Instance->EGR=TIM_EGR_UG;
-        HAL_GPIO_WritePin(GPIOB,GPIO_PIN_0,next>0?GPIO_PIN_RESET:GPIO_PIN_SET);
+        HAL_GPIO_WritePin(GPIOA,GPIO_PIN_9,next>0?GPIO_PIN_RESET:GPIO_PIN_SET);
         direction=next;duty=0;
     }
-    __HAL_TIM_SET_COMPARE(&pwm,TIM_CHANNEL_1,(uint32_t)(fabsf(duty)*8500));
+    __HAL_TIM_SET_COMPARE(&pwm,TIM_CHANNEL_2,(uint32_t)(fabsf(duty)*8500));
     if(!irq)__enable_irq();
     return duty;
 }
@@ -64,21 +64,21 @@ static float output(float duty) {
  */
 bool demo_board_init(TIM_HandleTypeDef *encoder,UART_HandleTypeDef *uart) {
     enc=encoder;serial=uart;
-    __HAL_RCC_GPIOA_CLK_ENABLE();__HAL_RCC_GPIOB_CLK_ENABLE();__HAL_RCC_TIM3_CLK_ENABLE();
+    __HAL_RCC_GPIOA_CLK_ENABLE();__HAL_RCC_GPIOC_CLK_ENABLE();__HAL_RCC_TIM3_CLK_ENABLE();
     GPIO_InitTypeDef pin={0};
-    HAL_GPIO_WritePin(GPIOB,GPIO_PIN_0,GPIO_PIN_RESET);
-    pin.Pin=GPIO_PIN_0;pin.Mode=GPIO_MODE_OUTPUT_PP;pin.Pull=GPIO_PULLDOWN;pin.Speed=GPIO_SPEED_FREQ_LOW;
-    HAL_GPIO_Init(GPIOB,&pin);
-    pin.Pin=GPIO_PIN_6;pin.Mode=GPIO_MODE_AF_PP;pin.Alternate=GPIO_AF2_TIM3;
+    HAL_GPIO_WritePin(GPIOA,GPIO_PIN_9,GPIO_PIN_RESET);
+    pin.Pin=GPIO_PIN_9;pin.Mode=GPIO_MODE_OUTPUT_PP;pin.Pull=GPIO_PULLDOWN;pin.Speed=GPIO_SPEED_FREQ_LOW;
     HAL_GPIO_Init(GPIOA,&pin);
+    pin.Pin=GPIO_PIN_7;pin.Mode=GPIO_MODE_AF_PP;pin.Alternate=GPIO_AF2_TIM3;
+    HAL_GPIO_Init(GPIOC,&pin);
     /* Existing project has 170 MHz APB1 timer clock: 170e6/(0+1)/(8499+1). */
     if(HAL_RCC_GetPCLK1Freq()!=170000000u)return false;
     pwm.Instance=TIM3;pwm.Init.Prescaler=0;pwm.Init.Period=8499;
     pwm.Init.CounterMode=TIM_COUNTERMODE_UP;pwm.Init.ClockDivision=TIM_CLOCKDIVISION_DIV1;
     if(HAL_TIM_PWM_Init(&pwm)!=HAL_OK)return false;
     TIM_OC_InitTypeDef oc={0};oc.OCMode=TIM_OCMODE_PWM1;oc.OCPolarity=TIM_OCPOLARITY_HIGH;
-    if(HAL_TIM_PWM_ConfigChannel(&pwm,&oc,TIM_CHANNEL_1)!=HAL_OK)return false;
-    if(HAL_TIM_PWM_Start(&pwm,TIM_CHANNEL_1)!=HAL_OK)return false;
+    if(HAL_TIM_PWM_ConfigChannel(&pwm,&oc,TIM_CHANNEL_2)!=HAL_OK)return false;
+    if(HAL_TIM_PWM_Start(&pwm,TIM_CHANNEL_2)!=HAL_OK)return false;
     if(!demo_core_init(&core,__HAL_TIM_GET_COUNTER(enc),HAL_GetTick()))return false;
     HAL_NVIC_SetPriority(LPUART1_IRQn,1,0);HAL_NVIC_EnableIRQ(LPUART1_IRQn);
     if(HAL_UART_Receive_IT(serial,&rx_byte,1)!=HAL_OK)return false;

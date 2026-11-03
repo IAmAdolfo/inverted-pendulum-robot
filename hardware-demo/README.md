@@ -32,8 +32,8 @@ These are the demo's chosen pins, not a claim that your existing wires already u
 |---|---|
 | Encoder A, through your divider | PA0, TIM2 CH1 |
 | Encoder B, through your divider | PA1, TIM2 CH2 |
-| STM32 PA6 | MDD20A PWM1, TIM3 CH1 at 20 kHz |
-| STM32 PB0 | MDD20A DIR1 |
+| Nucleo D9 / PC7 | MDD20A PWM1, TIM3 CH2 at 20 kHz |
+| Nucleo D8 / PA9 | MDD20A DIR1 |
 | STM32 GND | Driver signal GND and encoder ground; common supply reference |
 | MDD20A M1A / M1B | The single bench motor's two power leads |
 | DC supply + / − | Driver VB+ / VB−, respectively |
