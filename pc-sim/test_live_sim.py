@@ -25,14 +25,24 @@ class LiveTests(unittest.TestCase):
         self.assertLess(max(map(abs, sim.x)), 1e-5)
         self.assertLess(sim.peak_current, .381)
 
-    def test_tilt_stop(self):
+    def test_five_degree_recovery_without_arbitrary_force_cap(self):
         sim = Simulation(self.controller)
         sim.action(dict(action='reset', initial=5))
-        for _ in range(500):
+        for _ in range(1200):
+            sim.tick()
+            self.assertFalse(sim.fell)
+            self.assertEqual(sim.status, 0)
+            self.assertLessEqual(max(map(abs, sim.command[4:6])), self.controller.config['duty_cap']+1e-6)
+        self.assertLess(max(map(abs, sim.x)), 1e-4)
+
+    def test_tilt_stop(self):
+        sim = Simulation(self.controller)
+        sim.action(dict(action='reset', initial=14))
+        sim.x[3] = 3.0
+        for _ in range(100):
             sim.tick()
             if sim.fell: break
         self.assertTrue(sim.fell)
-        self.assertAlmostEqual(sim.t, 1.465621, places=4)
         self.assertAlmostEqual(abs(sim.x[2]), self.controller.config['angle_limit'], places=7)
         with self.assertRaises(ValueError): sim.action(dict(action='run'))
 
@@ -55,6 +65,8 @@ class LiveTests(unittest.TestCase):
         root = native.BUILD / ('test_copy_' + str(time.time_ns()))
         pc = root / 'pc-sim'; fw = root / 'review/lqr-spi-package/firmware'
         pc.mkdir(parents=True); fw.mkdir(parents=True)
+        (root/'shared').mkdir()
+        shutil.copy2(native.HERE.parent/'shared/rover_config.h',root/'shared/rover_config.h')
         for name in ['native.py','native_bridge.c','controller_parameters.h','server.py','plant.py']:
             shutil.copy2(native.HERE/name, pc/name)
         for name in ['rover_control.c','rover_control.h']:
@@ -66,7 +78,7 @@ from server import Simulation
 c=native.build(); original=c.step([0,0,math.radians(1),0],11.1)[1][0]
 s=Simulation(c); s.action({'action':'run'})
 worker=threading.Thread(target=s.worker); worker.start()
-p=native.HERE/'controller_parameters.h'
+p=native.HERE.parent/'shared/rover_config.h'
 p.write_text(p.read_text().replace('-448.5639414f','-224.2819707f'))
 time.sleep(.8)
 assert s.stale and not s.running

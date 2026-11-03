@@ -1,12 +1,13 @@
 /* Hardware-independent protocol/state machine; exercised by host C tests.
-   Encoder-derived p/v are authoritative: the PC may only supply virtual
-   theta/omega, a position reference, and an entered supply voltage. */
+   Feedback is selected explicitly: measured encoder or on-board ideal plant.
+   The PC selects the initial angle and disturbance, never physical p/v. */
 #include "demo_core.h"
 #include "demo_config.h"
 #include <math.h>
 #include <string.h>
 /* THIS IS A HYBRID DEMO: encoder counts are read from the REAL motor,
- * while lean and angular rate are supplied by a VIRTUAL PC pendulum.
+ * while modes 3/4 compute a virtual pendulum on the STM32.
+ * Mode 1 remains compatible with the older PC pendulum protocol.
  * The shared C controller computes a duty, and the board adapter may apply
  * that duty only when the demo is explicitly enabled and safe to run.
  * This is not yet physical pendulum balancing with an IMU.
@@ -35,7 +36,7 @@ bool demo_core_init(DemoCore *s,uint32_t count,uint32_t ms) {
     return rover_config_valid(&DEMO_CONFIG)&&rover_encoder_init(&s->enc,count,UINT32_MAX,DEMO_ENCODER_SIGN);
 }
 void demo_core_stop(DemoCore *s,unsigned fault) {
-    s->mode=0;s->applied=0;s->fault=fault;s->stop_seen=false;
+    s->mode=0;s->applied=0;s->fault=fault;s->stop_seen=false;s->disturbance=0;
     memset(&s->cmd,0,sizeof(s->cmd));
 }
 void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
@@ -43,26 +44,32 @@ void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
     /* Any valid STOP is honored even if delayed; it never turns a motor on. */
     if(f->flags==0) { demo_core_stop(s,0);s->stop_seen=true;return; }
 #if defined(DEMO_SCOPE_TEST) && DEMO_SCOPE_TEST
-    /* Scope build permits only the existing bounded 3% / 200 ms jog.
+    /* Scope build permits only the configured bounded 200 ms jog.
        Never run closed-loop control without verified encoder feedback. */
     if(f->flags!=2) { demo_core_stop(s,7);return; }
 #endif
     /* Echo the latest board seq/time: old buffered packets cannot renew the
        watchdog. Sequence comparison is modular across uint32 wrap. */
-    if((f->flags!=1&&f->flags!=2)||s->seq-f->seq>5u||now-f->ms>DEMO_TIMEOUT_MS)return;
+    if((f->flags!=1&&f->flags!=2&&f->flags!=3&&f->flags!=4)||s->seq-f->seq>5u||now-f->ms>DEMO_TIMEOUT_MS)return;
     if(s->have_reply && (f->seq-s->accepted_seq==0 || f->seq-s->accepted_seq>=0x80000000u))return;
     s->have_reply=true;s->accepted_seq=f->seq;s->echo_ms=f->ms;
-    for(unsigned i=0;i<5;i++)if(!isfinite(f->v[i])) { demo_core_stop(s,4);return; }
+    for(unsigned i=0;i<6;i++)if(!isfinite(f->v[i])) { demo_core_stop(s,4);return; }
     if(fabsf(f->v[0])>DEMO_CONFIG.max_angle_rad || fabsf(f->v[1])>20 ||
        f->v[2]<DEMO_CONFIG.battery_min_V || f->v[2]>DEMO_CONFIG.battery_max_V ||
-       fabsf(f->v[3]-s->enc.position_m)>2 || fabsf(f->v[4])>.030001f) { demo_core_stop(s,4);return; }
+       (f->flags<=2 && fabsf(f->v[3]-s->enc.position_m)>2) || fabsf(f->v[4])>DEMO_JOG_DUTY+0.000001f || fabsf(f->v[5])>20) { demo_core_stop(s,4);return; }
     if(!DEMO_MOTOR_ALLOWED) { demo_core_stop(s,7);return; }
     if(s->mode==0) {
         if(!s->stop_seen)return; /* Faults require STOP before a new Run. */
         s->fault=0;s->mode=f->flags;s->stop_seen=false;s->jog_start=now;
+        if(s->mode>=3) {
+            s->reference=s->enc.position_m;
+            demo_dynamics_reset(&s->dynamics,f->v[0],s->velocity);
+        }
     }
     if(s->mode!=f->flags) { demo_core_stop(s,4);return; }
-    s->theta=f->v[0];s->omega=f->v[1];s->battery=f->v[2];s->reference=f->v[3];s->jog=f->v[4];
+    s->theta=f->v[0];s->omega=f->v[1];s->battery=f->v[2];
+    if(s->mode<=2)s->reference=f->v[3];
+    s->jog=f->v[4];s->disturbance=f->v[5];
 }
 /* Nominal 10-ms step: update real encoder travel, check for stale or
  * invalid commands, run the shared LQR core if armed, and report telemetry.
@@ -83,6 +90,17 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
     if(s->mode==2) {
         if(now-s->jog_start>=200u)demo_core_stop(s,0);
         else s->applied=s->jog;
+    } else if(s->mode==3 || s->mode==4) {
+        bool ok=demo_dynamics_step(&s->dynamics,s->mode==3,s->enc.position_m-s->reference,
+            s->velocity,s->applied,s->battery,s->disturbance,dt);
+        if(!ok)demo_core_stop(s,14);
+        else {
+            RoverState x={s->dynamics.x[0],s->dynamics.x[1],s->dynamics.x[2],s->dynamics.x[3]};
+            RoverState ref={0};float w[2]={x.v/DEMO_CONFIG.radius_m,x.v/DEMO_CONFIG.radius_m};
+            RoverStatus status=rover_step(&DEMO_CONFIG,&x,&ref,w,s->battery,dt,&s->cmd);
+            if(status!=ROVER_OK)demo_core_stop(s,10+(unsigned)status);
+            else s->applied=s->cmd.duty[0];
+        }
     } else if(s->mode==1) {
         RoverState x={s->enc.position_m,s->velocity,s->theta,s->omega};
         RoverState ref={s->reference,0,0,0};
@@ -98,8 +116,25 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
 }
 void demo_core_config(DemoFrame *out) {
     memset(out,0,sizeof(*out));out->type=3;
+    out->flags=1u; /* capability: board state and selectable feedback */
+#if DEMO_MOTOR_ALLOWED && !(defined(DEMO_SCOPE_TEST) && DEMO_SCOPE_TEST)
+    out->flags|=2u; /* controller modes enabled in this build */
+#endif
+    /* Type 3 count carries jog duty in basis points; type 2 remains encoder count. */
+    out->count=DEMO_JOG_BASIS_POINTS;
     for(unsigned i=0;i<4;i++)out->v[i]=DEMO_CONFIG.K[i];
     out->v[4]=DEMO_CONFIG.max_duty;out->v[5]=DEMO_CONFIG.max_force_N;
     out->v[6]=DEMO_CONFIG.max_angle_rad;out->v[7]=DEMO_CONFIG.sample_s;
     out->v[8]=DEMO_CONFIG.model_current_limit_A;out->v[9]=(float)(DEMO_CONFIG.motors[0]+DEMO_CONFIG.motors[1]);
+}
+
+void demo_core_state(const DemoCore *s,DemoFrame *out) {
+    memset(out,0,sizeof(*out));out->type=4;out->seq=s->seq;out->ms=s->tick;
+    out->flags=s->mode;out->count=s->enc.previous;
+    out->v[0]=s->dynamics.x[2];out->v[1]=s->dynamics.x[3];
+    out->v[2]=s->dynamics.acceleration;out->v[3]=s->dynamics.x[0];out->v[4]=s->dynamics.x[1];
+    float speed=s->mode==3?s->dynamics.x[1]:s->velocity;
+    out->v[5]=s->cmd.current_A[0]*DEMO_CONFIG.kt_Nm_A-DEMO_CONFIG.viscous_Nm_s_rad*speed/DEMO_CONFIG.radius_m;
+    out->v[6]=s->cmd.duty[0];out->v[7]=s->cmd.feasible_min_N;out->v[8]=s->cmd.feasible_max_N;
+    out->v[9]=s->dynamics.time;
 }

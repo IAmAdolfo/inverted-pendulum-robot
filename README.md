@@ -1,3 +1,7 @@
+# Selectable board feedback and shared limits
+
+See [the feedback mode guide](hardware-demo/FEEDBACK_MODES.md) for the new STM32 Ideal/Encoder selector, build profiles, and shared controller settings. The previously flashed pulse-only image cannot run these controller modes.
+
 # Inverted-pendulum rover — controls subsystem
 
 Texas A&M capstone: LQR control, motor commands, encoder feedback, and simulation for an inverted-pendulum rover.
@@ -6,7 +10,7 @@ Texas A&M capstone: LQR control, motor commands, encoder feedback, and simulatio
 
 Use this single launcher for both modes.
 
-**Hardware workflow: [encoder-driven motor + virtual pendulum](hardware-demo/README.md).** The NUCLEO-G431RB runs the C controller and drives a motor through the MDD20A. Real encoder readings determine the displayed rover movement; the PC simulates the pendulum in place of a physical IMU.
+**Hardware workflow: [encoder-driven motor + virtual pendulum](hardware-demo/README.md).** The NUCLEO-G431RB runs the C controller and drives a motor through the MDD20A. Choose encoder-derived or ideal predicted rover state; the STM32 simulates the pendulum in place of a physical IMU.
 
 ## Start with one workflow
 
@@ -17,7 +21,7 @@ Use this single launcher for both modes.
 | Design gains, sweep parameters, and compare experiments | [MATLAB lab guide](matlab/README.md) | No |
 | Integrate the physical BMI088 over SPI later | [SPI integration reference](review/README.md) | Full rover setup, when ready |
 
-For the hardware demo, begin with **motor power off and monitor-only firmware**. Turn the shaft by hand and verify that the visualized travel follows the encoder. The hardware guide then walks through direction checks and enabling one motor. Do not start by copying the entire SPI package into your STM32 project.
+For the hardware demo, begin with **motor power off and monitor-only firmware**. Do not force the gearbox by hand; use the bounded pulse procedure to verify encoder direction after the power/wiring checks. The hardware guide then walks through direction checks and enabling one motor. Do not start by copying the entire SPI package into your STM32 project.
 
 ## Repository map
 
@@ -31,7 +35,7 @@ visualizer/       Earlier standalone visualizer; no hardware connection
 docs/             Detailed code guide, repository map, and verification records
 ```
 
-The two live demos reuse [rover_control.c](review/lqr-spi-package/firmware/rover_control.c). The hardware demo's settings are in [demo_config.h](hardware-demo/firmware/demo_config.h); the PC-only simulator uses [controller_parameters.h](pc-sim/controller_parameters.h). Changing one settings file does not automatically update the other. Firmware changes must be rebuilt and flashed to affect the board.
+The two live demos reuse [rover_control.c](review/lqr-spi-package/firmware/rover_control.c). Both use [shared/rover_config.h](shared/rover_config.h) for controller gains, motor constants and limits. Board-specific pin signs and pulse settings remain in demo_config.h. Firmware changes must be rebuilt and flashed to affect the board.
 
 ## Validation status
 

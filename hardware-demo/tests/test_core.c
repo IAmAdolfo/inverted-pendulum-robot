@@ -6,7 +6,7 @@
 #include <string.h>
 static DemoFrame reply(const DemoFrame *t,unsigned mode) {
     DemoFrame c={0};c.type=1;c.seq=t->seq;c.ms=t->ms;c.flags=mode;
-    c.v[0]=.01f;c.v[2]=11.1f;c.v[4]=.03f;return c;
+    c.v[0]=.01f;c.v[2]=11.1f;c.v[4]=DEMO_JOG_DUTY;return c;
 }
 int main(void) {
     DemoCore s;DemoFrame t,c,d;uint8_t bytes[64];

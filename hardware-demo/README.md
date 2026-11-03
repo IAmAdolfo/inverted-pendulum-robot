@@ -1,8 +1,12 @@
+# Selectable board feedback and shared limits
+
+See [the feedback mode guide](FEEDBACK_MODES.md) for the new STM32 Ideal/Encoder selector, build profiles, and shared controller settings. The previously flashed pulse-only image cannot run these controller modes.
+
 # Unified dashboard: Hardware mode
 
 Open **OPEN_ROVER_DASHBOARD.cmd** in the repository root, then select **Hardware** in the dashboard. Hardware starts disconnected. The mode selector switches to **Simulation** without a board. Switching away from Hardware requests STOP and disconnects; switching back requires a new explicit connection and commissioning checkbox. The board's independent freshness watchdog remains the fallback if the final STOP cannot be delivered.
 
-Hardware mode preserves the existing Web Serial packets and firmware: real encoder position/velocity, PC virtual pendulum until physical IMU integration, STM32-side shared C LQR and PWM. It never replaces missing encoder data with simulation. `DEMO_MOTOR_ALLOWED` remains **0** by default, and no launcher flashes or arms the board. Serial connection does not prove motor power or encoder wiring is present; verify these with the commissioning procedure below.
+The STM32 controller modes use additive Web Serial capability/state packets. Encoder mode uses real position/velocity; Ideal uses the board's predicted rover state. The STM32 computes the virtual pendulum, shared C LQR and PWM. It never replaces missing encoder data with simulation. `DEMO_MOTOR_ALLOWED` remains **0** by default, and no launcher flashes or arms the board. Serial connection does not prove motor power or encoder wiring is present; verify these with the commissioning procedure below.
 
 The common server loads the PC compiler only on a Simulation request, so Hardware remains usable without host C build tools. Simulation requires the [PC prerequisites](../pc-sim/README.md). Keep the full repository structure. The root launcher prints the URL and records it in `pc-sim/build/url.txt`.
 
@@ -12,7 +16,7 @@ The common server loads the PC compiler only on a Simulation request, so Hardwar
 
 Your demonstration loop is:
 
-**Motor encoder → measured wheel travel/speed → PC virtual pendulum → STM32 C LQR → PWM/direction → motor.**
+**Motor encoder → measured wheel travel/speed → STM32 virtual pendulum → STM32 C LQR → PWM/direction → motor.**
 
 The rover drawing follows the encoder even while the controller is stopped. The pendulum is virtual and evolves while Run is active. One stationary bench motor represents equivalent no-slip rover travel; it does not physically translate the bench. A timed force or wind acts at the virtual pendulum's center of mass. No physical IMU is needed.
 
@@ -20,7 +24,7 @@ The rover drawing follows the encoder even while the controller is stopped. The 
 
 1. Keep motor-driver power disconnected. Build and flash the **monitor-only** demo described below.
 2. Double-click **OPEN_ROVER_DASHBOARD.cmd** in the repository root. Open its page in desktop **Chrome or Edge**, then select **Hardware**. Leave the launcher window open.
-3. Click **Connect STM32**, select the ST-LINK virtual COM port, and turn the motor shaft by hand. Travel and wheel rotation should follow your hand. No motor power is needed for this test, but the encoder needs its specified logic supply and common ground.
+3. Click **Connect STM32** and select the ST-LINK virtual COM port. Verify stopped telemetry. Do not force the gearbox by hand. Use the bounded pulse procedure below to check encoder motion, with the encoder's logic supply and common ground connected.
 
 Stop here until counts, distance, and direction are correct. This proves the encoder-to-visualizer link before tuning LQR.
 
@@ -56,20 +60,20 @@ From PowerShell inside this `hardware-demo` folder:
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-The script locates the STM32 VS Code tool bundles already installed on this PC, or uses tools on PATH. It creates `build/stm32/encoder_demo.elf` and `.bin`. It **does not flash anything**.
+The script locates the STM32 VS Code tool bundles already installed on this PC, or uses tools on PATH. It creates `build/monitor/encoder_demo.elf` and `.bin`. It **does not flash anything**.
 
 With motor power disconnected, use STM32CubeProgrammer over ST-LINK to program and verify the ELF, then reset the board. A BIN needs flash address `0x08000000`. Close serial monitors before connecting the browser. The serial protocol is binary at **230400 baud, 8N1**, not printable text. If your board's VCP solder bridges were changed, restore the default LPUART1 routing described in ST's manual.
 
 `firmware/main.c` is a separate, commented derivative of your original main file. It changes COM baud rate to 230400, initializes `demo_board` after COM setup, and calls `demo_board_poll()` without the old 10 ms delay. Do not copy this file over your project blindly. You can keep this demo as its own build, which is the recommended route.
 
-If integrating manually later: put `demo_core.c/.h`, `demo_board.c/.h`, `demo_config.h`, and `rover_control.c/.h` in your project's source/header paths; add their `.c` files to its build; reproduce the three main-file changes above. `demo_board.c` owns LPUART1 IRQ/HAL UART callbacks and the BSP button callback, so merge any existing definitions instead of defining them twice. The hand-written PWM setup is not represented in your original `.ioc` and would need to be reconciled before CubeMX regeneration.
+If integrating manually later: put `demo_core.c/.h`, `demo_board.c/.h`, `demo_config.h`, `demo_dynamics.h`, `shared/rover_config.h`, and `rover_control.c/.h` in your project's source/header paths; add their `.c` files to its build; reproduce the three main-file changes above. `demo_board.c` owns LPUART1 IRQ/HAL UART callbacks and the BSP button callback, so merge any existing definitions instead of defining them twice. The hand-written PWM setup is not represented in your original `.ioc` and would need to be reconciled before CubeMX regeneration.
 
 ## Then enable one motor
 
-1. In `firmware/demo_config.h`, verify `counts_per_rev` by counting one full **gearbox output-shaft** revolution. The current nominal value is 1920; wheel diameter is 97 mm. Positive travel must mean your chosen forward direction. Change `DEMO_ENCODER_SIGN` to −1 if needed, then rebuild/reflash.
+1. In `../shared/rover_config.h`, verify `counts_per_rev` by counting one full **gearbox output-shaft** revolution. The current nominal value is 1920; wheel diameter is 97 mm. Positive travel must mean your chosen forward direction. Change `DEMO_ENCODER_SIGN` to −1 if needed, then rebuild/reflash.
 2. After wiring and current-limit checks, set `DEMO_MOTOR_ALLOWED` from **0 to 1**, rebuild and reflash with motor power off. Reconnect the visualizer and wait for its compiled settings.
 3. Secure the motor, turn on the correctly set supply, enter the actual supply setting in the page (default 11.1 V), and check the commissioning checkbox.
-4. Use one **+3% / 200 ms pulse**. Positive PWM must produce positive encoder travel. If it moves backward, stop and change `DEMO_MOTOR_SIGN`, or reverse the motor power leads with power off. Do not tune LQR around an incorrect sign. A low-duty pulse might not overcome friction; no motion alone does not prove a wiring fault.
+4. Use one **+10% / 200 ms pulse**. Positive PWM must produce positive encoder travel. If it moves backward, stop and change `DEMO_MOTOR_SIGN`, or reverse the motor power leads with power off. Do not tune LQR around an incorrect sign. A low-duty pulse might not overcome friction; no motion alone does not prove a wiring fault.
 5. Start at **1° lean** and press **Run controller**. Then try a small timed force, such as **0.25 N for 0.1 s**. Observe saturation and stop before changing limits. The prepared gains are a starting point, not verified stable gains for an unloaded bench motor.
 
 The browser's STOP button, loss of fresh PC state for about 60–70 ms, excessive tilt, implausible encoder speed, timing errors, or UART faults stop PWM. The blue USER button latches a stop until board reset. An independent approximately 200 ms watchdog resets a stalled firmware loop. An external power cutoff is still needed; a software stop is not an emergency-rated power disconnect. Do not halt/debug the CPU with motor power enabled.
@@ -79,13 +83,14 @@ The browser's STOP button, loss of fresh PC state for about 60–70 ms, excessiv
 | Desired change | Where |
 |---|---|
 | Initial angle, entered supply voltage, virtual push/wind | Page controls; reset applies initial settings |
-| LQR gains, wheel size/counts, force/PWM limits, signs | `firmware/demo_config.h`; rebuild/reflash |
+| LQR gains, wheel size/counts, PWM/current constraints | `../shared/rover_config.h`; rebuild/reflash |
+| Encoder/motor signs and jog duty | `firmware/demo_config.h`; rebuild/reflash |
 | LQR or force-to-PWM calculation | `../review/lqr-spi-package/firmware/rover_control.c`; rebuild/reflash |
-| Virtual pendulum mass, center-of-mass length, pivot inertia | `web/model.js`; reload page while stopped |
+| Board virtual pendulum / ideal plant mechanics | `firmware/demo_dynamics.h`; rebuild/reflash |
 
-The page reads compiled gains and limits from the board, so it reflects firmware changes after reflash/reconnect. Editing the old PC simulator's parameter file does not change this demo.
+The page reads compiled gains and limits from the board, so it reflects firmware changes after reflash/reconnect. The PC and board share configuration source, but changes do not affect an already flashed board.
 
-Travel is `signed_counts × 2π × 0.0485 / 1920` meters. Raw TIM2 wraps; firmware accumulates signed changes correctly. Speed uses elapsed board time and a 30 ms low-pass filter. The PC derives base acceleration from that speed with an additional 20 ms filter; this reduces noise but adds delay. The virtual pendulum uses 2 kg mass, 0.875 m center-of-mass distance, and 5/3 kg m² inertia about the pivot.
+Travel is `signed_counts × 2π × 0.0485 / 1920` meters. Raw TIM2 wraps; firmware accumulates signed changes correctly. Speed uses elapsed board time and a 30 ms low-pass filter. The STM32 derives base acceleration from that speed with an additional 20 ms filter; this reduces noise but adds delay. The virtual pendulum uses 2 kg mass, 0.875 m center-of-mass distance, and 5/3 kg m² inertia about the pivot.
 
 Requested/limited force and current are **model estimates**, not measurements. An asterisk beside force means the C allocator saturated. The nominal four-motor model still allocates a full-rover force; this demo applies its left-channel voltage to **one representative motor**. The same encoder speed represents both virtual sides; yaw/differential motion is not modeled. No simulated rover physics overrides the measured travel. The physical motor/load determines the bench response, so the original full-rover LQR gains may require substantial retuning.
 

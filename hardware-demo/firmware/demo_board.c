@@ -122,8 +122,9 @@ void demo_board_poll(void) {
     if(emergency) { demo_core_stop(&core,9);output(0); }
     if(now-core.tick>=DEMO_PERIOD_MS) {
         DemoFrame state;demo_core_tick(&core,__HAL_TIM_GET_COUNTER(enc),now,&state);
-        state.v[4]=output(core.applied); /* Actual applied command, including reversal blank. */
-        if(!transmit(&state)) { demo_core_stop(&core,8);output(0); }
+        state.v[4]=core.applied=output(core.applied); /* Actual applied command, including reversal blank. */
+        DemoFrame virtual_state;demo_core_state(&core,&virtual_state);
+        if(!transmit(&virtual_state) || !transmit(&state)) { demo_core_stop(&core,8);core.applied=output(0); }
         if(core.seq%100u==0) { DemoFrame config;demo_core_config(&config);if(!transmit(&config)){demo_core_stop(&core,8);output(0);} }
     }
     IWDG->KR=0xaaaa;

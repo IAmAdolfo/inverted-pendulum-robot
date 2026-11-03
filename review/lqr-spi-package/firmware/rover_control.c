@@ -26,7 +26,7 @@ bool rover_config_valid(const RoverConfig *c) {
       positive(c->kt_Nm_A) && positive(c->ke_V_s_rad) &&
       isfinite(c->viscous_Nm_s_rad) && c->viscous_Nm_s_rad>=0 &&
       c->motors[0]>0 && c->motors[0]<=16 && c->motors[1]==c->motors[0] &&
-      positive(c->model_current_limit_A) && positive(c->max_force_N) &&
+      positive(c->model_current_limit_A) && isfinite(c->max_force_N) && c->max_force_N>=0 &&
       positive(c->max_duty) && c->max_duty<=1 && positive(c->max_angle_rad) &&
       c->max_angle_rad<1.5707963f && positive(c->battery_min_V) &&
       positive(c->battery_max_V) && c->battery_max_V>c->battery_min_V &&
@@ -86,7 +86,9 @@ RoverStatus rover_force_to_pwm(const RoverConfig *c,float F,const float w[2],
     const float n=(float)(c->motors[0]+c->motors[1]);
     const float scale=n/c->radius_m;
     const float vmax=V*c->max_duty;
-    float lo=-c->max_force_N, hi=c->max_force_N;
+    /* Zero disables the optional legacy force cap. Active profiles derive force. */
+    float lo=c->max_force_N>0?-c->max_force_N:-INFINITY;
+    float hi=c->max_force_N>0? c->max_force_N: INFINITY;
     for(unsigned j=0;j<2;j++) {
         if(!isfinite(w[j]) || fabsf(w[j])>c->max_wheel_rad_s) return ROVER_BAD_SAMPLE;
         float back_emf=c->ke_V_s_rad*w[j];

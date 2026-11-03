@@ -1,6 +1,8 @@
 #ifndef DEMO_CORE_H
 #define DEMO_CORE_H
 #include "rover_control.h"
+#include "demo_config.h"
+#include "demo_dynamics.h"
 #include <stddef.h>
 #define DEMO_FRAME_SIZE 64
 /* Fixed-width little-endian wire format, never a packed native C struct.
@@ -15,7 +17,8 @@ typedef struct {
     RoverEncoder enc;
     RoverCommand cmd;
     uint32_t tick, seq, accepted_seq, echo_ms, jog_start;
-    float velocity, theta, omega, battery, reference, applied, jog;
+    float velocity, theta, omega, battery, reference, applied, jog, disturbance;
+    DemoDynamics dynamics;
     unsigned mode, fault;
     bool have_reply, stop_seen;
 } DemoCore;
@@ -27,4 +30,5 @@ void demo_core_stop(DemoCore *s,unsigned fault);
 void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now);
 void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out);
 void demo_core_config(DemoFrame *out);
+void demo_core_state(const DemoCore *s,DemoFrame *out);
 #endif

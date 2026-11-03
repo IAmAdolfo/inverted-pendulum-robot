@@ -1,3 +1,7 @@
+# Selectable board feedback and shared limits
+
+See [the feedback mode guide](../hardware-demo/FEEDBACK_MODES.md) for the new STM32 Ideal/Encoder selector, build profiles, and shared controller settings. The previously flashed pulse-only image cannot run these controller modes.
+
 # Start here: live C rover simulator
 
 **Today, use this folder. You do not need the STM32 connected.**
@@ -10,11 +14,11 @@ To change the starting lean or battery, enter the values and press **Apply & res
 
 ## Change your controller
 
-Edit **controller_parameters.h** in this folder for LQR gains, sample period, and force/PWM limits. The gain order is position, velocity, lean angle, lean rate, in SI units. The existing 25% duty cap is a configurable commissioning choice, not an industry requirement.
+Edit **../shared/rover_config.h** for LQR gains, sample period, motor constants, and PWM/current constraints. Available force is calculated; there is no additional active 10 N cap. The gain order is position, velocity, lean angle, lean rate, in SI units. The existing 25% duty cap is a configurable commissioning choice, not an industry requirement.
 
 Edit **../review/lqr-spi-package/firmware/rover_control.c** for the controller calculations. This is the actual C source compiled by this simulator, not a JavaScript imitation. Save, press **Rebuild C controller**, then **Run controller**. Source edits automatically pause simulation; a failed build cannot silently resume the old controller. Rebuilding resets the simulated state.
 
-Only these C sources and their headers are watched. Changes to Python or the browser page require closing and relaunching the app. The separate copies outside this repository are not used.
+These C sources and their headers, including shared/rover_config.h, are watched. Changes to Python or the browser page require closing and relaunching the app. The separate copies outside this repository are not used.
 
 ## What is the lqr-spi-package?
 
