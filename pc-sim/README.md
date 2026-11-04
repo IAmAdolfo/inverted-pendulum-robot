@@ -125,3 +125,26 @@ Restart OPEN_ROVER_DASHBOARD.cmd after pulling Python or dashboard changes.
 These policies compare model outcomes; neither guarantees motor current stays
 below 1.375 A in actual hardware. Hardware firmware is deliberately unchanged
 by this diagnostic selector.
+
+## Experimental Mode C — balance-aware slowdown (simulation only)
+
+**Mode C** preserves active LQR balancing rather than switching to a braking
+state at the conservative headroom warning. It adds a *gradual velocity-opposing
+force request* by changing the position reference supplied to the same compiled
+C LQR. It does **not** bypass the existing motor/current/voltage allocator.
+
+The assist begins when estimated rover speed exceeds 70% of the voltage-headroom
+warning speed, with a signed requested correction based on 40 N per (m/s) of
+excess speed, capped at 20 N before tilt gating. It smoothly ramps with a
+0.15 s time constant. The request fades linearly to zero if |lean| reaches
+12 degrees or |angular rate| reaches 120 degrees/s, prioritizing balancing.
+The constants are experimental design parameters and have not been tuned
+or shown to stabilize the rover.
+
+The dashboard displays Mode C assist magnitude and activation status and
+exports `balance_assist_force_N` and `balance_assist_active` in CSV. Compare
+positive/negative 5, 11, and 15 degree tests with identical supply settings.
+Check angle recovery, wheel speed, current estimates and voltage feasibility.
+A successful balance is not guaranteed. Falling, allocator faults, post-control
+braking and real-driver risks remain modeled as before. **Do not use this mode
+on the STM32 or infer physical electrical safety from it.**
