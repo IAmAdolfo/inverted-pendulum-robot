@@ -14,7 +14,16 @@ const displayedSpeed=()=>viewState?viewState.v[4]:(last?last.v[1]:0);
 let mode=0,jog=0,origin=0,battery=11.1,pendulum=new Pendulum(),force=0,forceUntil=0;
 let history=[],elapsed=0,pending=null,writing=false,connecting=false,disconnecting=false,runAt=0,boardArmed=false;
 let rateN=0,rateAt=performance.now(),rate=0;
-const say=text=>$('message').textContent=text;
+const eventEntries=[];
+function logEvent(message){
+  const text=String(message||'').trim();
+  if(!text||eventEntries[0]?.message===text)return;
+  const stamp=new Date().toLocaleTimeString();
+  eventEntries.unshift({stamp,message:text});if(eventEntries.length>60)eventEntries.length=60;
+  $('eventLog').textContent=eventEntries.map(e=>'['+e.stamp+'] '+e.message).join('\n');
+}
+const say=text=>{const old=$('message').textContent;$('message').textContent=text;if(old!==text)logEvent(text);};
+$('clearLog').onclick=()=>{eventEntries.length=0;$('eventLog').textContent='Events cleared.';};
 function finiteInput(id,min,max){const v=$(id).valueAsNumber;if(!Number.isFinite(v)||v<min||v>max)throw Error(`${id}: enter a value from ${min} to ${max}`);return v;}
 function command(){return !simulation&&last?encode({type:1,seq:last.seq,ms:last.ms,flags:mode,v:[pendulum.theta,pendulum.omega,battery,origin,jog,controllerActive()&&pendulum.time<forceUntil?force:0]}):null;}
 // At most one write in flight plus one newest packet. Never queue old states.
@@ -155,7 +164,7 @@ $('push').onclick=guarded(()=>disturb(false));$('wind').onclick=guarded(()=>dist
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stop('Tab hidden: motor stopped.');});
 window.addEventListener('pagehide',()=>stop());
 $('export').onclick=()=>{
-  const header='source,time_s,board_ms,raw_count,selected_travel_m,selected_speed_m_s,virtual_lean_deg,virtual_rate_deg_s,applied_pwm_percent,requested_force_N,limited_force_N,estimated_current_A,virtual_force_N,fault,requested_pwm_left_percent,requested_pwm_right_percent,voltage_left_V,voltage_right_V,predicted_right_current_A,predicted_wheel_force_N,measured_encoder_travel_m,measured_encoder_speed_m_s,modeled_shaft_torque_Nm,command_current_left_A,command_current_right_A,interval_peak_current_A,run_peak_current_A,model_current_limit_A,run_current_limit_exceeded,brake_estimate_left_A,brake_estimate_right_A,current_sample_basis,measured_motor_current_A,automatic_slowdown';
+  const header='source,time_s,board_ms,raw_count,selected_travel_m,selected_speed_m_s,virtual_lean_deg,virtual_rate_deg_s,applied_pwm_percent,requested_force_N,limited_force_N,estimated_current_A,virtual_force_N,fault,requested_pwm_left_percent,requested_pwm_right_percent,voltage_left_V,voltage_right_V,predicted_right_current_A,predicted_wheel_force_N,measured_encoder_travel_m,measured_encoder_speed_m_s,modeled_shaft_torque_Nm,command_current_left_A,command_current_right_A,interval_peak_current_A,run_peak_current_A,model_current_limit_A,run_current_limit_exceeded,brake_estimate_left_A,brake_estimate_right_A,current_sample_basis,measured_motor_current_A,automatic_slowdown,headroom_policy,headroom_warning,headroom_warning_time_s,headroom_warning_speed_m_s';
   const blob=new Blob([header+'\n'+history.map(row=>[simulation?'pc_predicted':feedback==='ideal'?'board_ideal':'board_encoder',...Array.from({length:header.split(',').length-1},(_,i)=>row[i]??'')].join(',')).join('\n')],{type:'text/csv'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=simulation?'rover-simulation.csv':'rover-hardware.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
 const ns='http://www.w3.org/2000/svg';
@@ -204,6 +213,10 @@ function render(){
   $('push').disabled=$('wind').disabled=!controllerActive();
   if(simulation){
     const available=simState&&age<1000&&!simBusy&&!switching;
+    $('headroomPolicy').disabled=!available||!!simState.running||!!simState.post_control;
+    $('headroomStatus').textContent=simState.headroom_warning?
+      'Threshold crossed at t='+simState.headroom_warning_time.toFixed(2)+' s, speed='+simState.headroom_warning_speed.toFixed(3)+' m/s. '+(simState.auto_stop?'Automatic stop engaged.':'LQR continued in diagnostic mode.'):
+      'Headroom threshold not crossed in this run.';
     $('status').textContent=!simState?'Simulation unavailable':age>=1000?'Simulation telemetry stale':simState.running?(simState.post_control?'Post-control motion':simState.stopping?'Simulation slowing':'Simulation running'):'Simulation paused';
     $('age').textContent='All values predicted · no STM32 / motor connection';
     $('run').disabled=!available||simState.running||simState.stale||simState.fell||!!simState.status||!!simState.auto_stop||!!simState.post_control;
@@ -242,14 +255,18 @@ function render(){
 }
 function acceptSimulation(s){
   if(switching)return;
-  const previous=elapsed,previousStatus=simState?.status;simState=s;last=simulationFrame(s);lastAt=performance.now();
+  const previous=elapsed,previousStatus=simState?.status,priorWarning=!!simState?.headroom_warning,priorAuto=!!simState?.auto_stop;
+  simState=s;last=simulationFrame(s);lastAt=performance.now();
+  if(s.headroom_warning&&!priorWarning)logEvent('Voltage-headroom warning at '+s.headroom_warning_time.toFixed(2)+' s; '+(s.auto_stop?'automatic slowdown engaged':'diagnostic LQR continues'));
+  if(s.auto_stop&&!priorAuto&&!s.headroom_warning)logEvent('Automatic slowdown engaged');
   elapsed=s.t;mode=s.running?(s.stopping?5:1):0;origin=0;rate=1/s.config.dt;
+  $('headroomPolicy').value=s.headroom_policy||'auto_stop';
   pendulum.theta=s.x[2];pendulum.omega=s.x[3];pendulum.accel=s.acceleration;pendulum.time=s.t;
   force=s.push;forceUntil=force?Infinity:0;
   if(s.t<previous||s.t===0)history=[];
-  if(!history.length||s.t!==previous||s.status!==previousStatus)history.push([s.t,s.t*1000,s.counts,s.x[0],s.x[1],s.x[2]*rad,s.x[3]*rad,s.command[4]*100,s.command[0],s.command[1],s.currents[0],s.push,s.status,s.command[4]*100,s.command[5]*100,s.command[2],s.command[3],s.currents[1],s.force,'','','',...(s.current_diagnostics?[...s.current_diagnostics.command_A,s.current_diagnostics.interval_peak_A,s.current_diagnostics.run_peak_A,s.current_diagnostics.limit_A,Number(s.current_diagnostics.run_over_limit),...s.current_diagnostics.brake_estimate_A,s.current_diagnostics.output_state,'']:Array(10).fill('')),Number(!!s.auto_stop)]);
+  if(!history.length||s.t!==previous||s.status!==previousStatus)history.push([s.t,s.t*1000,s.counts,s.x[0],s.x[1],s.x[2]*rad,s.x[3]*rad,s.command[4]*100,s.command[0],s.command[1],s.currents[0],s.push,s.status,s.command[4]*100,s.command[5]*100,s.command[2],s.command[3],s.currents[1],s.force,'','','',...(s.current_diagnostics?[...s.current_diagnostics.command_A,s.current_diagnostics.interval_peak_A,s.current_diagnostics.run_peak_A,s.current_diagnostics.limit_A,Number(s.current_diagnostics.run_over_limit),...s.current_diagnostics.brake_estimate_A,s.current_diagnostics.output_state,'']:Array(10).fill('')),Number(!!s.auto_stop),s.headroom_policy||'auto_stop',Number(!!s.headroom_warning),s.headroom_warning_time??'',s.headroom_warning_speed??'']);
   if(history.length>6000)history.shift();
-  $('config').textContent=`PC compiled C · K = [${s.K.map(v=>v.toFixed(3)).join(', ')}] · ${(1/s.config.dt).toFixed(0)} Hz · ${s.config.duty_cap*100}% PWM cap · build ${s.build} · pacing ${s.rate.toFixed(2)}×`;
+  $('config').textContent='PC compiled C · K = ['+s.K.map(v=>v.toFixed(3)).join(', ')+'] · '+(1/s.config.dt).toFixed(0)+' Hz · '+(s.config.duty_cap*100).toFixed(0)+'% physical PWM cap · '+(s.config.current_cap??1.375).toFixed(3)+' A modeled command limit · '+(s.headroom_policy==='warn_only'?'warning-only diagnostic':'automatic slowdown')+' · build '+s.build+' · pacing '+s.rate.toFixed(2)+'×';
   say(s.message);
 }
 async function simAction(action){
@@ -266,6 +283,14 @@ async function pollSimulation(){
   catch(e){retryAt=performance.now()+5000;say(e.message);}
   finally{simPolling=false;}
 }
+$('headroomControls').hidden=!simulation;
+$('headroomPolicy').onchange=guarded(async()=>{
+  if(!simulation)throw Error('Headroom policy is PC simulation only');
+  const policy=$('headroomPolicy').value;
+  if(policy!=='auto_stop'&&policy!=='warn_only')throw Error('Unknown headroom policy');
+  if(!simState||simState.running||simState.post_control)throw Error('Pause and reset before switching policy');
+  await simAction({action:'set_headroom_policy',policy});
+});
 $('feedbackControls').hidden=simulation;
 $('feedbackMode').value=feedback;
 function describeFeedback(){

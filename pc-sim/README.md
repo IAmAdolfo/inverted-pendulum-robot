@@ -94,3 +94,34 @@ not a full collision simulator. Geometry and limitations are documented in
 ../docs/FEEDBACK_MODE_VALIDATION.md. Pause freezes the view explicitly; Reset
 starts a new controlled run. Restart the launcher and refresh the page to load
 this Python change; Rebuild C alone is insufficient. STM32 behavior is unchanged.
+
+## Compare automatic slowdown against warning-only balancing
+
+The **Simulation voltage-headroom policy** selector is available only in PC
+Simulation. Stop/pause the run before changing the selector; a policy change
+resets simulation state and the experiment must be started again.
+
+- **Automatic slowdown (existing behavior, default):** at the shared
+  voltage-headroom threshold, disengage LQR and initiate the model-based normal
+  stop. This is intentionally conservative about high motor speed but can
+  cause an otherwise recoverable lean to fall.
+- **Warning only — continue balancing (diagnostic):** log the identical
+  threshold crossing without changing the C LQR/force-to-PWM allocation.
+  The same 1.375 A nominal model-command limit, voltage feasibility test,
+  physical duty ceiling and 90-degree failed-balance boundary remain active.
+  This mode **does not** remove the possibility of an infeasible-voltage fault,
+  excessive between-sample current or zero-PWM braking current. It is not a
+  safe hardware mode and is never sent to the STM32.
+
+For a fair A/B comparison, hold starting lean, supply voltage, model and
+disturbance constant. Use **Apply & reset** and **Run controller** for each
+policy. The dashboard displays the threshold event and includes
+`headroom_policy`, `headroom_warning`, `headroom_warning_time_s` and
+`headroom_warning_speed_m_s` in newly exported simulation CSVs. The compact
+**Event log** alongside the status message retains up to 60 distinct recent
+messages with wall-clock timestamps. **Clear** empties that display.
+
+Restart OPEN_ROVER_DASHBOARD.cmd after pulling Python or dashboard changes.
+These policies compare model outcomes; neither guarantees motor current stays
+below 1.375 A in actual hardware. Hardware firmware is deliberately unchanged
+by this diagnostic selector.

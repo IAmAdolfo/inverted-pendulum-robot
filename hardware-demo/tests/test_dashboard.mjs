@@ -37,8 +37,23 @@ sim.element('run').onclick();await new Promise(r=>setTimeout(r,20));sim.render()
 assert.equal(sim.element('run').disabled,true);assert(sim.requests.some(r=>r.options?.body?.includes('run')));
 sim.element('stop').onclick();await new Promise(r=>setTimeout(r,20));
 assert.equal(s.running,false);
+assert.equal(sim.element('headroomControls').hidden,false);
+assert.equal(sim.element('headroomPolicy').disabled,false);
+sim.element('headroomPolicy').value='warn_only';
+sim.element('headroomPolicy').onchange();
+await new Promise(r=>setTimeout(r,20));
+assert(sim.requests.some(r=>r.options?.body?.includes('"action":"set_headroom_policy"')));
+sim.api.acceptSimulation({...s,headroom_policy:'warn_only',headroom_warning:true,headroom_warning_time:.34,headroom_warning_speed:1.30,
+ message:'Diagnostic warning: LQR continues balancing.'});
+sim.render();
+assert.match(sim.element('headroomStatus').textContent,/Threshold crossed/);
+assert.match(sim.element('eventLog').textContent,/Voltage-headroom warning/);
+assert.match(sim.element('eventLog').textContent,/Diagnostic warning/);
+sim.element('clearLog').onclick();
+assert.match(sim.element('eventLog').textContent,/Events cleared/);
 const hw=await dashboard('hardware');
-assert.equal(hw.requests.length,0);assert.equal(hw.element('run').disabled,true);
+assert.equal(hw.requests.length,0);
+assert.equal(hw.element('headroomControls').hidden,true);assert.equal(hw.element('run').disabled,true);
 assert.equal(hw.element('status').textContent,'Not connected');assert.equal(hw.element('position').textContent,'—');
 hw.element('run').onclick();assert.match(hw.element('message').textContent,/fresh encoder/);
 assert.equal(hw.serial(),0);

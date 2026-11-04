@@ -24,13 +24,14 @@ class Simulation:
         self.lock=threading.RLock();self.stop=threading.Event()
         self.controller=controller;self.running=False;self.stale=False;self.building=False
         self.message='Ready. Press Run.';self.initial=1.0;self.battery=11.1
-        self.viewer=time.monotonic();self.reset()
+        self.viewer=time.monotonic();self.headroom_policy='auto_stop';self.reset()
     def reset(self):
         self.running=False;self.x=[0,0,math.radians(self.initial),0];self.t=0
         self.command=[0.0]*9;self.status=0;self.fell=False
         self.post_control=False;self.contact=False;self.shutdown_sample=None
         self.stopping=False;self.stop_state=[0,0];self.stop_complete=False
         self.auto_stop=False;self.auto_stop_time=None;self.auto_stop_speed=None
+        self.headroom_warning=False;self.headroom_warning_time=None;self.headroom_warning_speed=None
         self.push=0;self.push_until=0;self.peak_current=0
         self.interval_peak_current=0;self.current_limit_exceeded=False
         self.trace=deque(maxlen=600);self.trace.append([0,0,self.initial])
@@ -57,10 +58,16 @@ class Simulation:
         c=self.controller.config
         if self.status or self.stop_complete or self.fell:return  # Fault/completed stop freezes until Run/Reset.
         if not self.stopping and self.controller.needs_early_stop(self.x[1],self.battery):
-            self.stopping=True;self.stop_state=[0,0];self.auto_stop=True
-            self.auto_stop_time=self.t;self.auto_stop_speed=self.x[1]
-            self.push=0;self.push_until=0
-            self.message='Automatic slowdown: motor voltage headroom is low. Balancing disengaged; reset before another experiment.'
+            if not self.headroom_warning:
+                self.headroom_warning=True;self.headroom_warning_time=self.t
+                self.headroom_warning_speed=self.x[1]
+            if self.headroom_policy=='auto_stop':
+                self.stopping=True;self.stop_state=[0,0];self.auto_stop=True
+                self.auto_stop_time=self.t;self.auto_stop_speed=self.x[1]
+                self.push=0;self.push_until=0
+                self.message='Automatic slowdown: motor voltage headroom is low. Balancing disengaged; reset before another experiment.'
+            # Diagnostic mode only: continue using the unchanged C current/voltage
+            # allocator. It can still report NO_FEASIBLE_FORCE at high speed.
         if self.stopping:
             self.status,next_command,done,self.stop_state=self.controller.normal_stop(self.x[1],self.battery,self.stop_state)
             if not self.status and done:
@@ -130,7 +137,9 @@ class Simulation:
                 diagnostics['output_state']='post_control_brake_motion'
                 diagnostics['command_A']=[0,0]
 
-            return dict(post_control=self.post_control,contact=self.contact,geometry=GEOMETRY,shutdown_sample=self.shutdown_sample,running=self.running,stopping=self.stopping,stop_complete=self.stop_complete,auto_stop=self.auto_stop,auto_stop_time=self.auto_stop_time,auto_stop_speed=self.auto_stop_speed,stale=self.stale,building=self.building,message=self.message,
+            return dict(headroom_policy=self.headroom_policy,headroom_warning=self.headroom_warning,
+                headroom_warning_time=self.headroom_warning_time,headroom_warning_speed=self.headroom_warning_speed,
+                post_control=self.post_control,contact=self.contact,geometry=GEOMETRY,shutdown_sample=self.shutdown_sample,running=self.running,stopping=self.stopping,stop_complete=self.stop_complete,auto_stop=self.auto_stop,auto_stop_time=self.auto_stop_time,auto_stop_speed=self.auto_stop_speed,stale=self.stale,building=self.building,message=self.message,
                 t=self.t,x=self.x[:],command=self.command[:],status=self.status,fell=self.fell,
                 force=force,currents=currents,current_diagnostics=diagnostics,acceleration=(force/7.0 if self.contact else rhs(self.x,self.command[2:4],c,self.push if self.t<self.push_until else 0)[1]),peak_current=self.peak_current,trace=list(self.trace),
                 push=self.push if self.t<self.push_until else 0,
@@ -139,6 +148,16 @@ class Simulation:
                 sources=[str(p) for p in SOURCES],initial=self.initial,battery=self.battery)
     def action(self,data):
         action=data.get('action')
+        if action=='set_headroom_policy':
+            policy=data.get('policy')
+            if policy not in ('auto_stop','warn_only'):raise ValueError('Unknown simulation headroom policy')
+            with self.lock:
+                if self.running or self.post_control or self.building:raise ValueError('Pause/reset before changing headroom policy')
+                self.headroom_policy=policy
+                self.reset()
+                self.message=('Automatic slowdown selected: balance disengages on headroom warning.'
+                    if policy=='auto_stop' else 'Diagnostic only: headroom warning logged; LQR remains active until fault or fall. No hardware output.')
+            return
         if action=='rebuild':
             with self.lock:
                 if self.building:raise ValueError('Build already in progress')
