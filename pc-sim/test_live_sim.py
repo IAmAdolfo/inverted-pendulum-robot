@@ -205,6 +205,31 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(sim.headroom_policy,'auto_stop')
         self.assertFalse(sim.headroom_warning)
 
+    def test_mode_c_speed_bias_keeps_allocator_and_fall_boundary(self):
+        for angle in (-11,11):
+            sim=Simulation(self.controller)
+            sim.action(dict(action='set_headroom_policy',policy='balance_aware'))
+            sim.action(dict(action='reset',initial=angle,battery=12))
+            sim.action(dict(action='run'))
+            for _ in range(250):
+                sim.tick()
+                if sim.post_control:break
+            snap=sim.snapshot()
+            self.assertEqual(snap['headroom_policy'],'balance_aware')
+            self.assertFalse(sim.auto_stop)
+            self.assertTrue(math.isfinite(snap['balance_assist_force_N']))
+            self.assertLessEqual(abs(snap['balance_assist_force_N']),20.0001)
+            self.assertLessEqual(max(map(abs,snap['current_diagnostics']['command_A'])),
+                                 self.controller.config['current_cap']+1e-5)
+            # No claim that Mode C restores recovery; outcome must be compared.
+        sim=Simulation(self.controller)
+        sim.action(dict(action='set_headroom_policy',policy='balance_aware'))
+        sim.x=[0,1.2,0,0]
+        sim.control_tick()
+        self.assertTrue(sim.balance_assist_active)
+        self.assertLess(sim.balance_assist_force_N,0)
+        self.assertFalse(sim.auto_stop)
+
     def test_failed_balance_continues_to_floor(self):
         for sign in (-1,1):
             sim=Simulation(self.controller)
