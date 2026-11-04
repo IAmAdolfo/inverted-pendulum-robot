@@ -175,6 +175,36 @@ class LiveTests(unittest.TestCase):
             with self.assertRaises(ValueError):sim.action(dict(action='run'))
             sim.action(dict(action='reset',initial=1));self.assertFalse(sim.auto_stop)
 
+    def test_selectable_headroom_policy_keeps_shared_limits(self):
+        sim=Simulation(self.controller)
+        self.assertEqual(sim.headroom_policy,'auto_stop')
+        sim.action(dict(action='set_headroom_policy',policy='warn_only'))
+        self.assertEqual(sim.headroom_policy,'warn_only')
+        for angle in (-11,11):
+            sim.action(dict(action='reset',initial=angle,battery=12))
+            sim.action(dict(action='run'))
+            for _ in range(400):
+                sim.tick()
+                if sim.post_control:break
+            self.assertTrue(sim.headroom_warning)
+            self.assertFalse(sim.auto_stop)
+            self.assertIsNotNone(sim.headroom_warning_time)
+            self.assertEqual(sim.snapshot()['headroom_policy'],'warn_only')
+            self.assertLessEqual(max(map(abs,sim.snapshot()['current_diagnostics']['command_A'])),
+                                 self.controller.config['current_cap']+1e-5)
+            # The allocator may legitimately return NO_FEASIBLE_FORCE; a
+            # warning-only experiment must never bypass that safety failure.
+        sim.action(dict(action='reset',initial=11,battery=12))
+        sim.action(dict(action='run'))
+        with self.assertRaises(ValueError):
+            sim.action(dict(action='set_headroom_policy',policy='auto_stop'))
+        sim.action(dict(action='pause'))
+        with self.assertRaises(ValueError):
+            sim.action(dict(action='set_headroom_policy',policy='invalid'))
+        sim.action(dict(action='set_headroom_policy',policy='auto_stop'))
+        self.assertEqual(sim.headroom_policy,'auto_stop')
+        self.assertFalse(sim.headroom_warning)
+
     def test_failed_balance_continues_to_floor(self):
         for sign in (-1,1):
             sim=Simulation(self.controller)
