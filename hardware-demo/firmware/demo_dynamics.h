@@ -50,7 +50,11 @@ static inline bool demo_dynamics_step(DemoDynamics *d,bool ideal,float measured_
             d->x[i]+=h*(a[i]+2*b[i]+2*c[i]+e[i])/6;
             if(!isfinite(d->x[i]))return false;
         }
-        if(fabsf(d->x[2])>=DEMO_CONFIG.max_angle_rad)return false;
+        if(fabsf(d->x[2])>=ROVER_BALANCE_FAILED_RAD) {
+            d->x[2]=copysignf(ROVER_BALANCE_FAILED_RAD,d->x[2]);d->x[3]=0;
+            return false; /* Freeze the failed experiment; not a contact model. */
+        }
+        if(DEMO_CONFIG.max_angle_rad>0 && fabsf(d->x[2])>=DEMO_CONFIG.max_angle_rad)return false;
     }
     if(ideal) {float a[4];demo_rhs(d->x,duty,battery,push,true,0,a);d->acceleration=a[1];}
     d->time+=dt;return true;

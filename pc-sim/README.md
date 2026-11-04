@@ -14,7 +14,7 @@ To change the starting lean or battery, enter the values and press **Apply & res
 
 ## Change your controller
 
-Edit **../shared/rover_config.h** for LQR gains, sample period, motor constants, and PWM/current constraints. Available force is calculated; there is no additional active 10 N cap. The gain order is position, velocity, lean angle, lean rate, in SI units. The existing 25% duty cap is a configurable commissioning choice, not an industry requirement.
+Edit **../shared/rover_config.h** for LQR gains, sample period, motor constants, and PWM/current constraints. Available force is calculated; there is no additional active 10 N cap. The gain order is position, velocity, lean angle, lean rate, in SI units. The modeled current ceiling is 25% of 5.5 A = 1.375 A per motor. PWM has only its physical 100% ceiling; allowable duty is calculated from current, speed/back EMF and supply voltage. This is not measured-current regulation.
 
 Edit **../review/lqr-spi-package/firmware/rover_control.c** for the controller calculations. This is the actual C source compiled by this simulator, not a JavaScript imitation. Save, press **Rebuild C controller**, then **Run controller**. Source edits automatically pause simulation; a failed build cannot silently resume the old controller. Rebuilding resets the simulated state.
 
@@ -43,7 +43,8 @@ Windows x64, Python 3.10+, and Visual Studio C++ build tools are required. No Py
 - Keep the entire repository folder structure: the simulator builds the C files in `review/lqr-spi-package/firmware`.
 - If the compiler is missing, install Visual Studio Build Tools with the **Desktop development with C++** workload.
 - If a build fails, read the browser message or `build/last-build.txt`, fix the source, and rebuild.
-- A tilt stop means the chosen controller and limits did not recover that initial condition or push. Reset to 1 degree to start again.
+- The fixed tilt cutoff is disabled (max_angle_rad=0). Motion may continue after the pendulum falls; judge recovery by lean, lean rate, speed and travel, not by whether the run stopped. Other invalid-state, speed and allocation checks still apply.
+- After updating server.py or plant.py, close the launcher terminal and reopen OPEN_ROVER_DASHBOARD.cmd; Rebuild C controller alone does not reload Python server code.
 - Close the launcher terminal to stop the local server. Start the launcher again next time; opening `hardware-demo/web/index.html` directly will not run the simulator.
 
 For checks, run `python -m unittest -v test_live_sim.py` from this folder. Build outputs remain in ignored `build/`.
@@ -66,3 +67,30 @@ node --experimental-vm-modules hardware-demo/tests/test_dashboard.mjs
 ```
 
 The HTTP test starts a temporary loopback server. Dashboard interaction tests use a mock DOM/serial input, not a physical board or browser bench test.
+
+## Current and stopping diagnostics
+
+See [failed-run analysis and driver behavior](../docs/MDD20A_CURRENT_AND_STOP.md).
+MDD20A zero PWM means brake, not coast. The 1.375 A shared value constrains the
+modeled command; it is not hardware current regulation. Simulation now preserves
+the last applied sample at a fault and separately reports the zero-PWM braking
+estimate, interval/run current peaks and limit violations. Measured current is
+unavailable without a sensor. Restart the launcher and refresh the page to load
+these Python/dashboard changes; Rebuild C alone does not reload the server.
+
+## Model-based normal stopping (no added sensor)
+
+Both modes now support a separate **Slow & stop** action. **STOP / PAUSE** remains
+immediate. The physical output allocator uses real encoder speed even in Ideal
+mode. See [behavior, shared settings and validation](../docs/MODEL_BASED_NORMAL_STOP.md).
+Restart the launcher for PC changes; flash is separate for the board. This improves
+normal stopping estimates but is not guaranteed hardware current protection.
+
+## Motion after controller shutdown
+
+PC Simulation continues the fall and modeled zero-PWM braking after balancing
+ends. At floor contact it uses a non-bouncing, frictionless sliding-tip model,
+not a full collision simulator. Geometry and limitations are documented in
+../docs/FEEDBACK_MODE_VALIDATION.md. Pause freezes the view explicitly; Reset
+starts a new controlled run. Restart the launcher and refresh the page to load
+this Python change; Rebuild C alone is insufficient. STM32 behavior is unchanged.

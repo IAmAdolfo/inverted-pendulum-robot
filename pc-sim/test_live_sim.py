@@ -6,6 +6,7 @@ import subprocess
 import sys
 import time
 import unittest
+from unittest.mock import patch
 import native
 from server import Simulation
 
@@ -20,7 +21,7 @@ class LiveTests(unittest.TestCase):
             sim.tick()
             self.assertFalse(sim.fell)
             self.assertEqual(sim.status, 0)
-            self.assertLessEqual(max(map(abs, sim.command[4:6])), .250001)
+            self.assertLessEqual(max(map(abs, sim.command[4:6])), self.controller.config['duty_cap']+1e-6)
         self.assertGreater(sim.t, 11.99)
         self.assertLess(max(map(abs, sim.x)), 1e-5)
         self.assertLess(sim.peak_current, .381)
@@ -35,16 +36,27 @@ class LiveTests(unittest.TestCase):
             self.assertLessEqual(max(map(abs, sim.command[4:6])), self.controller.config['duty_cap']+1e-6)
         self.assertLess(max(map(abs, sim.x)), 1e-4)
 
-    def test_tilt_stop(self):
-        sim = Simulation(self.controller)
-        sim.action(dict(action='reset', initial=14))
-        sim.x[3] = 3.0
-        for _ in range(100):
+    def test_no_fixed_tilt_cutoff(self):
+        from plant import advance
+        self.assertEqual(self.controller.config['angle_limit'], 0)
+        for angle in (-45, -20, 20, 45):
+            sim = Simulation(self.controller)
+            sim.action(dict(action='reset', initial=angle))
             sim.tick()
-            if sim.fell: break
-        self.assertTrue(sim.fell)
-        self.assertAlmostEqual(abs(sim.x[2]), self.controller.config['angle_limit'], places=7)
-        with self.assertRaises(ValueError): sim.action(dict(action='run'))
+            self.assertEqual(sim.status, 0)
+            self.assertFalse(sim.fell)
+            self.assertGreater(sim.t, 0)
+        # Crossing the former 15-degree boundary must not truncate integration.
+        x = [0, 0, math.radians(14.9), 3]
+        y, stopped, dt, peak = advance(x, [0, 0], self.controller.config)
+        self.assertGreater(y[2], math.radians(15))
+        self.assertFalse(stopped)
+        self.assertAlmostEqual(dt, self.controller.config['dt'])
+        # Other users of the plant can still explicitly request a tilt cutoff.
+        limited = dict(self.controller.config, angle_limit=math.radians(15))
+        y, stopped, dt, peak = advance(x, [0, 0], limited)
+        self.assertTrue(stopped)
+        self.assertLess(dt, limited['dt'])
 
     def test_push_and_invalid_input(self):
         sim = Simulation(self.controller)
@@ -53,11 +65,135 @@ class LiveTests(unittest.TestCase):
         sim.tick()
         self.assertLess(sim.push, 0)
         self.assertNotEqual(sim.x[1], 0)
-        for values in [dict(initial=float('nan')), dict(battery=100), dict(initial=90)]:
+        for values in [dict(initial=float('nan')), dict(battery=100), dict(initial=float('inf'))]:
             with self.assertRaises(ValueError): sim.action(dict(action='reset', **values))
-        status, output = self.controller.step([0,0,1,0], 11.1)
-        self.assertEqual(status, 4)
+        status, output = self.controller.step([0,0,float('nan'),0], 11.1)
+        self.assertEqual(status, 2)
         self.assertEqual(output[4:6], [0,0])
+
+    def test_failed_fifteen_degree_run_preserves_sample_and_brake_preview(self):
+        sim = Simulation(self.controller)
+        sim.action(dict(action='reset', initial=15, battery=12))
+        # Explicitly disable the guard and failure boundary here to retain
+        # the original failure as a baseline; production has no disable switch.
+        with patch.object(self.controller,'needs_early_stop',return_value=False), patch.dict(self.controller.config,balance_failure_angle=float('inf')):
+            for _ in range(1000):
+                sim.tick()
+                if sim.status:break
+        self.assertEqual(sim.status, 5)
+        self.assertAlmostEqual(sim.t, 2.66, places=5)
+        snap=sim.snapshot();d=snap['current_diagnostics']
+        self.assertAlmostEqual(snap['command'][2], -12, places=5)
+        self.assertAlmostEqual(d['predicted_A'][0], 1.46057, places=3)
+        self.assertAlmostEqual(d['brake_estimate_A'][0], 6.96057, places=3)
+        self.assertLessEqual(abs(d['command_A'][0]), d['limit_A']+1e-5)
+        self.assertTrue(d['run_over_limit']);self.assertTrue(d['over_limit'])
+        self.assertTrue(d['brake_over_limit']);self.assertIsNone(d['measured_A'])
+        self.assertEqual(d['fault_output_pwm'],0)
+        self.assertEqual(d['output_state'],'fault_brake_preview')
+        frozen=sim.x[:];t=sim.t;sim.tick()
+        self.assertNotEqual(sim.x,frozen);self.assertGreater(sim.t,t)
+        self.assertEqual(sim.command[2:6],[0,0,0,0]);self.assertEqual(sim.shutdown_sample["x"],frozen)
+        with self.assertRaises(ValueError):sim.action(dict(action='run'))
+        sim.action(dict(action='reset', initial=1))
+        self.assertFalse(sim.snapshot()['current_diagnostics']['run_over_limit'])
+
+    def test_stop_brake_estimate_sign_and_interval_limit_detection(self):
+        from plant import motor
+        c=self.controller.config
+        for speed in (-2,0,2):
+            force,current=motor([0,speed,0,0],[0,0],c)
+            self.assertAlmostEqual(current[0],-c['ke']*speed/c['radius']/c['R'])
+        sim=Simulation(self.controller)
+        sim.x=[0,1,0,0]
+        snap=sim.snapshot()
+        self.assertGreater(abs(snap['current_diagnostics']['brake_estimate_A'][0]),c['current_cap'])
+        # A normal UI pause freezes a simulation; it is not a hardware coast command.
+        sim.action(dict(action='pause'))
+        self.assertEqual(sim.x[1],1)
+
+    def test_shared_normal_stop_current_direction_completion_and_faults(self):
+        for speed in (-1,1):
+            status,cmd,done,timer=self.controller.normal_stop(speed,12,[0,0])
+            self.assertEqual(status,0);self.assertFalse(done)
+            self.assertLess(cmd[6]*speed,0)
+            self.assertLessEqual(abs(cmd[6]),self.controller.config['current_cap']+1e-5)
+        status,cmd,done,timer=self.controller.normal_stop(2.3,12,[0,0])
+        self.assertEqual(status,5);self.assertEqual(cmd[4:6],[0,0])
+        timer=[0,0]
+        for _ in range(310):
+            status,cmd,done,timer=self.controller.normal_stop(1,12,timer)
+            if status:break
+        self.assertEqual(status,6)
+        timer=[0,0]
+        for _ in range(15):
+            status,cmd,done,timer=self.controller.normal_stop(0,12,timer)
+            if done:break
+        self.assertEqual(status,0);self.assertTrue(done)
+        self.assertEqual(cmd[4:6],[0,0])
+
+    def test_simulation_normal_stop_and_immediate_pause(self):
+        sim=Simulation(self.controller)
+        with self.assertRaises(ValueError):sim.action(dict(action='stop'))
+        sim.action(dict(action='reset',initial=0,battery=12))
+        sim.action(dict(action='run'));sim.action(dict(action='stop'))
+        for _ in range(20):
+            sim.tick()
+            if sim.post_control:break
+        self.assertTrue(sim.stop_complete);self.assertTrue(sim.running)
+        sim.action(dict(action='reset',initial=0));sim.action(dict(action='run'))
+        sim.x[1]=1;sim.action(dict(action='stop'));sim.tick()
+        timer=sim.stop_state[:];sim.action(dict(action='stop'))
+        self.assertEqual(sim.stop_state,timer)
+        with self.assertRaises(ValueError):sim.action(dict(action='force',force=1))
+        sim.action(dict(action='pause'))
+        self.assertFalse(sim.stopping);self.assertFalse(sim.running)
+
+    def test_early_stop_voltage_derivation_and_signed_failed_run(self):
+        c=self.controller.config
+        threshold=(12*c['duty_cap']-c['R']*c['current_cap'])/c['ke']*c['radius']
+        for sign in (-1,1):
+            self.assertFalse(self.controller.needs_early_stop(sign*threshold*.99,12))
+            self.assertTrue(self.controller.needs_early_stop(sign*threshold*1.01,12))
+        self.assertTrue(self.controller.needs_early_stop(1.15,10))
+        self.assertFalse(self.controller.needs_early_stop(1.15,12))
+        for angle in (-15,15):
+            sim=Simulation(self.controller)
+            sim.action(dict(action='reset',initial=angle,battery=12));sim.action(dict(action='run'))
+            for _ in range(600):
+                sim.tick()
+                if sim.post_control:break
+            self.assertTrue(sim.auto_stop)
+            self.assertAlmostEqual(sim.auto_stop_time,.33,places=4)
+            # Falling ends the virtual experiment before further plant integration.
+            # This is not a claim that the physical motor has settled.
+            self.assertTrue(sim.fell or sim.status==6)
+            self.assertFalse(sim.stop_complete)
+            d=sim.snapshot()['current_diagnostics']
+            self.assertTrue(math.isfinite(d['brake_estimate_A'][0]))
+            self.assertEqual(d['run_over_limit'], d['run_peak_A'] > d['limit_A'] + 1e-5)
+            with self.assertRaises(ValueError):sim.action(dict(action='run'))
+            sim.action(dict(action='reset',initial=1));self.assertFalse(sim.auto_stop)
+
+    def test_failed_balance_continues_to_floor(self):
+        for sign in (-1,1):
+            sim=Simulation(self.controller)
+            sim.action(dict(action='reset',initial=sign*89,battery=12))
+            sim.x[3]=sign*5;sim.action(dict(action='run'))
+            sim.tick();self.assertTrue(sim.fell);self.assertTrue(sim.running)
+            self.assertAlmostEqual(abs(sim.x[2]),self.controller.config['balance_failure_angle'],places=6)
+            fallen=sim.x[:];sim.tick();self.assertNotEqual(sim.x,fallen)
+            for _ in range(800):sim.tick()
+            from plant import GEOMETRY
+            contact_angle=math.acos(-GEOMETRY['pivot_height_m']/GEOMETRY['rod_length_m'])
+            self.assertTrue(sim.contact)
+            self.assertAlmostEqual(sim.x[2],sign*contact_angle,places=6)
+            self.assertEqual(sim.x[3],0)
+            self.assertLess(abs(sim.x[1]),1e-4)
+            self.assertTrue(sim.running)
+            sim.action(dict(action='pause'));self.assertFalse(sim.running)
+            with self.assertRaises(ValueError):sim.action(dict(action='run'))
+            with self.assertRaises(ValueError):sim.action(dict(action='reset',initial=180))
 
     def test_rebuild_changed_and_broken_source_in_isolated_copy(self):
         # Never edit the user's controller for a test. A child process releases
@@ -67,6 +203,7 @@ class LiveTests(unittest.TestCase):
         pc.mkdir(parents=True); fw.mkdir(parents=True)
         (root/'shared').mkdir()
         shutil.copy2(native.HERE.parent/'shared/rover_config.h',root/'shared/rover_config.h')
+        shutil.copy2(native.HERE.parent/'shared/rover_stop.h',root/'shared/rover_stop.h')
         for name in ['native.py','native_bridge.c','controller_parameters.h','server.py','plant.py']:
             shutil.copy2(native.HERE/name, pc/name)
         for name in ['rover_control.c','rover_control.h']:

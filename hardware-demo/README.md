@@ -76,7 +76,7 @@ If integrating manually later: put `demo_core.c/.h`, `demo_board.c/.h`, `demo_co
 4. Use one **+10% / 200 ms pulse**. Positive PWM must produce positive encoder travel. If it moves backward, stop and change `DEMO_MOTOR_SIGN`, or reverse the motor power leads with power off. Do not tune LQR around an incorrect sign. A low-duty pulse might not overcome friction; no motion alone does not prove a wiring fault.
 5. Start at **1° lean** and press **Run controller**. Then try a small timed force, such as **0.25 N for 0.1 s**. Observe saturation and stop before changing limits. The prepared gains are a starting point, not verified stable gains for an unloaded bench motor.
 
-The browser's STOP button, loss of fresh PC state for about 60–70 ms, excessive tilt, implausible encoder speed, timing errors, or UART faults stop PWM. The blue USER button latches a stop until board reset. An independent approximately 200 ms watchdog resets a stalled firmware loop. An external power cutoff is still needed; a software stop is not an emergency-rated power disconnect. Do not halt/debug the CPU with motor power enabled.
+The browser's STOP button, loss of fresh PC state for about 60–70 ms, an enabled optional tilt cutoff, implausible encoder speed, timing errors, or UART faults stop PWM. The blue USER button latches a stop until board reset. An independent approximately 200 ms watchdog resets a stalled firmware loop. An external power cutoff is still needed; a software stop is not an emergency-rated power disconnect. Do not halt/debug the CPU with motor power enabled.
 
 ## What to edit, and what each number means
 

@@ -3,6 +3,7 @@
 #include "rover_control.h"
 #include "demo_config.h"
 #include "demo_dynamics.h"
+#include "../../shared/rover_stop.h"
 #include <stddef.h>
 #define DEMO_FRAME_SIZE 64
 /* Fixed-width little-endian wire format, never a packed native C struct.
@@ -15,12 +16,15 @@ typedef struct {
 } DemoFrame;
 typedef struct {
     RoverEncoder enc;
-    RoverCommand cmd;
+    RoverCommand cmd, virtual_cmd;
+    float virtual_applied;
     uint32_t tick, seq, accepted_seq, echo_ms, jog_start;
     float velocity, theta, omega, battery, reference, applied, jog, disturbance;
     DemoDynamics dynamics;
+    RoverNormalStop normal_stop;
+    unsigned stopping_source;
     unsigned mode, fault;
-    bool have_reply, stop_seen;
+    bool have_reply, stop_seen, auto_stopping, balance_failed;
 } DemoCore;
 uint16_t demo_crc(const uint8_t *p,size_t n);
 void demo_encode(const DemoFrame *f,uint8_t out[DEMO_FRAME_SIZE]);

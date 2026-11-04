@@ -3,8 +3,8 @@ import {simulationFrame,simulationRequest} from './simulation.js';
 const simulation=new URLSearchParams(location.search).get('mode')!=='hardware';
 let simState=null,simBusy=false,simPolling=false,switching=false,retryAt=0;
 const $=id=>document.getElementById(id),rad=180/Math.PI;
-const faults={1:'PC state timed out',2:'STM32 control timing missed',3:'Encoder speed/count invalid',4:'Invalid virtual state',7:'Firmware is monitor-only',8:'UART error',9:'Board STOP latched; reset board',11:'Invalid C configuration',12:'Invalid C input',13:'C timing check',14:'Tilt limit',15:'No feasible modeled force'};
-const metrics=[['position','Encoder travel','m'],['speed','Encoder speed','m/s'],['rpm','Wheel speed','RPM'],['count','Raw TIM2 counter','counts'],['theta','Virtual lean','°'],['omega','Virtual lean rate','°/s'],['duty','Applied PWM','%'],['forceValue','Requested / limited force','N'],['current','Estimated motor current','A'],['accel','Filtered base acceleration','m/s²'],['disturbance','Virtual disturbance','N'],['rate','Telemetry rate','Hz'],['voltage','Commanded motor voltage','V'],['requestedPWM','Requested PWM L / R','%'],['plantForce','Predicted wheel force','N'],['rightCurrent','Predicted right motor current','A'],['physicalPWM','Physical output',''],['torque','Modeled shaft torque','N·m'],['measuredPosition','Measured encoder travel','m'],['measuredSpeed','Measured encoder speed','m/s'],['availableForce','Calculated force range','N']];
+const faults={1:'PC state timed out',2:'STM32 control timing missed',3:'Encoder speed/count invalid',4:'Invalid virtual state',7:'Firmware is monitor-only',8:'UART error',9:'Board STOP latched; reset board',11:'Invalid C configuration',12:'Invalid C input',13:'C timing check',14:'Tilt limit',15:'No feasible modeled force; output is zero-PWM brake, not coast',16:'Normal stop timed out; output is zero-PWM brake'};
+const metrics=[['position','Encoder travel','m'],['speed','Encoder speed','m/s'],['rpm','Wheel speed','RPM'],['count','Raw TIM2 counter','counts'],['theta','Virtual lean','°'],['omega','Virtual lean rate','°/s'],['duty','Applied PWM','%'],['forceValue','Requested / limited force','N'],['current','Controller model current','A'],['accel','Filtered base acceleration','m/s²'],['disturbance','Virtual disturbance','N'],['rate','Telemetry rate','Hz'],['voltage','Commanded motor voltage','V'],['requestedPWM','Requested PWM L / R','%'],['plantForce','Predicted wheel force','N'],['rightCurrent','Predicted right motor current','A'],['physicalPWM','Physical output',''],['torque','Modeled shaft torque','N·m'],['measuredPosition','Measured encoder travel','m'],['measuredSpeed','Measured encoder speed','m/s'],['availableForce','Calculated force range','N'],['commandCurrent','Command current L / R','A'],['peakCurrent','Predicted run peak current','A'],['brakeCurrent','Zero-PWM brake estimate L / R','A'],['measuredCurrent','Measured motor current','A']];
 for(const [id,label,unit] of metrics){const box=document.createElement('div');box.className='metric';const l=document.createElement('label');l.textContent=label;const strong=document.createElement('strong');strong.id=id;strong.textContent='—';const span=document.createElement('span');span.textContent=' '+unit;box.append(l,strong,span);$('metrics').append(box);}
 let port=null,reader=null,writer=null,reading=null,parser=new Parser(),last=null,config=null,lastAt=0;
 let feedback='encoder',boardState=null,viewState=null;
@@ -30,9 +30,9 @@ function stop(message='Stopped. Encoder monitoring continues.'){
   mode=0;force=0;forceUntil=0;jog=0;boardArmed=false;say(message);void send();
 }
 function reset(){
-  if(simulation)return simAction({action:'reset',initial:finiteInput('initial',-14,14),battery:finiteInput('battery',10,12.7)});
-  const lean=finiteInput('initial',-14,14);battery=finiteInput('battery',10,12.7);
-  if(config&&Math.abs(lean/rad)>=config.v[6])throw Error('Initial lean exceeds the compiled tilt limit');
+  if(simulation)return simAction({action:'reset',initial:finiteInput('initial',-Infinity,Infinity),battery:finiteInput('battery',10,12.7)});
+  const lean=finiteInput('initial',-Infinity,Infinity);battery=finiteInput('battery',10,12.7);
+  if(config&&config.v[6]>0&&Math.abs(lean/rad)>=config.v[6])throw Error('Initial lean exceeds the compiled tilt limit');
   stop();viewState=null;boardState=null;origin=last?last.v[0]:0;pendulum.reset(lean);history=[];elapsed=0;
   say('Reset. Travel origin is the current encoder position.');
 }
@@ -55,7 +55,7 @@ function start(next,jogDuty=0){
 }
 function sample(f){
   if(f.type===3){
-    if(!f.v.every(Number.isFinite)||f.v[6]<=0)return;
+    if(!f.v.every(Number.isFinite)||f.v[6]<0)return;
     config=f;
     const pulse=f.count>0 && f.count<=2500 ? f.count/100 : null;
     $('jogLeft').textContent=pulse ? `−${pulse}% pulse · 200 ms` : 'Update firmware for pulses';
@@ -73,6 +73,10 @@ function sample(f){
     else dt=((f.ms-last.ms)>>>0)/1000;
   }
   if(mode&&last&&(now-lastAt>100||dt<=0||dt>.05))stop('Telemetry gap. Motor stopped; reset before continuing.');
+  if(!simulation && (f.flags&16) && boardState && boardState.seq===f.seq && boardState.flags===5 && mode) {
+    mode=5;force=0;forceUntil=0;jog=0;
+    say(f.flags&32?'Balance failed: virtual state frozen; physical motor slowing.':'Automatic slowdown: measured motor speed leaves too little voltage headroom. Balancing disengaged.');
+  }
   if(mode>=3 && (!boardState || boardState.seq!==f.seq || boardState.ms!==f.ms)){stop('Board state packet missing: motor stopped.');return;}
   if((boardArmed || (mode>=3 && boardState && boardState.flags===mode)) && boardState && boardState.seq===f.seq){
     viewState=boardState;pendulum.theta=boardState.v[0];pendulum.omega=boardState.v[1];pendulum.accel=boardState.v[2];pendulum.time=boardState.v[9];
@@ -82,18 +86,18 @@ function sample(f){
   const fault=f.flags>>>8;
   if(fault){stop('Board fault: '+(faults[fault]||fault));}
   if(f.flags&1)boardArmed=true;
-  else if(mode&&boardArmed)stop(mode===2?'Direction-check pulse complete.':'STM32 disarmed.');
+  else if(mode&&boardArmed)stop(f.flags&32?'Balance failed. Motor disarmed; reset before another run.':mode===2?'Direction-check pulse complete.':'STM32 disarmed.');
   else if(mode&&now-runAt>200)stop('STM32 did not acknowledge motor enable.');
   if(mode===1&&dt>0){
     const activeForce=pendulum.time<forceUntil?force:0;
     try{
       pendulum.step(f.v[1],dt,activeForce);
-      if(Math.abs(pendulum.theta)>=config.v[6])stop('Virtual tilt limit reached. Reset before another run.');
+      if(config.v[6]>0&&Math.abs(pendulum.theta)>=config.v[6])stop('Virtual tilt limit reached. Reset before another run.');
     }catch(e){stop(e.message);}
   }
   if(dt>0&&dt<=.05)elapsed+=dt;
   const activeForce=controllerActive()&&pendulum.time<forceUntil?force:0;
-  history.push([elapsed,f.ms,f.count,displayedPosition(),displayedSpeed(),pendulum.theta*rad,pendulum.omega*rad,f.v[4]*100,f.v[2],f.v[3],f.v[5],activeForce,fault,'','',f.v[4]*f.v[6],'','','',f.v[0]-origin,f.v[1],viewState?viewState.v[5]:'']);
+  history.push([elapsed,f.ms,f.count,displayedPosition(),displayedSpeed(),pendulum.theta*rad,pendulum.omega*rad,f.v[4]*100,f.v[2],f.v[3],f.v[5],activeForce,fault,'','',f.v[4]*f.v[6],'','','',f.v[0]-origin,f.v[1],viewState?viewState.v[5]:'',...Array(10).fill(''),Number(!!(f.flags&16))]);
   if(history.length>6000)history.shift();
 }
 async function readLoop(){
@@ -128,6 +132,12 @@ async function disconnect(){
 }
 function guarded(fn){return ()=>{try{const r=fn();if(r?.catch)r.catch(e=>say(e.message));}catch(e){say(e.message);}};}
 $('connect').onclick=guarded(connect);$('disconnect').onclick=guarded(disconnect);
+$('normalStop').onclick=guarded(()=>{
+  if(simulation)return simAction({action:'stop'});
+  if(!controllerActive()||!config||(config.flags&4)!==4)throw Error('Run with updated slowdown-capable firmware first');
+  mode=5;force=0;forceUntil=0;jog=0;
+  say('Slowing motor using estimated current. Balancing disengaged; STOP remains immediate.');void send();
+});
 $('run').onclick=guarded(()=>start(1));$('stop').onclick=()=>stop();$('reset').onclick=guarded(reset);
 function jogPulse(sign){
   if(!config || !(config.count>0 && config.count<=2500))throw Error('Flash updated pulse firmware first');
@@ -145,23 +155,25 @@ $('push').onclick=guarded(()=>disturb(false));$('wind').onclick=guarded(()=>dist
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stop('Tab hidden: motor stopped.');});
 window.addEventListener('pagehide',()=>stop());
 $('export').onclick=()=>{
-  const header='source,time_s,board_ms,raw_count,selected_travel_m,selected_speed_m_s,virtual_lean_deg,virtual_rate_deg_s,applied_pwm_percent,requested_force_N,limited_force_N,estimated_current_A,virtual_force_N,fault,requested_pwm_left_percent,requested_pwm_right_percent,voltage_left_V,voltage_right_V,predicted_right_current_A,predicted_wheel_force_N,measured_encoder_travel_m,measured_encoder_speed_m_s,modeled_shaft_torque_Nm';
-  const blob=new Blob([header+'\n'+history.map(row=>[simulation?'pc_predicted':feedback==='ideal'?'board_ideal':'board_encoder',...row].join(',')).join('\n')],{type:'text/csv'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=simulation?'rover-simulation.csv':'rover-hardware.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  const header='source,time_s,board_ms,raw_count,selected_travel_m,selected_speed_m_s,virtual_lean_deg,virtual_rate_deg_s,applied_pwm_percent,requested_force_N,limited_force_N,estimated_current_A,virtual_force_N,fault,requested_pwm_left_percent,requested_pwm_right_percent,voltage_left_V,voltage_right_V,predicted_right_current_A,predicted_wheel_force_N,measured_encoder_travel_m,measured_encoder_speed_m_s,modeled_shaft_torque_Nm,command_current_left_A,command_current_right_A,interval_peak_current_A,run_peak_current_A,model_current_limit_A,run_current_limit_exceeded,brake_estimate_left_A,brake_estimate_right_A,current_sample_basis,measured_motor_current_A,automatic_slowdown';
+  const blob=new Blob([header+'\n'+history.map(row=>[simulation?'pc_predicted':feedback==='ideal'?'board_ideal':'board_encoder',...Array.from({length:header.split(',').length-1},(_,i)=>row[i]??'')].join(',')).join('\n')],{type:'text/csv'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=simulation?'rover-simulation.csv':'rover-hardware.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
 const ns='http://www.w3.org/2000/svg';
 function node(tag,attrs,text){const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);if(text)n.textContent=text;$('scene').append(n);return n;}
 function draw(){
-  const svg=$('scene'),w=svg.clientWidth,h=svg.clientHeight,scale=Math.min(210,w*.38),ground=h-42,py=ground-20;
+  const svg=$('scene'),w=svg.clientWidth,h=svg.clientHeight,scale=Math.min(210,w*.38),ground=h-42,geometry=simulation?simState?.geometry:null,py=ground-(geometry?.pivot_height_m??20/scale)*scale;
   const p=displayedPosition(),theta=pendulum.theta,camera=Math.abs(p)>.6?p-Math.sign(p)*.6:0,cx=w/2-camera*scale,x=cx+p*scale;
   svg.setAttribute('viewBox',`0 0 ${w} ${h}`);svg.replaceChildren();
   const line=(x1,y1,x2,y2,extra={})=>node('line',{x1,y1,x2,y2,stroke:'var(--line)','stroke-width':1,...extra});
   line(0,ground,w,ground);
   for(let i=Math.ceil(-cx/scale*2)/2;cx+i*scale<w;i+=.5){const q=cx+i*scale;if(q<20||q>w-20)continue;line(q,ground,q,ground+5);node('text',{x:q,y:ground+23,'text-anchor':'middle',class:'view-label'},i.toFixed(1)+' m');}
   line(x,py,x,py-scale,{'stroke-dasharray':'4 5'});
-  node('rect',{x:x-35,y:py-5,width:70,height:16,rx:4,fill:'var(--bg)',stroke:'var(--fg)'});
+  const bodyWidth=geometry?geometry.chassis_length_m*scale:70;
+  node('rect',{x:x-bodyWidth/2,y:py+3,width:bodyWidth,height:10,rx:4,fill:'var(--bg)',stroke:'var(--fg)'});
   const radius=last?last.v[8]:.0485,r=Math.max(5,radius*scale);
   for(const offset of [-24,24]){const wx=x+offset,wy=ground-r;node('circle',{cx:wx,cy:wy,r,fill:'var(--bg)',stroke:'var(--fg)'});for(let i=0;i<3;i++){const a=p/radius+i*Math.PI/3;line(wx-r*Math.sin(a),wy-r*Math.cos(a),wx+r*Math.sin(a),wy+r*Math.cos(a),{stroke:'var(--fg)'});}}
-  const tx=x+Math.sin(theta)*scale,ty=py-Math.cos(theta)*scale;
+  const rod=geometry?.rod_length_m??1;
+  const tx=x+Math.sin(theta)*scale*rod,ty=py-Math.cos(theta)*scale*rod;
   line(x,py,tx,ty,{stroke:'var(--accent)','stroke-width':5,'stroke-linecap':'round'});node('circle',{cx:tx,cy:ty,r:8,fill:'var(--accent)'});
   const f=controllerActive()&&pendulum.time<forceUntil?force:0;
   if(f){const dx=Math.sign(f)*Math.min(65,15+Math.abs(f)*6);line(tx-dx,ty,tx,ty,{stroke:'var(--danger)','stroke-width':2});node('text',{x:tx-dx,y:ty-12,class:'view-label'},f.toFixed(1)+' N');}
@@ -180,7 +192,7 @@ function plot(id,col,title){
 function render(){
   const age=performance.now()-lastAt,fresh=last&&age<100;
   if(!simulation&&mode&&!fresh)stop('Encoder telemetry stale: motor stopped.');
-  $('status').textContent=!port?'Not connected':!last?'Waiting for firmware':!fresh?'Telemetry stale':controllerActive()?'Controller running':mode===2?'Motor pulse':last.flags&2?'Motor stopped':'Encoder monitor · output locked';
+  $('status').textContent=!port?'Not connected':!last?'Waiting for firmware':!fresh?'Telemetry stale':mode===5?'Motor slowing':controllerActive()?'Controller running':mode===2?'Motor pulse':last.flags&2?'Motor stopped':'Encoder monitor · output locked';
   $('age').textContent=last?`Sample age ${Math.round(age)} ms · ${parser.errors} discarded bytes`:'No encoder samples';
   $('connect').disabled=!!port||connecting||switching;
   $('sourceMode').disabled=connecting||disconnecting||switching;$('disconnect').disabled=!port;
@@ -188,16 +200,25 @@ function render(){
   $('run').disabled=!canRun || (config.flags&3)!==3;
   $('feedbackMode').disabled=connecting||disconnecting||switching||!!mode;
   for(const id of ['jogLeft','jogRight'])$(id).disabled=!canRun || !(config.count>0 && config.count<=2500);
+  $('normalStop').disabled=!fresh||!controllerActive()||!config||(config.flags&4)!==4;
   $('push').disabled=$('wind').disabled=!controllerActive();
   if(simulation){
     const available=simState&&age<1000&&!simBusy&&!switching;
-    $('status').textContent=!simState?'Simulation unavailable':age>=1000?'Simulation telemetry stale':simState.running?'Simulation running':'Simulation paused';
+    $('status').textContent=!simState?'Simulation unavailable':age>=1000?'Simulation telemetry stale':simState.running?(simState.post_control?'Post-control motion':simState.stopping?'Simulation slowing':'Simulation running'):'Simulation paused';
     $('age').textContent='All values predicted · no STM32 / motor connection';
-    $('run').disabled=!available||simState.running||simState.stale||simState.fell||!!simState.status;
-    $('push').disabled=$('wind').disabled=!available||!simState.running;
+    $('run').disabled=!available||simState.running||simState.stale||simState.fell||!!simState.status||!!simState.auto_stop||!!simState.post_control;
+    $('normalStop').disabled=!available||!simState.running||!!simState.stopping||!!simState.status||!!simState.auto_stop||!!simState.post_control;
+    $('push').disabled=$('wind').disabled=!available||!simState.running||!!simState.stopping||!!simState.post_control;
     $('reset').disabled=$('rebuild').disabled=simBusy||switching;
     $('connect').disabled=$('disconnect').disabled=$('jogLeft').disabled=$('jogRight').disabled=true;
   }
+  const d=simulation?simState?.current_diagnostics:null;
+  $('currentWarning').textContent=simulation?(d?
+    (simState.post_control?'Controller off: motion continues under modeled zero-PWM braking; floor contact is approximate. ':simState.status?'Fault: state frozen. Main readings retain the last simulated interval; zero-PWM brake current is a separate estimate. ':'')+
+    (d.run_over_limit?'Predicted current exceeded the model limit during this run. ':'')+
+    (d.brake_over_limit?'Braking at this speed is predicted to exceed the current limit. ':'')+
+    'Current is modeled, not measured or actively regulated.':'Waiting for current diagnostics; restart the dashboard launcher after updating.'):
+    'No motor current sensor connected. Command current is a model estimate; MDD20A STOP and direction blanking brake the motor, and do not guarantee the model current limit.';
   if(last){const v=last.v;
     const values={position:displayedPosition().toFixed(3),speed:displayedSpeed().toFixed(3),rpm:(displayedSpeed()/(2*Math.PI*v[8])*60).toFixed(1),count:last.count,theta:(pendulum.theta*rad).toFixed(2),omega:(pendulum.omega*rad).toFixed(2),duty:(v[4]*100).toFixed(1),forceValue:`${v[2].toFixed(2)} / ${v[3].toFixed(2)}${last.flags&4?' *':''}`,current:v[5].toFixed(3),accel:pendulum.accel.toFixed(2),disturbance:(controllerActive()&&pendulum.time<forceUntil?force:0).toFixed(2),rate:rate.toFixed(0)};
     values.voltage=(v[4]*v[6]).toFixed(2);
@@ -207,6 +228,10 @@ function render(){
     values.availableForce=viewState&&controllerActive()&&fresh?viewState.v.slice(7,9).map(x=>x.toFixed(2)).join(' to '):'Unavailable';
     values.physicalPWM=simulation?'None (simulation)':fresh?(last.flags&1?'STM32 active':'STM32 stopped'):'Unknown (stale)';
     values.requestedPWM=simulation?simState.command.slice(4,6).map(v=>(v*100).toFixed(2)).join(' / '):viewState?(viewState.v[6]*100).toFixed(2)+' / —':'Not reported';
+    values.commandCurrent=simulation?(d?d.command_A.map(x=>x.toFixed(3)).join(' / '):'Not reported'):(fresh&&last.flags&1?v[5].toFixed(3)+' / -':'Unavailable');
+    values.peakCurrent=d?d.run_peak_A.toFixed(3):'Not reported';
+    values.brakeCurrent=d?d.brake_estimate_A.map(x=>x.toFixed(3)).join(' / '):'Not reported';
+    values.measuredCurrent=simulation?'Not connected':'No sensor';
     values.plantForce=simulation?simState.force.toFixed(3):'Not measured';
     values.rightCurrent=simulation?simState.currents[1].toFixed(3):'Not reported';
     if(simulation)values.voltage=simState.command.slice(2,4).map(v=>v.toFixed(3)).join(' / ');
@@ -217,12 +242,12 @@ function render(){
 }
 function acceptSimulation(s){
   if(switching)return;
-  const previous=elapsed;simState=s;last=simulationFrame(s);lastAt=performance.now();
-  elapsed=s.t;mode=s.running?1:0;origin=0;rate=1/s.config.dt;
+  const previous=elapsed,previousStatus=simState?.status;simState=s;last=simulationFrame(s);lastAt=performance.now();
+  elapsed=s.t;mode=s.running?(s.stopping?5:1):0;origin=0;rate=1/s.config.dt;
   pendulum.theta=s.x[2];pendulum.omega=s.x[3];pendulum.accel=s.acceleration;pendulum.time=s.t;
   force=s.push;forceUntil=force?Infinity:0;
   if(s.t<previous||s.t===0)history=[];
-  if(!history.length||s.t!==previous)history.push([s.t,s.t*1000,s.counts,s.x[0],s.x[1],s.x[2]*rad,s.x[3]*rad,s.command[4]*100,s.command[0],s.command[1],s.currents[0],s.push,s.status,s.command[4]*100,s.command[5]*100,s.command[2],s.command[3],s.currents[1],s.force,'','','']);
+  if(!history.length||s.t!==previous||s.status!==previousStatus)history.push([s.t,s.t*1000,s.counts,s.x[0],s.x[1],s.x[2]*rad,s.x[3]*rad,s.command[4]*100,s.command[0],s.command[1],s.currents[0],s.push,s.status,s.command[4]*100,s.command[5]*100,s.command[2],s.command[3],s.currents[1],s.force,'','','',...(s.current_diagnostics?[...s.current_diagnostics.command_A,s.current_diagnostics.interval_peak_A,s.current_diagnostics.run_peak_A,s.current_diagnostics.limit_A,Number(s.current_diagnostics.run_over_limit),...s.current_diagnostics.brake_estimate_A,s.current_diagnostics.output_state,'']:Array(10).fill('')),Number(!!s.auto_stop)]);
   if(history.length>6000)history.shift();
   $('config').textContent=`PC compiled C · K = [${s.K.map(v=>v.toFixed(3)).join(', ')}] · ${(1/s.config.dt).toFixed(0)} Hz · ${s.config.duty_cap*100}% PWM cap · build ${s.build} · pacing ${s.rate.toFixed(2)}×`;
   say(s.message);
@@ -254,7 +279,7 @@ $('feedbackMode').onchange=guarded(()=>{
   if(next!=='ideal'&&next!=='encoder')throw Error('Unknown feedback source');
   stop('Feedback changed. Reset and re-enable before running.');
   feedback=next;viewState=null;boardState=null;history=[];elapsed=0;
-  pendulum.reset(finiteInput('initial',-14,14));origin=last?last.v[0]:0;
+  pendulum.reset(finiteInput('initial',-Infinity,Infinity));origin=last?last.v[0]:0;
   $('reviewed').checked=false;describeFeedback();
 });
 $('sourceMode').value=simulation?'simulation':'hardware';
@@ -277,7 +302,7 @@ $('feedbackMode').onchange=guarded(()=>{
   if(next!=='ideal'&&next!=='encoder')throw Error('Unknown feedback source');
   stop('Feedback changed. Reset and re-enable before running.');
   feedback=next;viewState=null;boardState=null;history=[];elapsed=0;
-  pendulum.reset(finiteInput('initial',-14,14));origin=last?last.v[0]:0;
+  pendulum.reset(finiteInput('initial',-Infinity,Infinity));origin=last?last.v[0]:0;
   $('reviewed').checked=false;describeFeedback();
 });
 $('sourceMode').value=simulation?'simulation':'hardware';say(e.message);}
@@ -290,7 +315,7 @@ if(simulation){
   say('Loading compiled C simulator…');$('config').textContent='Waiting for PC compiled settings…';
   $('controllerHelp').textContent='Edit shared/rover_config.h or shared rover_control.c, then Rebuild C controller. Paused values describe the last simulated interval; no physical PWM is sent.';
   $('forceHelp').textContent='Positive force points right, applied to the simulated chassis by the nonlinear plant. Hardware mode instead forces the virtual pendulum at its center of mass.';
-  const labels={position:'Predicted travel',speed:'Predicted speed',count:'Encoder-equivalent count',theta:'Predicted lean',omega:'Predicted lean rate',duty:'Last applied model PWM (left)',accel:'Predicted base acceleration',current:'Predicted left motor current',voltage:'Requested voltage L / R',rate:'Model sample rate'};
+  const labels={position:'Predicted travel',speed:'Predicted speed',count:'Encoder-equivalent count',theta:'Predicted lean',omega:'Predicted lean rate',duty:'Last applied model PWM (left)',accel:'Predicted base acceleration',current:'Predicted left current (last sample)',voltage:'Last applied model voltage L / R',rate:'Model sample rate'};
   for(const [id,label] of Object.entries(labels))$(id).previousElementSibling.textContent=label;
   $('connect').hidden=$('disconnect').hidden=true;
   void pollSimulation();setInterval(pollSimulation,50);

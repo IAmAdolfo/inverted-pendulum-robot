@@ -14,7 +14,7 @@ typedef struct {
     float resistance_ohm, kt_Nm_A, ke_V_s_rad, viscous_Nm_s_rad;
     unsigned motors[2]; /* Number of parallel motors on LEFT/RIGHT channel. */
     float model_current_limit_A; /* Estimated per-motor limit; NOT protection. */
-    float max_force_N, max_duty, max_angle_rad; /* max_force_N=0: derive force, no extra cap. */
+    float max_force_N, max_duty, max_angle_rad; /* Zero disables optional force/angle caps; duty remains bounded. */
     float battery_min_V, battery_max_V;
     float max_wheel_rad_s; /* Plausibility bound, not a rated speed. */
     bool hardware_reviewed; /* Must remain false until integration is checked. */
@@ -34,7 +34,7 @@ typedef struct {
 } RoverCommand;
 typedef enum {
     ROVER_OK=0, ROVER_BAD_CONFIG, ROVER_BAD_SAMPLE,
-    ROVER_BAD_TIMING, ROVER_EXCESS_TILT, ROVER_NO_FEASIBLE_FORCE
+    ROVER_BAD_TIMING, ROVER_EXCESS_TILT, ROVER_NO_FEASIBLE_FORCE, ROVER_STOP_TIMEOUT
 } RoverStatus;
 
 bool rover_config_valid(const RoverConfig *c);

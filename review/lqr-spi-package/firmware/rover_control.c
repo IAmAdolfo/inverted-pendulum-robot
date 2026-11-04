@@ -27,7 +27,7 @@ bool rover_config_valid(const RoverConfig *c) {
       isfinite(c->viscous_Nm_s_rad) && c->viscous_Nm_s_rad>=0 &&
       c->motors[0]>0 && c->motors[0]<=16 && c->motors[1]==c->motors[0] &&
       positive(c->model_current_limit_A) && isfinite(c->max_force_N) && c->max_force_N>=0 &&
-      positive(c->max_duty) && c->max_duty<=1 && positive(c->max_angle_rad) &&
+      positive(c->max_duty) && c->max_duty<=1 && isfinite(c->max_angle_rad) && c->max_angle_rad>=0 &&
       c->max_angle_rad<1.5707963f && positive(c->battery_min_V) &&
       positive(c->battery_max_V) && c->battery_max_V>c->battery_min_V &&
       positive(c->max_wheel_rad_s);
@@ -123,6 +123,6 @@ RoverStatus rover_step(const RoverConfig *c,const RoverState *x,const RoverState
     if(!rover_config_valid(c)) return ROVER_BAD_CONFIG;
     if(!state_ok(x) || !state_ok(r)) return ROVER_BAD_SAMPLE;
     if(!isfinite(dt) || dt<0.8f*c->sample_s || dt>1.2f*c->sample_s) return ROVER_BAD_TIMING;
-    if(fabsf(x->theta)>c->max_angle_rad) return ROVER_EXCESS_TILT;
+    if(c->max_angle_rad>0 && fabsf(x->theta)>c->max_angle_rad) return ROVER_EXCESS_TILT;
     return rover_force_to_pwm(c,rover_lqr(c,x,r),w,V,out);
 }

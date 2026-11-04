@@ -20,7 +20,7 @@ async function dashboard(mode){
   const modules=new Map();
   async function load(name){
     if(modules.has(name))return modules.get(name);
-    const m=new vm.SourceTextModule(readFileSync(new URL(name,base),'utf8')+(name==='app.js'?'\nexport {sample,command,render};':''),{context});modules.set(name,m);
+    const m=new vm.SourceTextModule(readFileSync(new URL(name,base),'utf8')+(name==='app.js'?'\nexport {sample,command,render,acceptSimulation,history};':''),{context});modules.set(name,m);
     await m.link(spec=>load(spec.replace('./','')));return m;
   }
   await (await load('app.js')).evaluate();
@@ -111,3 +111,77 @@ modes.api.sample(telemetry(3,30,3)); // missing paired model state => STOP
 assert.equal(modes.api.command()[12],0);
 assert.match(modes.element('message').textContent,/packet missing/);
 console.log('Feedback selector, ideal/measured separation, board capability and missing-state STOP passed');
+
+// New firmware advertises zero for no angle cutoff. Older caps remain respected.
+const uncapped=await dashboard('hardware');
+const noTilt={...newCfg,v:[-50,-65,-448,-130,1,0,0,.01,1.375,4]};
+uncapped.api.sample(noTilt);uncapped.api.sample(telemetry(1,10));
+uncapped.element('reviewed').checked=true;uncapped.element('initial').valueAsNumber=20;
+uncapped.element('run').onclick();assert.equal(uncapped.api.command()[12],4);
+assert.ok(Math.abs(new DataView(uncapped.api.command().buffer).getFloat32(20,true)-20*Math.PI/180)<1e-6);
+uncapped.element('stop').onclick();uncapped.api.sample(newCfg);
+uncapped.element('run').onclick();assert.equal(uncapped.api.command()[12],0);
+assert.match(uncapped.element('message').textContent,/tilt limit/);
+uncapped.api.sample(noTilt);uncapped.element('initial').valueAsNumber=NaN;
+uncapped.element('run').onclick();assert.equal(uncapped.api.command()[12],0);
+console.log('No angle cutoff supported, old firmware limits and finite-input checks preserved');
+
+const diagnosticUI=await dashboard('simulation');
+const beforeFault={...structuredClone(s),t:2.66,running:true,status:0,
+  command:[1,1,-12,-12,-1,-1,1.375,1.375,1],currents:[1.46,1.46],
+  current_diagnostics:{command_A:[1.375,1.375],interval_peak_A:1.46,run_peak_A:1.46,
+    limit_A:1.375,run_over_limit:true,brake_estimate_A:[6.96,6.96],brake_over_limit:true,
+    output_state:'last_simulated_sample'}};
+diagnosticUI.api.acceptSimulation(beforeFault);
+const historyBefore=diagnosticUI.api.history.length;
+diagnosticUI.api.acceptSimulation({...beforeFault,running:false,status:5,
+ current_diagnostics:{...beforeFault.current_diagnostics,output_state:'fault_brake_preview'}});
+diagnosticUI.render();
+assert.equal(diagnosticUI.api.history.length,historyBefore+1); // same-time fault is retained
+assert.equal(diagnosticUI.element('current').textContent,'1.460');
+assert.equal(diagnosticUI.element('commandCurrent').textContent,'1.375 / 1.375');
+assert.equal(diagnosticUI.element('brakeCurrent').textContent,'6.960 / 6.960');
+assert.equal(diagnosticUI.element('measuredCurrent').textContent,'Not connected');
+assert.match(diagnosticUI.element('currentWarning').textContent,/Fault: state frozen/);
+assert.match(diagnosticUI.element('currentWarning').textContent,/exceeded/);
+assert.equal(diagnosticUI.api.history.at(-1).at(-3),'fault_brake_preview');
+console.log('Current diagnostics, brake preview and same-time fault CSV sample passed');
+
+const slowdown=await dashboard('hardware');
+slowdown.api.sample(newCfg);slowdown.api.sample(telemetry(1,10));
+slowdown.element('reviewed').checked=true;slowdown.element('run').onclick();
+slowdown.render();assert.equal(slowdown.element('normalStop').disabled,true);
+slowdown.api.sample({...newCfg,flags:7});slowdown.render();
+assert.equal(slowdown.element('normalStop').disabled,false);
+slowdown.element('normalStop').onclick();assert.equal(slowdown.api.command()[12],5);
+slowdown.render();assert.equal(slowdown.element('normalStop').disabled,true);
+slowdown.element('stop').onclick();assert.equal(slowdown.api.command()[12],0);
+s.stopping=false;s.running=true;s.status=0;
+const simStop=await dashboard('simulation');simStop.element('normalStop').onclick();
+await new Promise(r=>setTimeout(r,20));
+assert(simStop.requests.some(r=>r.options?.body?.includes('"action":"stop"')));
+console.log('Separate normal stop, capability gate and immediate STOP override passed');
+
+const automatic=await dashboard('hardware');
+automatic.api.sample({...newCfg,flags:15});automatic.api.sample(telemetry(1,10));
+automatic.element('reviewed').checked=true;automatic.element('run').onclick();
+automatic.api.sample({type:4,seq:2,ms:20,flags:5,v:[.1,0,0,.2,.4,0,.1,-20,20,.02]});
+automatic.api.sample(telemetry(2,20,19));
+assert.equal(automatic.api.command()[12],5);
+assert.match(automatic.element('message').textContent,/Automatic slowdown/);
+assert.equal(automatic.api.history.at(-1).at(-1),1);
+automatic.element('stop').onclick();assert.equal(automatic.api.command()[12],0);
+console.log('Autonomous slowdown handshake, reason and CSV intervention marker passed');
+
+const failedBalance=await dashboard('hardware');
+failedBalance.api.sample({...newCfg,flags:31});failedBalance.api.sample(telemetry(1,10));
+failedBalance.element('reviewed').checked=true;failedBalance.element('run').onclick();
+failedBalance.api.sample({type:4,seq:2,ms:20,flags:5,v:[Math.PI/2,0,0,.2,0,0,0,-20,20,.02]});
+failedBalance.api.sample(telemetry(2,20,51));
+assert.equal(failedBalance.api.command()[12],5);
+assert.match(failedBalance.element('message').textContent,/Balance failed/);
+failedBalance.api.sample({type:4,seq:3,ms:30,flags:0,v:[Math.PI/2,0,0,.2,0,0,0,0,0,.02]});
+failedBalance.api.sample(telemetry(3,30,50));
+assert.equal(failedBalance.api.command()[12],0);
+assert.match(failedBalance.element('message').textContent,/Balance failed/);
+console.log('Failed-balance reason survives slowdown and completion');

@@ -39,6 +39,10 @@ void HAL_UART_ErrorCallback(UART_HandleTypeDef *uart) { if(uart==serial)uart_fau
 /* SAFETY-CRITICAL OUTPUT BOUNDARY: turn the signed duty request into
  * timer compare (PWM) plus PA9 / D8 direction. If emergency stop is latched
  * or motor enable is false, the commanded output is forced to zero.
+ * MDD20A datasheet Table 3: PWM LOW means BRAKE (both outputs LOW),
+ * not coast. Fault/STOP/blanking can therefore generate braking current.
+ * PWM/DIR provides no documented coast command; this is not a 1.375 A
+ * hardware current regulator. Do not replace STOP with continued drive.
  * Keep the one-cycle blanking on direction reversal when editing this.
  */
 static float output(float duty) {

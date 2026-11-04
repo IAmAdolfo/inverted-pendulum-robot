@@ -7,6 +7,9 @@ import math
 # This Python plant is separate from the shared C controller: the C code
 # selects voltages, and this function predicts motor current and wheel force
 # from voltage and wheel speed (including back-EMF).
+# MDD20A PWM-low shorts both outputs low: 0 V means BRAKE, not coast.
+# This algebraic average-voltage model omits inductance, PWM ripple, driver
+# resistance and thermal effects; its brake value is not a measured transient.
 def motor(x,voltages,c):
     w=x[1]/c['radius']
     currents=[(v-c['ke']*w)/c['R'] for v in voltages]
@@ -37,17 +40,61 @@ def advance(x,voltages,c,push=0):
     Do not clamp current inside integration: this is voltage, not current hold.
     """
     n=math.ceil(c['dt']/0.0005);h=c['dt']/n;peak=0
+    limit=c['balance_failure_angle']
+    if c['angle_limit']>0:limit=min(limit,c['angle_limit'])
     for j in range(n):
         peak=max(peak,*map(abs,motor(x,voltages,c)[1]))
         y=rk4(x,voltages,c,h,push)
         if not all(math.isfinite(v) for v in y): raise ValueError('Nonfinite plant state')
-        if abs(y[2])>=c['angle_limit']:
+        if abs(y[2])>=limit:
             lo,hi=0,h
             for _ in range(25):
                 mid=(lo+hi)/2
-                if abs(rk4(x,voltages,c,mid,push)[2])<c['angle_limit']:lo=mid
+                if abs(rk4(x,voltages,c,mid,push)[2])<limit:lo=mid
                 else:hi=mid
             y=rk4(x,voltages,c,hi,push)
             return y,True,j*h+hi,max(peak,*map(abs,motor(y,voltages,c)[1]))
         x=y
     return x,False,c['dt'],max(peak,*map(abs,motor(x,voltages,c)[1]))
+
+
+# PC fall/contact geometry. Rod length matches matlab/model/rover_setup.m.
+# Pivot height and footprint supplied by user; footprint orientation assumed.
+GEOMETRY = dict(rod_length_m=1.0, pivot_height_m=0.127,
+                chassis_length_m=0.450, chassis_width_m=0.400)
+
+def advance_after_control(x, c):
+    """Unpowered MDD20A brake model plus frictionless, inelastic tip contact.
+    Floor only: no chassis collision, bounce, compliance or rover tipping.
+    Contact removes angular motion while preserving horizontal momentum.
+    """
+    limit=math.acos(-GEOMETRY['pivot_height_m']/GEOMETRY['rod_length_m'])
+    x=list(x);n=math.ceil(c['dt']/0.0005);h=c['dt']/n;peak=0;contact=False
+    for _ in range(n):
+        peak=max(peak,*map(abs,motor(x,[0,0],c)[1]))
+        if abs(x[2])>=limit-1e-10 and x[2]*x[3]>=0:
+            # Supported tip slides on the floor; only motor braking acts in x.
+            x[2]=math.copysign(limit,x[2]);x[3]=0;contact=True
+            damping=c['motors']*(c['kt']*c['ke']/c['R']+c['b'])/c['radius']**2/7.0
+            decay=math.exp(-damping*h)
+            x[0]+=x[1]*(1-decay)/damping
+            x[1]*=decay
+        else:
+            y=rk4(x,[0,0],c,h)
+            if abs(y[2])>=limit:
+                lo,hi=0,h
+                for _ in range(25):
+                    mid=(lo+hi)/2
+                    if abs(rk4(x,[0,0],c,mid)[2])<limit:lo=mid
+                    else:hi=mid
+                y=rk4(x,[0,0],c,hi)
+                y[2]=math.copysign(limit,y[2])
+                y[1]+=2.0*.875*math.cos(y[2])*y[3]/7.0
+                y[3]=0;contact=True
+                damping=c['motors']*(c['kt']*c['ke']/c['R']+c['b'])/c['radius']**2/7.0
+                decay=math.exp(-damping*(h-hi))
+                y[0]+=y[1]*(1-decay)/damping;y[1]*=decay
+            x=y
+        if not all(math.isfinite(v) for v in x):raise ValueError('Nonfinite contact state')
+        peak=max(peak,*map(abs,motor(x,[0,0],c)[1]))
+    return x,contact,peak

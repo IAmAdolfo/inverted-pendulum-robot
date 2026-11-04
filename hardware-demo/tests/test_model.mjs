@@ -9,7 +9,7 @@ const bad=packet.slice();bad[28]^=1;assert.equal(decode(bad),null);
 const resync=new Parser();assert.equal(resync.feed(new Uint8Array([...bad,...packet])).length,1);
 assert.equal(decode(packet).seq,0xffffffff);
 const golden=decode(new Uint8Array(readFileSync(new URL('../build/golden.bin',import.meta.url))));
-assert.equal(golden.type,3);assert.equal(golden.v[0],-50);assert.equal(golden.v[4],.25);
+assert.equal(golden.type,3);assert.equal(golden.v[0],-50);assert.equal(golden.v[4],1);assert.equal(golden.v[6],0);assert.equal(golden.v[8],1.375);
 // No base acceleration + positive lean must fall away from upright.
 const p=new Pendulum();p.reset(1);for(let i=0;i<20;i++)p.step(0,.01,0);assert(p.theta>Math.PI/180);
 // Rightward base acceleration pushes the virtual pendulum left.

@@ -12,7 +12,7 @@ import subprocess
 HERE = Path(__file__).resolve().parent
 FIRMWARE = HERE.parent / 'review/lqr-spi-package/firmware'
 SOURCES = [FIRMWARE/'rover_control.c', FIRMWARE/'rover_control.h',
-           HERE/'controller_parameters.h', HERE/'native_bridge.c', HERE.parent/'shared/rover_config.h']
+           HERE/'controller_parameters.h', HERE/'native_bridge.c', HERE.parent/'shared/rover_config.h', HERE.parent/'shared/rover_stop.h']
 BUILD = HERE/'build'
 
 def fingerprint():
@@ -73,13 +73,23 @@ class Controller:
         ptr=ct.POINTER(ct.c_double)
         self.dll.sim_config.argtypes=[ptr];self.dll.sim_config.restype=ct.c_int
         self.dll.sim_control.argtypes=[ptr,ptr,ct.c_double,ptr];self.dll.sim_control.restype=ct.c_int
-        values=(ct.c_double*18)()
+        self.dll.sim_normal_stop.argtypes=[ct.c_double,ct.c_double,ptr,ptr];self.dll.sim_normal_stop.restype=ct.c_int
+        self.dll.sim_needs_early_stop.argtypes=[ct.c_double,ct.c_double];self.dll.sim_needs_early_stop.restype=ct.c_int
+        values=(ct.c_double*19)()
         if not self.dll.sim_config(values): raise RuntimeError('Invalid controller_parameters.h configuration.')
         self.K=list(values[:4])
-        names=['dt','radius','cpr','R','kt','ke','b','motors','current_cap','force_cap','duty_cap','angle_limit','battery_min','battery_max']
+        names=['dt','radius','cpr','R','kt','ke','b','motors','current_cap','force_cap','duty_cap','angle_limit','battery_min','battery_max','balance_failure_angle']
         self.config=dict(zip(names,values[4:]))
         if not 0.002<=self.config['dt']<=0.1: raise RuntimeError('PC simulator supports sample_s from 0.002 to 0.1 seconds.')
     def step(self,x,battery,reference=(0,0,0,0)):
         out=(ct.c_double*9)()
         status=self.dll.sim_control((ct.c_double*4)(*x),(ct.c_double*4)(*reference),battery,out)
         return status,list(out)
+
+    def normal_stop(self,speed,battery,state):
+        out=(ct.c_double*9)();timer=(ct.c_double*3)(*state,0)
+        status=self.dll.sim_normal_stop(speed,battery,timer,out)
+        return status,list(out),bool(timer[2]),list(timer[:2])
+
+    def needs_early_stop(self,speed,battery):
+        return bool(self.dll.sim_needs_early_stop(speed,battery))

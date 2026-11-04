@@ -12,7 +12,7 @@ import threading
 import time
 import webbrowser
 from native import HERE, SOURCES, fingerprint, build
-from plant import advance, motor, rhs
+from plant import advance, advance_after_control, GEOMETRY, motor, rhs
 from urllib.parse import urlsplit
 
 # This object connects the COMPILED C controller to the Python physical
@@ -28,21 +28,61 @@ class Simulation:
     def reset(self):
         self.running=False;self.x=[0,0,math.radians(self.initial),0];self.t=0
         self.command=[0.0]*9;self.status=0;self.fell=False
+        self.post_control=False;self.contact=False;self.shutdown_sample=None
+        self.stopping=False;self.stop_state=[0,0];self.stop_complete=False
+        self.auto_stop=False;self.auto_stop_time=None;self.auto_stop_speed=None
         self.push=0;self.push_until=0;self.peak_current=0
+        self.interval_peak_current=0;self.current_limit_exceeded=False
         self.trace=deque(maxlen=600);self.trace.append([0,0,self.initial])
         self.trace_next=0.05;self.wall_start=None;self.sim_start=0;self.rate=1.0
         self.message='Ready. Press Run.'
     def tick(self):
+        if self.post_control:
+            self.command=[0.0]*9
+            self.x,self.contact,peak=advance_after_control(self.x,self.controller.config)
+            self.t+=self.controller.config['dt']
+            self.interval_peak_current=peak;self.peak_current=max(self.peak_current,peak)
+            self.current_limit_exceeded |= peak>self.controller.config['current_cap']+1e-5
+            if self.t>=self.trace_next:
+                self.trace.append([self.t,self.x[0],math.degrees(self.x[2])]);self.trace_next=self.t+.05
+            self.message=('Pendulum touching floor (inelastic sliding-contact approximation). ' if self.contact else 'Controller off; fall and braking motion continue. ')+ 'Pause freezes the view; Reset starts a new experiment.'
+            return
+        self.control_tick()
+        if self.status or self.stop_complete or self.fell:
+            self.shutdown_sample=dict(t=self.t,x=self.x[:],command=self.command[:],status=self.status)
+            self.post_control=True;self.running=True;self.stopping=False;self.push=0;self.push_until=0
+            self.message='Balancing ended; physical-model motion continues with zero-PWM braking. Floor contact is approximate.'
+
+    def control_tick(self):
         c=self.controller.config
-        self.status,self.command=self.controller.step(self.x,self.battery)
+        if self.status or self.stop_complete or self.fell:return  # Fault/completed stop freezes until Run/Reset.
+        if not self.stopping and self.controller.needs_early_stop(self.x[1],self.battery):
+            self.stopping=True;self.stop_state=[0,0];self.auto_stop=True
+            self.auto_stop_time=self.t;self.auto_stop_speed=self.x[1]
+            self.push=0;self.push_until=0
+            self.message='Automatic slowdown: motor voltage headroom is low. Balancing disengaged; reset before another experiment.'
+        if self.stopping:
+            self.status,next_command,done,self.stop_state=self.controller.normal_stop(self.x[1],self.battery,self.stop_state)
+            if not self.status and done:
+                self.command=next_command;self.stopping=False;self.running=False;self.stop_complete=True
+                self.message=('Automatic' if self.auto_stop else 'Normal')+' slowdown complete; zero-PWM brake near rest. Simulation frozen.'
+                return
+        else:self.status,next_command=self.controller.step(self.x,self.battery)
         if self.status:
-            self.running=False;self.message='C controller stopped: '+['OK','bad configuration','bad state or battery','timing','excess tilt','no feasible force'][min(self.status,5)];return
+            # Do not overwrite the last applied interval with a zero-voltage
+            # calculation at the frozen state. Real MDD20A PWM=0 is BRAKE.
+            self.running=False
+            reason=['OK','bad configuration','bad state or battery','timing','excess tilt','no feasible force','normal stop timed out'][min(self.status,6)]
+            self.message='C controller stopped: '+reason+'. State frozen; last applied sample retained. Hardware fault output would be zero-PWM BRAKE, not coast. See separate braking-current estimate.'
+            return
+        self.command=next_command
         push=self.push if self.t<self.push_until else 0
         self.x,self.fell,dt,peak=advance(self.x,self.command[2:4],c,push)
-        self.t+=dt;self.peak_current=max(self.peak_current,peak)
+        self.t+=dt;self.interval_peak_current=peak;self.peak_current=max(self.peak_current,peak)
+        self.current_limit_exceeded |= peak>c['current_cap']+1e-5
         if self.t>=self.trace_next or self.fell:
             self.trace.append([self.t,self.x[0],math.degrees(self.x[2])]);self.trace_next=self.t+0.05
-        if self.fell:self.running=False;self.message='Tilt limit reached. Reset before running again.'
+        if self.fell:self.running=False;self.stopping=False;self.message='Balancing experiment ended at its angle boundary; state frozen. Reset before another run.'
     def worker(self):
         deadline=time.perf_counter();watch=0
         while not self.stop.is_set():
@@ -71,16 +111,28 @@ class Simulation:
             deadline+=dt
             lag=time.perf_counter()-deadline
             if lag>0.1:
-                with self.lock:self.running=False;self.message='PC missed the pacing budget. Paused; press Run to continue.'
+                deadline=time.perf_counter()  # Run slower than wall time rather than freeze physics.
             self.stop.wait(max(0,deadline-time.perf_counter()))
     def snapshot(self):
         with self.lock:
             self.viewer=time.monotonic()
             c=self.controller.config
             force,currents=motor(self.x,self.command[2:4],c)
-            return dict(running=self.running,stale=self.stale,building=self.building,message=self.message,
+            _,brake=motor(self.x,[0,0],c)
+            diagnostics=dict(command_A=self.command[6:8],predicted_A=currents,
+                interval_peak_A=self.interval_peak_current,run_peak_A=self.peak_current,
+                limit_A=c['current_cap'],over_limit=max(map(abs,currents))>c['current_cap']+1e-5,
+                run_over_limit=self.current_limit_exceeded,brake_estimate_A=brake,
+                brake_over_limit=max(map(abs,brake))>c['current_cap']+1e-5,
+                measured_A=None,output_state='fault_brake_preview' if self.status else 'normal_stop_brake_preview' if self.stop_complete else 'last_simulated_sample',
+                fault_output_pwm=0 if self.status else None)
+            if self.post_control and self.shutdown_sample and self.t>self.shutdown_sample['t']:
+                diagnostics['output_state']='post_control_brake_motion'
+                diagnostics['command_A']=[0,0]
+
+            return dict(post_control=self.post_control,contact=self.contact,geometry=GEOMETRY,shutdown_sample=self.shutdown_sample,running=self.running,stopping=self.stopping,stop_complete=self.stop_complete,auto_stop=self.auto_stop,auto_stop_time=self.auto_stop_time,auto_stop_speed=self.auto_stop_speed,stale=self.stale,building=self.building,message=self.message,
                 t=self.t,x=self.x[:],command=self.command[:],status=self.status,fell=self.fell,
-                force=force,currents=currents,acceleration=rhs(self.x,self.command[2:4],c,self.push if self.t<self.push_until else 0)[1],peak_current=self.peak_current,trace=list(self.trace),
+                force=force,currents=currents,current_diagnostics=diagnostics,acceleration=(force/7.0 if self.contact else rhs(self.x,self.command[2:4],c,self.push if self.t<self.push_until else 0)[1]),peak_current=self.peak_current,trace=list(self.trace),
                 push=self.push if self.t<self.push_until else 0,
                 counts=round(self.x[0]/(2*math.pi*c['radius'])*c['cpr']),
                 rate=self.rate,config=c,K=self.controller.K,build=self.controller.stamp[:12],
@@ -96,7 +148,8 @@ class Simulation:
                 with self.lock:
                     self.controller=new;self.stale=False
                     # New limits may invalidate an old initial angle or battery.
-                    self.initial=min(abs(self.initial),math.degrees(new.config['angle_limit'])*0.8)*(1 if self.initial>=0 else -1)
+                    if new.config['angle_limit']>0:
+                        self.initial=min(abs(self.initial),math.degrees(new.config['angle_limit'])*0.8)*(1 if self.initial>=0 else -1)
                     self.battery=max(new.config['battery_min'],min(new.config['battery_max'],self.battery))
                     self.reset();self.message='Rebuilt from C. Reset to initial state; press Run.'
             except Exception as e:
@@ -109,25 +162,31 @@ class Simulation:
             if action=='run':
                 if fingerprint()!=self.controller.stamp:self.stale=True
                 if self.stale:raise ValueError('Rebuild the changed C source before running')
-                if self.fell or self.status:raise ValueError('Reset after a stopped run')
+                if self.post_control or self.fell or self.status or self.auto_stop:raise ValueError('Reset after a stopped run')
+                self.stopping=False;self.stop_complete=False;self.stop_state=[0,0]
                 self.running=True;self.wall_start=time.perf_counter();self.sim_start=self.t
                 self.viewer=time.monotonic();self.message='Running live C controller.'
-            elif action=='pause':self.running=False;self.message='Paused.'
+            elif action=='stop':
+                if self.post_control or self.status or not self.running:raise ValueError('Run before requesting a normal stop')
+                if not self.stopping:self.stopping=True;self.stop_state=[0,0]
+                self.push=0;self.push_until=0
+                self.message='Slowing motor using estimated current; pendulum balancing is disengaged.'
+            elif action=='pause':self.running=False;self.stopping=False;self.message='Paused immediately.'
             elif action=='reset':
                 angle=float(data.get('initial',self.initial));battery=float(data.get('battery',self.battery))
                 c=self.controller.config
-                if not math.isfinite(angle) or abs(math.radians(angle))>=c['angle_limit']:raise ValueError('Initial lean must be inside the compiled tilt limit')
+                if not math.isfinite(angle) or abs(math.radians(angle))>=c['balance_failure_angle'] or (c['angle_limit']>0 and abs(math.radians(angle))>=c['angle_limit']):raise ValueError('Initial lean must be inside the compiled tilt limit')
                 if not math.isfinite(battery) or not c['battery_min']<=battery<=c['battery_max']:raise ValueError('Battery is outside the compiled voltage limits')
                 self.initial=angle;self.battery=battery;self.reset()
             elif action=='force':
                 force=float(data.get('force',0));duration=float(data.get('duration',.2))
                 if not math.isfinite(force) or abs(force)>20:raise ValueError('Force must be within +/-20 N')
                 if not math.isfinite(duration) or not .01<=duration<=10:raise ValueError('Duration must be .01 to 10 s')
-                if force and not self.running:raise ValueError('Run before applying force')
+                if force and (not self.running or self.stopping or self.post_control):raise ValueError('Run before applying force')
                 self.push=force;self.push_until=math.inf if data.get('continuous') is True else self.t+duration
             elif action=='push':
                 direction=float(data.get('direction',1))
-                if not self.running or direction not in (-1,1):raise ValueError('Run the simulation before applying a push')
+                if not self.running or self.stopping or self.post_control or direction not in (-1,1):raise ValueError('Run the simulation before applying a push')
                 # Horizontal force applied to chassis for 0.1 simulation seconds.
                 self.push=direction*5;self.push_until=self.t+0.1
             else:raise ValueError('Unknown action')

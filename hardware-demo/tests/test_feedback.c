@@ -12,6 +12,11 @@ static void arm(DemoCore *s,DemoFrame *t,unsigned mode) {
     demo_core_tick(s,0,20,t);c=command(t,mode,.0174532925f);demo_core_receive(s,&c,20);
     assert(s->mode==mode);
 }
+static void begin_stop(DemoCore *s,DemoFrame *t) {
+    arm(s,t,1);demo_core_tick(s,0,30,t);
+    DemoFrame c=command(t,5,0);demo_core_receive(s,&c,30);
+    assert(s->mode==5);
+}
 int main(void) {
     DemoCore s;DemoFrame t,c,state,cfg;
     demo_core_config(&cfg);assert((cfg.flags&3)==3);
@@ -20,6 +25,23 @@ int main(void) {
     assert(rover_force_to_pwm(&DEMO_CONFIG,1000,wheels,12,&out)==ROVER_OK);
     assert(out.limited_force_N>10 && out.limited_force_N<=30);
     assert(fabsf(out.duty[0])<=DEMO_CONFIG.max_duty);
+    /* Current fraction is not a fixed duty fraction. At rest and 12 V the
+       current ceiling happens to imply 25% duty; back EMF changes that bound. */
+    assert(fabsf(DEMO_CONFIG.model_current_limit_A-1.375f)<1e-6f);
+    assert(DEMO_CONFIG.max_duty==1.0f);
+    assert(fabsf(out.duty[0]-.25f)<1e-5f);
+    for(int speed=-30;speed<=30;speed+=5)for(int sign=-1;sign<=1;sign+=2) {
+        wheels[0]=wheels[1]=(float)speed;
+        assert(rover_force_to_pwm(&DEMO_CONFIG,sign*1000.0f,wheels,12,&out)==ROVER_OK);
+        for(int j=0;j<2;j++) {
+            float modeled=(out.duty[j]*12-DEMO_CONFIG.ke_V_s_rad*wheels[j])/DEMO_CONFIG.resistance_ohm;
+            assert(fabsf(modeled)<=DEMO_CONFIG.model_current_limit_A+1e-5f);
+            assert(fabsf(out.duty[j])<=1.0f);
+        }
+    }
+    wheels[0]=wheels[1]=10;
+    assert(rover_force_to_pwm(&DEMO_CONFIG,1000,wheels,12,&out)==ROVER_OK);
+    assert(out.duty[0]>.25f);
     /* Ideal motion does not silently become measured motion. */
     arm(&s,&t,3);
     for(unsigned ms=30;ms<=3000;ms+=10){
@@ -41,8 +63,109 @@ int main(void) {
     assert(s.mode==0 && s.applied==0 && s.fault==1);
     arm(&s,&t,3);demo_core_tick(&s,0,30,&t);c=command(&t,3,0);c.v[5]=NAN;demo_core_receive(&s,&c,30);
     assert(s.mode==0 && s.applied==0 && s.fault==4);
-    arm(&s,&t,4);s.dynamics.x[2]=DEMO_CONFIG.max_angle_rad;
-    c=command(&t,4,0);demo_core_receive(&s,&c,30);demo_core_tick(&s,0,30,&t);
-    assert(s.mode==0 && s.applied==0 && s.fault==14);
-    puts("Derived force, board ideal recovery, encoder authority, mode/timeout/invalid/tilt stops passed");
+    assert(DEMO_CONFIG.max_angle_rad==0);
+    for(unsigned mode=3;mode<=4;mode++) {
+        assert(demo_core_init(&s,0,0));demo_core_tick(&s,0,10,&t);
+        c=command(&t,0,0);demo_core_receive(&s,&c,10);
+        demo_core_tick(&s,0,20,&t);c=command(&t,mode,.35f);
+        demo_core_receive(&s,&c,20);assert(s.mode==mode);
+        demo_core_tick(&s,0,30,&t);assert(s.mode==mode && s.fault==0);
+        assert(s.dynamics.x[2]>.2618f);
+    }
+    /* Disabled tilt cutoff must not disable invalid-state rejection. */
+    s.dynamics.x[2]=NAN;demo_core_tick(&s,0,40,&t);
+    assert(s.mode==0 && s.applied==0 && s.fault==12);
+    RoverConfig limited=DEMO_CONFIG;limited.max_angle_rad=.26f;
+    RoverState x={0,0,.35f,0},ref={0};float w[2]={0,0};
+    assert(rover_step(&limited,&x,&ref,w,12,.01f,&out)==ROVER_EXCESS_TILT);
+    /* Actual encoder speed constrains output even when ideal speed disagrees. */
+    arm(&s,&t,3);demo_core_tick(&s,80,30,&t);assert(s.mode==3);
+    float real_w=s.enc.velocity_m_s/DEMO_CONFIG.radius_m;
+    assert(fabsf(real_w-s.dynamics.x[1]/DEMO_CONFIG.radius_m)>1);
+    float real_i=(s.applied*12-DEMO_CONFIG.ke_V_s_rad*real_w)/DEMO_CONFIG.resistance_ohm;
+    assert(fabsf(real_i)<=DEMO_CONFIG.model_current_limit_A+1e-5f);
+    assert(fabsf(real_i-s.cmd.current_A[0])<1e-5f);
+    /* Normal stop cannot arm a stopped motor, even after STOP handshake. */
+    assert(demo_core_init(&s,0,0));demo_core_tick(&s,0,10,&t);
+    c=command(&t,0,0);demo_core_receive(&s,&c,10);
+    demo_core_tick(&s,0,20,&t);c=command(&t,5,0);demo_core_receive(&s,&c,20);
+    assert(s.mode==0 && s.applied==0);
+    /* Repeated normal-stop commands do not reset its timeout. */
+    begin_stop(&s,&t);
+    assert(s.mode==5);unsigned count=0;
+    for(unsigned ms=40;ms<=3060 && s.mode;ms+=10) {
+        c=command(&t,5,0);demo_core_receive(&s,&c,ms);count+=30;
+        demo_core_tick(&s,count,ms,&t);
+        if(s.mode)assert(s.cmd.current_A[0]<0);
+    }
+    assert(s.mode==0 && s.fault==16 && s.applied==0);
+    /* Fresh near-rest samples complete after a settling interval. */
+    begin_stop(&s,&t);
+    for(unsigned ms=40;ms<=210 && s.mode;ms+=10) {
+        c=command(&t,5,0);demo_core_receive(&s,&c,ms);demo_core_tick(&s,0,ms,&t);
+    }
+    assert(s.mode==0 && s.fault==0 && s.applied==0);
+    /* Immediate STOP and stale command fault preempt normal stopping. */
+    begin_stop(&s,&t);
+    c=command(&t,0,0);demo_core_receive(&s,&c,31);assert(s.mode==0 && s.applied==0);
+    begin_stop(&s,&t);
+    count=0;for(unsigned ms=40;ms<=110;ms+=10){count+=30;demo_core_tick(&s,count,ms,&t);}
+    assert(s.mode==0 && s.fault==1 && s.applied==0);
+    /* Excess back EMF faults rather than claiming an impossible current limit. */
+    begin_stop(&s,&t);
+    demo_core_tick(&s,140,40,&t);assert(s.mode==0 && s.fault==15);
+    /* Headroom guard is symmetric and derives its threshold from voltage/R/I. */
+    float threshold=(12*DEMO_CONFIG.max_duty-DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.model_current_limit_A)/DEMO_CONFIG.ke_V_s_rad;
+    for(int sign=-1;sign<=1;sign+=2) {
+        float slow[2]={sign*threshold*.99f,sign*threshold*.99f};
+        float fast[2]={sign*threshold*1.01f,sign*threshold*1.01f};
+        assert(!rover_needs_early_stop(&DEMO_CONFIG,slow,12));
+        assert(rover_needs_early_stop(&DEMO_CONFIG,fast,12));
+    }
+    arm(&s,&t,3);s.dynamics.x[1]=2;
+    demo_core_tick(&s,0,30,&t);assert(s.mode==3 && !s.auto_stopping);
+    /* Real encoder speed, not that ideal speed, activates autonomous stopping. */
+    c=command(&t,3,0);demo_core_receive(&s,&c,30);
+    demo_core_tick(&s,84,40,&t);assert(s.mode==5 && s.auto_stopping && (t.flags&16));
+    /* Old-mode heartbeats in flight cannot rearm or restart the deadline. */
+    float elapsed=s.normal_stop.elapsed_s;
+    c=command(&t,3,0);demo_core_receive(&s,&c,40);
+    assert(s.mode==5 && s.normal_stop.elapsed_s==elapsed);
+    c=command(&t,0,0);demo_core_receive(&s,&c,41);
+    assert(s.mode==0 && s.applied==0);
+    /* Ideal 5-degree recovery must be independent of physical encoder motion. */
+    for(int sign=-1;sign<=1;sign+=2) {
+        DemoCore fixed,moving;DemoFrame tf,tm,cf,cm;
+        arm(&fixed,&tf,3);arm(&moving,&tm,3);
+        fixed.dynamics.x[2]=moving.dynamics.x[2]=sign*5*.0174532925f;
+        int32_t count_m=0;bool different_output=false;
+        for(unsigned ms=30;ms<=12020;ms+=10) {
+            cf=command(&tf,3,0);cm=command(&tm,3,0);
+            demo_core_receive(&fixed,&cf,ms);demo_core_receive(&moving,&cm,ms);
+            count_m+=(ms%200<100)?4:-4;
+            demo_core_tick(&fixed,0,ms,&tf);demo_core_tick(&moving,(uint32_t)count_m,ms,&tm);
+            assert(fixed.mode==3 && moving.mode==3);
+            for(unsigned k=0;k<4;k++)assert(fabsf(fixed.dynamics.x[k]-moving.dynamics.x[k])<1e-6f);
+            if(fabsf(fixed.applied-moving.applied)>.01f)different_output=true;
+            float wi=moving.enc.velocity_m_s/DEMO_CONFIG.radius_m;
+            float ii=(moving.applied*12-DEMO_CONFIG.ke_V_s_rad*wi)/DEMO_CONFIG.resistance_ohm;
+            assert(fabsf(ii)<=DEMO_CONFIG.model_current_limit_A+1e-5f);
+        }
+        assert(different_output);assert(fabsf(fixed.dynamics.x[2])<.001f);
+        assert(fabsf(fixed.dynamics.x[1])<.001f);
+    }
+    /* A fallen pendulum freezes at horizontal and cannot keep balancing. */
+    for(unsigned mode=3;mode<=4;mode++)for(int sign=-1;sign<=1;sign+=2) {
+        arm(&s,&t,mode);s.dynamics.x[2]=sign*1.56f;s.dynamics.x[3]=sign*5.0f;
+        demo_core_tick(&s,0,30,&t);
+        assert(s.balance_failed && s.auto_stopping && s.mode==5 && (t.flags&32));
+        assert(fabsf(fabsf(s.dynamics.x[2])-ROVER_BALANCE_FAILED_RAD)<1e-6f);
+        float frozen=s.dynamics.x[2];
+        for(unsigned ms=40;ms<=200;ms+=10) {
+            c=command(&t,mode,0);demo_core_receive(&s,&c,ms);demo_core_tick(&s,0,ms,&t);
+            assert(s.dynamics.x[2]==frozen);
+        }
+        assert(s.mode==0 && s.applied==0 && s.balance_failed);
+    }
+    puts("Derived force, board ideal recovery, encoder authority, mode/timeout/invalid stops and optional tilt cutoff passed");
 }
