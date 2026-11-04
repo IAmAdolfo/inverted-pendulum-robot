@@ -32,6 +32,8 @@ class Simulation:
         self.stopping=False;self.stop_state=[0,0];self.stop_complete=False
         self.auto_stop=False;self.auto_stop_time=None;self.auto_stop_speed=None
         self.headroom_warning=False;self.headroom_warning_time=None;self.headroom_warning_speed=None
+        self.balance_assist_active=False;self.balance_assist_ever=False
+        self.balance_assist_force_N=0.0;self.balance_assist_reference_m=0.0
         self.push=0;self.push_until=0;self.peak_current=0
         self.interval_peak_current=0;self.current_limit_exceeded=False
         self.trace=deque(maxlen=600);self.trace.append([0,0,self.initial])
@@ -74,7 +76,30 @@ class Simulation:
                 self.command=next_command;self.stopping=False;self.running=False;self.stop_complete=True
                 self.message=('Automatic' if self.auto_stop else 'Normal')+' slowdown complete; zero-PWM brake near rest. Simulation frozen.'
                 return
-        else:self.status,next_command=self.controller.step(self.x,self.battery)
+        else:
+            if self.headroom_policy=='balance_aware':
+                # Simulation-only experiment: shift the position reference to
+                # request speed-opposing force, retaining the compiled C LQR,
+                # current/voltage allocator and 90-degree fall boundary.
+                # Fade during rapid/large tilts to prioritize angle recovery.
+                speed=self.x[1]
+                threshold=(self.battery*c['duty_cap']-c['R']*c['current_cap'])/c['ke']*c['radius']
+                onset=max(0.0,0.70*threshold)
+                excess=max(0.0,abs(speed)-onset)
+                angle_weight=max(0.0,1.0-abs(self.x[2])/math.radians(12))
+                rate_weight=max(0.0,1.0-abs(self.x[3])/math.radians(120))
+                desired=-math.copysign(min(20.0,40.0*excess)*angle_weight*rate_weight,speed) if excess else 0.0
+                # Smooth the force bias with a 0.15 s time constant.
+                alpha=c['dt']/(0.15+c['dt'])
+                self.balance_assist_force_N+=(desired-self.balance_assist_force_N)*alpha
+                self.balance_assist_active=abs(self.balance_assist_force_N)>0.05
+                self.balance_assist_ever|=self.balance_assist_active
+                # With rover_lqr, K[0]*position_reference adds to force.
+                kp=self.controller.K[0]
+                self.balance_assist_reference_m=(self.balance_assist_force_N/kp if abs(kp)>1e-6 else 0.0)
+                reference=(self.balance_assist_reference_m,0,0,0)
+                self.status,next_command=self.controller.step(self.x,self.battery,reference)
+            else:self.status,next_command=self.controller.step(self.x,self.battery)
         if self.status:
             # Do not overwrite the last applied interval with a zero-voltage
             # calculation at the frozen state. Real MDD20A PWM=0 is BRAKE.
@@ -137,7 +162,9 @@ class Simulation:
                 diagnostics['output_state']='post_control_brake_motion'
                 diagnostics['command_A']=[0,0]
 
-            return dict(headroom_policy=self.headroom_policy,headroom_warning=self.headroom_warning,
+            return dict(balance_assist_active=self.balance_assist_active,balance_assist_ever=self.balance_assist_ever,
+                balance_assist_force_N=self.balance_assist_force_N,balance_assist_reference_m=self.balance_assist_reference_m,
+                headroom_policy=self.headroom_policy,headroom_warning=self.headroom_warning,
                 headroom_warning_time=self.headroom_warning_time,headroom_warning_speed=self.headroom_warning_speed,
                 post_control=self.post_control,contact=self.contact,geometry=GEOMETRY,shutdown_sample=self.shutdown_sample,running=self.running,stopping=self.stopping,stop_complete=self.stop_complete,auto_stop=self.auto_stop,auto_stop_time=self.auto_stop_time,auto_stop_speed=self.auto_stop_speed,stale=self.stale,building=self.building,message=self.message,
                 t=self.t,x=self.x[:],command=self.command[:],status=self.status,fell=self.fell,
@@ -150,13 +177,14 @@ class Simulation:
         action=data.get('action')
         if action=='set_headroom_policy':
             policy=data.get('policy')
-            if policy not in ('auto_stop','warn_only'):raise ValueError('Unknown simulation headroom policy')
+            if policy not in ('auto_stop','warn_only','balance_aware'):raise ValueError('Unknown simulation headroom policy')
             with self.lock:
                 if self.running or self.post_control or self.building:raise ValueError('Pause/reset before changing headroom policy')
                 self.headroom_policy=policy
                 self.reset()
                 self.message=('Automatic slowdown selected: balance disengages on headroom warning.'
-                    if policy=='auto_stop' else 'Diagnostic only: headroom warning logged; LQR remains active until fault or fall. No hardware output.')
+                    if policy=='auto_stop' else 'Diagnostic only: headroom warning logged; LQR remains active until fault or fall. No hardware output.'
+                    if policy=='warn_only' else 'Balance-aware experiment: progressive speed bias with LQR active. No physical output.')
             return
         if action=='rebuild':
             with self.lock:
