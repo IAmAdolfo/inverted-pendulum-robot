@@ -344,7 +344,7 @@ describeFeedback();
 if(simulation){
   say('Loading compiled C simulator…');$('config').textContent='Waiting for PC compiled settings…';
   $('controllerHelp').textContent='Edit shared/rover_config.h or shared rover_control.c, then Rebuild C controller. Paused values describe the last simulated interval; no physical PWM is sent.';
-  $('forceHelp').textContent='Positive force points right, applied to the simulated chassis by the nonlinear plant. Hardware mode instead forces the virtual pendulum at its center of mass.';
+  $('forceHelp').textContent='Simulation range: -100 to +100 N. Positive force points right, applied to the simulated chassis by the nonlinear plant. Hardware mode instead forces the virtual pendulum at its center of mass.';
   const labels={position:'Predicted travel',speed:'Predicted speed',count:'Encoder-equivalent count',theta:'Predicted lean',omega:'Predicted lean rate',duty:'Last applied model PWM (left)',accel:'Predicted base acceleration',current:'Predicted left current (last sample)',voltage:'Last applied model voltage L / R',rate:'Model sample rate'};
   for(const [id,label] of Object.entries(labels))$(id).previousElementSibling.textContent=label;
   $('connect').hidden=$('disconnect').hidden=true;

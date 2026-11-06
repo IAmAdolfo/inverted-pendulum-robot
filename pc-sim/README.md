@@ -58,6 +58,8 @@ The root launcher serves `hardware-demo/web` through `pc-sim/server.py`. Use the
 
 Simulation uses the existing compiled `rover_control.c`, its C force/voltage/PWM allocator, and the existing nonlinear Python motor/pendulum plant. JavaScript only adapts telemetry and draws it. Requested PWM is the C allocator's bounded output, not a second browser calculation. Last applied model PWM is the voltage held over the last simulated interval (identical to the requested duty in this ideal driver model). Pausing freezes that interval and its telemetry; it does not imply a physical output. Both side voltages, currents, requested PWM, limited/requested force, predicted wheel force, lean, acceleration, and encoder-equivalent counts are shown. Physical output is explicitly None.
 
+Timed-force duration remains .01 to 10 seconds; Clear force removes a continuous load.
+
 Simulation disturbances act on the chassis; Hardware disturbances act at the virtual pendulum center of mass. These are different experiments, labeled in the page. Force/current are predictions, not sensor readings. Hardware supply voltage is entered, not measured. Hardware's existing protocol reports applied left PWM and estimated left current; unreported requested/right values remain labeled unavailable.
 
 Additional checks from the repository root:
@@ -66,6 +68,7 @@ Additional checks from the repository root:
 python -m unittest discover -s pc-sim -v
 python hardware-demo/tests/run_host_tests.py
 node hardware-demo/tests/test_model.mjs
+node hardware-demo/tests/test_disturbance.mjs
 node --experimental-vm-modules hardware-demo/tests/test_dashboard.mjs
 ```
 

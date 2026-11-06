@@ -58,6 +58,29 @@ class LiveTests(unittest.TestCase):
         self.assertTrue(stopped)
         self.assertLess(dt, limited['dt'])
 
+    def test_external_force_range_and_duration(self):
+        sim = Simulation(self.controller)
+        sim.action(dict(action='run'))
+        for continuous in (False, True):
+            for force in (-100, -20.25, 0, 20.25, 100):
+                with self.subTest(force=force, continuous=continuous):
+                    sim.action(dict(action='force', force=force, duration=.5, continuous=continuous))
+                    self.assertEqual(sim.push, force)
+                    self.assertEqual(sim.push_until, math.inf if continuous else sim.t+.5)
+            before = (sim.push, sim.push_until)
+            for force in (-100.01, 100.01, float('nan'), float('inf'), -float('inf')):
+                with self.assertRaisesRegex(ValueError, '100 N'):
+                    sim.action(dict(action='force', force=force, continuous=continuous))
+                self.assertEqual((sim.push, sim.push_until), before)
+        for duration in (0, 10.01, float('nan'), float('inf')):
+            with self.assertRaisesRegex(ValueError, 'Duration'):
+                sim.action(dict(action='force', force=100, duration=duration))
+        sim.action(dict(action='pause'))
+        with self.assertRaisesRegex(ValueError, 'Run before'):
+            sim.action(dict(action='force', force=100))
+        sim.action(dict(action='force', force=0))
+        self.assertEqual(sim.push, 0)
+
     def test_push_and_invalid_input(self):
         sim = Simulation(self.controller)
         sim.action(dict(action='run'))
