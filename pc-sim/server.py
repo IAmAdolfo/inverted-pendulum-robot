@@ -227,7 +227,7 @@ class Simulation:
                 self.initial=angle;self.battery=battery;self.reset()
             elif action=='force':
                 force=float(data.get('force',0));duration=float(data.get('duration',.2))
-                if not math.isfinite(force) or abs(force)>20:raise ValueError('Force must be within +/-20 N')
+                if not math.isfinite(force) or abs(force)>100:raise ValueError('Force must be within +/-100 N')
                 if not math.isfinite(duration) or not .01<=duration<=10:raise ValueError('Duration must be .01 to 10 s')
                 if force and (not self.running or self.stopping or self.post_control):raise ValueError('Run before applying force')
                 self.push=force;self.push_until=math.inf if data.get('continuous') is True else self.t+duration

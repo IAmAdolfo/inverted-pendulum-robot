@@ -155,7 +155,7 @@ function jogPulse(sign){
 $('jogLeft').onclick=guarded(()=>jogPulse(-1));$('jogRight').onclick=guarded(()=>jogPulse(1));
 $('reviewed').onchange=()=>{if(!$('reviewed').checked)stop('Motor enable unchecked.');};
 function disturb(continuous){
-  if(simulation)return simAction({action:'force',force:finiteInput('force',-20,20),duration:finiteInput('duration',.01,10),continuous});
+  if(simulation)return simAction({action:'force',force:finiteInput('force',-100,100),duration:finiteInput('duration',.01,10),continuous});
   if(!controllerActive())throw Error('Start the STM32 controller before applying a virtual force');
   force=finiteInput('force',-20,20);forceUntil=continuous?Infinity:pendulum.time+finiteInput('duration',.01,10);
   say(continuous?'Continuous virtual wind active.':'Timed virtual force applied.');
@@ -310,6 +310,8 @@ $('feedbackMode').onchange=guarded(()=>{
   $('reviewed').checked=false;describeFeedback();
 });
 $('sourceMode').value=simulation?'simulation':'hardware';
+// The larger external load is PC-only; hardware keeps its separate input limit.
+$('force').min=simulation?'-100':'-20';$('force').max=simulation?'100':'20';
 $('sourceMode').onchange=guarded(async()=>{
   const next=$('sourceMode').value;switching=true;$('sourceMode').disabled=true;
   try{
@@ -341,7 +343,7 @@ describeFeedback();
 if(simulation){
   say('Loading compiled C simulator…');$('config').textContent='Waiting for PC compiled settings…';
   $('controllerHelp').textContent='Edit shared/rover_config.h or shared rover_control.c, then Rebuild C controller. Paused values describe the last simulated interval; no physical PWM is sent.';
-  $('forceHelp').textContent='Positive force points right, applied to the simulated chassis by the nonlinear plant. Hardware mode instead forces the virtual pendulum at its center of mass.';
+  $('forceHelp').textContent='Simulation range: -100 to +100 N. Positive force points right, applied to the simulated chassis by the nonlinear plant. Hardware mode instead forces the virtual pendulum at its center of mass.';
   const labels={position:'Predicted travel',speed:'Predicted speed',count:'Encoder-equivalent count',theta:'Predicted lean',omega:'Predicted lean rate',duty:'Last applied model PWM (left)',accel:'Predicted base acceleration',current:'Predicted left current (last sample)',voltage:'Last applied model voltage L / R',rate:'Model sample rate'};
   for(const [id,label] of Object.entries(labels))$(id).previousElementSibling.textContent=label;
   $('connect').hidden=$('disconnect').hidden=true;
