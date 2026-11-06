@@ -155,7 +155,7 @@ function jogPulse(sign){
 $('jogLeft').onclick=guarded(()=>jogPulse(-1));$('jogRight').onclick=guarded(()=>jogPulse(1));
 $('reviewed').onchange=()=>{if(!$('reviewed').checked)stop('Motor enable unchecked.');};
 function disturb(continuous){
-  if(simulation)return simAction({action:'force',force:finiteInput('force',-20,20),duration:finiteInput('duration',.01,10),continuous});
+  if(simulation)return simAction({action:'force',force:finiteInput('force',-100,100),duration:finiteInput('duration',.01,10),continuous});
   if(!controllerActive())throw Error('Start the STM32 controller before applying a virtual force');
   force=finiteInput('force',-20,20);forceUntil=continuous?Infinity:pendulum.time+finiteInput('duration',.01,10);
   say(continuous?'Continuous virtual wind active.':'Timed virtual force applied.');
@@ -285,6 +285,9 @@ async function pollSimulation(){
   catch(e){retryAt=performance.now()+5000;say(e.message);}
   finally{simPolling=false;}
 }
+// Simulation forces may be larger than hardware virtual-pendulum disturbances.
+$('force').min=simulation?'-100':'-20';
+$('force').max=simulation?'100':'20';
 $('headroomControls').hidden=!simulation;
 $('headroomPolicy').onchange=guarded(async()=>{
   if(!simulation)throw Error('Headroom policy is PC simulation only');

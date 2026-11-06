@@ -71,6 +71,17 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(status, 2)
         self.assertEqual(output[4:6], [0,0])
 
+    def test_simulation_disturbance_range_is_independent_of_motor_limits(self):
+        sim=Simulation(self.controller)
+        sim.action(dict(action='run'))
+        for force in (-100,100):
+            sim.action(dict(action='force',force=force,duration=.01))
+            self.assertEqual(sim.push,force)
+        for invalid in (-100.01,100.01,float('nan'),float('inf')):
+            with self.assertRaises(ValueError):
+                sim.action(dict(action='force',force=invalid,duration=.01))
+        self.assertEqual(self.controller.config['current_cap'],1.375)
+
     def test_failed_fifteen_degree_run_preserves_sample_and_brake_preview(self):
         sim = Simulation(self.controller)
         sim.action(dict(action='reset', initial=15, battery=12))

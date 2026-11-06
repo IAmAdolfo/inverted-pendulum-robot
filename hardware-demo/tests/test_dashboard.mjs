@@ -33,6 +33,9 @@ async function dashboard(mode){
   return {element,requests,context,render,api:modules.get('app.js').namespace,serial:()=>serialRequests};
 }
 const sim=await dashboard('simulation');
+assert.equal(sim.element('force').min,'-100');
+assert.equal(sim.element('force').max,'100');
+
 assert.equal(sim.serial(),0);assert.equal(sim.element('run').disabled,false);
 assert.equal(sim.element('physicalPWM').textContent,'None (simulation)');
 assert.equal(sim.element('requestedPWM').textContent,'2.00 / 2.00');
@@ -56,6 +59,9 @@ assert.match(sim.element('eventLog').textContent,/Diagnostic warning/);
 sim.element('clearLog').onclick();
 assert.match(sim.element('eventLog').textContent,/Events cleared/);
 const hw=await dashboard('hardware');
+assert.equal(hw.element('force').min,'-20');
+assert.equal(hw.element('force').max,'20');
+
 assert.equal(hw.requests.length,0);
 assert.equal(hw.element('headroomControls').hidden,true);assert.equal(hw.element('run').disabled,true);
 assert.equal(hw.element('status').textContent,'Not connected');assert.equal(hw.element('position').textContent,'—');
