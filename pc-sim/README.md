@@ -12,6 +12,9 @@ See [the feedback mode guide](../hardware-demo/FEEDBACK_MODES.md) for the new ST
 
 To change the starting lean or battery, enter the values and press **Apply & reset**, then **Run controller**.
 
+PC Simulation permits signed external **chassis disturbances of -100 to +100 N** for timed pushes or continuous wind. This is a testing-input range, not extra motor thrust and not a claim the modeled rover can recover. Motor force allocation and modeled current/voltage limits are unchanged. Hardware's virtual-pendulum disturbance input remains -20 to +20 N.
+
+
 ## Change your controller
 
 Edit **../shared/rover_config.h** for LQR gains, sample period, motor constants, and PWM/current constraints. Available force is calculated; there is no additional active 10 N cap. The gain order is position, velocity, lean angle, lean rate, in SI units. The modeled current ceiling is 25% of 5.5 A = 1.375 A per motor. PWM has only its physical 100% ceiling; allowable duty is calculated from current, speed/back EMF and supply voltage. This is not measured-current regulation.
