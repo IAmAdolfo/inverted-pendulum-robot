@@ -285,6 +285,9 @@ async function pollSimulation(){
   catch(e){retryAt=performance.now()+5000;say(e.message);}
   finally{simPolling=false;}
 }
+// Simulation forces may be larger than hardware virtual-pendulum disturbances.
+$('force').min=simulation?'-100':'-20';
+$('force').max=simulation?'100':'20';
 $('headroomControls').hidden=!simulation;
 $('headroomPolicy').onchange=guarded(async()=>{
   if(!simulation)throw Error('Headroom policy is PC simulation only');
@@ -310,8 +313,6 @@ $('feedbackMode').onchange=guarded(()=>{
   $('reviewed').checked=false;describeFeedback();
 });
 $('sourceMode').value=simulation?'simulation':'hardware';
-// The larger external load is PC-only; hardware keeps its separate input limit.
-$('force').min=simulation?'-100':'-20';$('force').max=simulation?'100':'20';
 $('sourceMode').onchange=guarded(async()=>{
   const next=$('sourceMode').value;switching=true;$('sourceMode').disabled=true;
   try{

@@ -10,7 +10,7 @@ assert.match(html,/id="force"[^>]*min="-100"[^>]*max="100"/);
 // Execute the production input validator, disturbance handler, and DOM bounds.
 const validator=source.match(/^function finiteInput[^\n]+/m)[0];
 const handler=source.match(/^function disturb\(continuous\)\{[\s\S]*?^\}/m)[0];
-const bounds=source.match(/^\$\('force'\)\.min=[^\n]+/m)[0];
+const bounds=source.match(/^\$\('force'\)\.(?:min|max)=[^\n]+/gm).join('\n');
 for(const simulation of [true,false]) {
   const elements={force:{valueAsNumber:0},duration:{valueAsNumber:.5}};
   const requests=[];
