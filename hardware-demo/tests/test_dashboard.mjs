@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 const base=new URL('../web/',import.meta.url);
+const dashboardHTML=readFileSync(new URL('index.html',base),'utf8');
+// CSS display:flex on .row must never override [hidden] for hardware-only controls.
+assert.match(dashboardHTML,/\[hidden\]\s*\{\s*display\s*:\s*none\s*!important\s*\}/);
+
 const s={t:0,x:[0,0,.01,0],counts:0,command:[1,1,.2,.2,.02,.02,.1,.1,0],currents:[.1,.1],force:1,acceleration:0,push:0,battery:11.1,K:[1,2,3,4],config:{dt:.01,radius:.0485,cpr:1920,duty_cap:.25},build:'test',rate:1,running:false,message:'Ready'};
 async function dashboard(mode){
   const elements=new Map(),timers=[],requests=[],events={};let serialRequests=0;
