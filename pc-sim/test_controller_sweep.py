@@ -12,6 +12,7 @@ import native
 from controller_sweep import (
     FIELDNAMES, POLICIES, run_case, validate_case, write_sweep,
 )
+from compare_controllers import chart_svg, write_report
 
 
 class SweepTests(unittest.TestCase):
@@ -55,6 +56,44 @@ class SweepTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     validate_case(
                         self.controller, angle, voltage, duration, policy)
+
+    def test_detailed_motor_diagnostics_and_html_comparison(self):
+        with TemporaryDirectory() as temp:
+            traces, summary = {}, {}
+            for policy in ("warn_only", "balance_aware"):
+                path = Path(temp) / (policy + ".csv")
+                summary[policy] = run_case(
+                    self.controller, angle=5, voltage=12, policy=policy,
+                    duration=.3, trace_path=path)
+                with path.open(newline="", encoding="utf-8") as stream:
+                    traces[policy] = list(csv.DictReader(stream))
+                self.assertGreater(len(traces[policy]), 0)
+                for row in traces[policy]:
+                    requested = float(row["requested_force_N"])
+                    delivered = float(row["limited_force_N"])
+                    self.assertAlmostEqual(
+                        float(row["force_shortfall_N"]),
+                        requested - delivered, places=5)
+                    self.assertAlmostEqual(
+                        float(row["abs_force_shortfall_N"]),
+                        abs(requested - delivered), places=5)
+                    self.assertAlmostEqual(
+                        float(row["brake_guideline_speed_m_s"]),
+                        self.controller.config["current_cap"]
+                        * self.controller.config["R"]
+                        * self.controller.config["radius"]
+                        / self.controller.config["ke"], places=5)
+            out = Path(temp) / "comparison.html"
+            write_report(summary, traces, .3, 5, 12, out,
+                         self.controller.config["current_cap"])
+            report = out.read_text(encoding="utf-8")
+            self.assertIn("Mode B", report)
+            self.assertIn("Mode C", report)
+            self.assertIn("Zero-PWM brake-current estimate", report)
+            self.assertIn("<svg", report)
+            svg = chart_svg("Force", "requested_force_N", "N",
+                            traces, .3)
+            self.assertIn("<polyline", svg)
 
     def test_csv_sweep_and_optional_detailed_traces(self):
         with TemporaryDirectory() as temp:
