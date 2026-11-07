@@ -121,7 +121,7 @@ def run_case(controller, angle, voltage, policy, duration=10.0, trace_path=None)
     observe_state()
     # Never call Simulation.tick(): it runs a post-failure braking/contact
     # phase whose motion must not count as successful balancing.
-    while sim.t < duration - 1e-10 and not (
+    while sim.t < duration - 0.5 * dt and not (
             sim.status or sim.fell or sim.stop_complete):
         previous_time = sim.t
         previous_state = sim.x[:]
