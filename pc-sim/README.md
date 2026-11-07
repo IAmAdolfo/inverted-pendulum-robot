@@ -109,37 +109,37 @@ It creates **pc-sim/results/comparison/** containing:
 To change the initial conditions, use a PowerShell or VS Code terminal at
 the repository root:
 
-\`\`\`powershell
+```powershell
 py -3 pc-sim/compare_controllers.py --angle 15 --voltage 12
 py -3 pc-sim/compare_controllers.py --angle -11 --voltage 9 --policies warn_only balance_aware
-\`\`\`
+```
 
-Or from the launcher: \`.\RUN_CONTROLLER_COMPARISON.cmd --angle 11 --voltage 12\`.
+Or from the launcher: `.\RUN_CONTROLLER_COMPARISON.cmd --angle 11 --voltage 12`.
 The generator uses only the Python standard library; **no Matplotlib or
 extra pip packages** are required. It overwrites files in the chosen
-comparison output directory each run. Use \`--output-dir PATH\` to preserve
-separate conditions, for example \`--output-dir pc-sim/results/comparison_15deg\`.
+comparison output directory each run. Use `--output-dir PATH` to preserve
+separate conditions, for example `--output-dir pc-sim/results/comparison_15deg`.
 
 **How to interpret the graphs:**
 
 1. Compare the signed pendulum angle and rover speed to see whether the
    controller arrests the fall and how much opposite lean it creates.
-2. Compare \`requested_force_N\` to \`limited_force_N\`. A gap means the
+2. Compare `requested_force_N` to `limited_force_N`. A gap means the
    allocator could not deliver the full force requested by the C controller.
    The shortfall plot is the absolute difference; it does **not** uniquely
    identify which physical constraint was active.
 3. Check modeled current against the **1.375 A command guideline**. This
    is **not measured current**, and the model's sampled current can differ
    from the command during motion between controller updates.
-4. The zero-PWM brake-current curve uses \`|Ke * wheel_speed / R|\`.
+4. The zero-PWM brake-current curve uses `|Ke * wheel_speed / R|`.
    It is a **hypothetical** estimate calculated at each sample speed,
    whether or not zero-PWM braking is actually applied. Exceeding 1.375 A
    is a diagnostic **guideline crossing, not confirmed motor damage**.
 5. The Mode C assist plot shows its additional speed-opposing request.
    Correlate it with angle and force shortfall before concluding it helps.
 
-The original \`RUN_CONTROLLER_SWEEP.cmd\` remains available for broad
-150-case testing. Its optional \`--trace-dir\` export now also includes
+The original `RUN_CONTROLLER_SWEEP.cmd` remains available for broad
+150-case testing. Its optional `--trace-dir` export now also includes
 force-shortfall and braking-guideline diagnostics. The comparison graphs are
 a **diagnostic tool, not an approved hardware protection strategy**.
 No LQR gains, motor electrical limits, or firmware were changed by this step.
