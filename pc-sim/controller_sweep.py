@@ -60,7 +60,9 @@ def validate_case(controller, angle, voltage, duration, policy):
         raise ValueError("Unknown headroom policy: " + str(policy))
     if not all(math.isfinite(v) for v in (angle, voltage, duration)):
         raise ValueError("Inputs must be finite")
-    if abs(math.radians(angle)) >= c["balance_failure_angle"]:
+    # At exactly 90 degrees, float32 C storage can round the nominal
+    # pi/2 boundary slightly upward; reject it explicitly in degrees.
+    if abs(angle) >= min(90.0, math.degrees(c["balance_failure_angle"])) - 1e-5:
         raise ValueError("Initial angle is at or beyond the fall boundary")
     if c["angle_limit"] > 0 and abs(math.radians(angle)) >= c["angle_limit"]:
         raise ValueError("Initial angle exceeds the optional tilt limit")
