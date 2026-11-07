@@ -33,6 +33,8 @@ async function dashboard(mode){
   return {element,requests,context,render,api:modules.get('app.js').namespace,serial:()=>serialRequests};
 }
 const sim=await dashboard('simulation');
+assert.equal(sim.element('battery').min,'8');
+assert.equal(sim.element('battery').max,'12.7');
 assert.equal(sim.element('force').min,'-100');
 assert.equal(sim.element('force').max,'100');
 
@@ -59,6 +61,8 @@ assert.match(sim.element('eventLog').textContent,/Diagnostic warning/);
 sim.element('clearLog').onclick();
 assert.match(sim.element('eventLog').textContent,/Events cleared/);
 const hw=await dashboard('hardware');
+assert.equal(hw.element('battery').min,'10');
+assert.equal(hw.element('battery').max,'12.7');
 assert.equal(hw.element('force').min,'-20');
 assert.equal(hw.element('force').max,'20');
 

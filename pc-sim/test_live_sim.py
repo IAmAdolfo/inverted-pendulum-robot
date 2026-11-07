@@ -58,6 +58,17 @@ class LiveTests(unittest.TestCase):
         self.assertTrue(stopped)
         self.assertLess(dt, limited['dt'])
 
+    def test_pc_voltage_range_includes_8v_not_hardware_default(self):
+        self.assertAlmostEqual(self.controller.config['battery_min'],8.0)
+        self.assertAlmostEqual(self.controller.config['battery_max'],12.7,places=4)
+        sim=Simulation(self.controller)
+        for voltage in (8.0,9.0,9.9,10.0,12.6):
+            sim.action(dict(action='reset',battery=voltage))
+            self.assertAlmostEqual(sim.battery,voltage)
+        for voltage in (7.99,12.8,float('nan')):
+            with self.assertRaises(ValueError):
+                sim.action(dict(action='reset',battery=voltage))
+
     def test_push_and_invalid_input(self):
         sim = Simulation(self.controller)
         sim.action(dict(action='run'))

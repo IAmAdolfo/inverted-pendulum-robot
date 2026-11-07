@@ -12,6 +12,8 @@ See [the feedback mode guide](../hardware-demo/FEEDBACK_MODES.md) for the new ST
 
 To change the starting lean or battery, enter the values and press **Apply & reset**, then **Run controller**.
 
+For **PC simulation only**, the configurable supply voltage spans **8.0–12.7 V** so you can explore low-voltage loss of motor authority. The PC controller builds the same C control logic with a simulation-only minimum-voltage setting; the **STM32 hardware configuration still rejects supply settings below 10 V**. Neither threshold validates a real battery's safe discharge range. At 8 V the controller may hit voltage/current feasibility limits or fail to balance; that is an experimental result, not a controller bug.
+
 PC Simulation permits signed external **chassis disturbances of -100 to +100 N** for timed pushes or continuous wind. This is a testing-input range, not extra motor thrust and not a claim the modeled rover can recover. Motor force allocation and modeled current/voltage limits are unchanged. Hardware's virtual-pendulum disturbance input remains -20 to +20 N.
 
 

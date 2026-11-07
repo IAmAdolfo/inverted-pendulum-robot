@@ -14,6 +14,10 @@
 #define ROVER_STALL_CURRENT_A 5.5f
 #define ROVER_MODEL_CURRENT_FRACTION 0.25f
 #define ROVER_PWM_PHYSICAL_MAX 1.0f
+/* Hardware default stays 10 V. PC simulation may override before including this header. */
+#ifndef ROVER_BATTERY_MIN_V
+#define ROVER_BATTERY_MIN_V 10.0f
+#endif
 #define ROVER_BALANCE_FAILED_RAD 1.57079632679f /* Horizontal: experiment failed, not ground contact. */
 #define ROVER_STOP_TIMEOUT_S 3.0f
 #define ROVER_STOP_SETTLE_S 0.1f
@@ -24,6 +28,6 @@
  .ke_V_s_rad=.3346199795f,.viscous_Nm_s_rad=.001444685985f, \
  .motors={2,2},.model_current_limit_A=ROVER_STALL_CURRENT_A*ROVER_MODEL_CURRENT_FRACTION, \
  .max_force_N=0,.max_duty=ROVER_PWM_PHYSICAL_MAX,.max_angle_rad=0, \
- .battery_min_V=10,.battery_max_V=12.7f,.max_wheel_rad_s=50, \
+ .battery_min_V=ROVER_BATTERY_MIN_V,.battery_max_V=12.7f,.max_wheel_rad_s=50, \
  .hardware_reviewed=false }
 #endif
