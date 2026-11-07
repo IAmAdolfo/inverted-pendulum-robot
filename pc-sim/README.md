@@ -17,6 +17,74 @@ For **PC simulation only**, the configurable supply voltage spans **8.0–12.7 V
 PC Simulation permits signed external **chassis disturbances of -100 to +100 N** for timed pushes or continuous wind. This is a testing-input range, not extra motor thrust and not a claim the modeled rover can recover. Motor force allocation and modeled current/voltage limits are unchanged. Hardware's virtual-pendulum disturbance input remains -20 to +20 N.
 
 
+## Automated controller evaluation — run before changing gains
+
+From the **repository root**, double-click **RUN_CONTROLLER_SWEEP.cmd**. It uses
+the same compiled C controller and nonlinear Python plant as the PC dashboard,
+but executes simulation steps without waiting for the browser or wall clock.
+It never sends PWM, opens serial ports, or connects to the STM32.
+
+The default experiment matrix contains **150 cases**:
+- Signed starting angles: -15, -11, -10, -5, -1, +1, +5, +10, +11, +15 degrees.
+- Entered supply voltages: 8, 9, 10, 11.1, 12 V.
+- Simulation headroom policies: `auto_stop` (A), `warn_only` (B),
+  `balance_aware` (C).
+- Each case ends at 10 simulated seconds or the first fault, fall boundary,
+  or completed slowdown. No external force is applied in this baseline.
+
+The output is **pc-sim/results/controller_sweep.csv** (ignored by Git).
+Open this CSV in Excel or MATLAB. You can compare all three modes by filtering
+`initial_angle_deg` and `battery_V`. It includes the C source fingerprint,
+recovery outcome, opposite-direction overshoot, current and voltage-related
+diagnostics, requested/applied force, run-current RMS approximation, and
+zero-PWM-brake estimate. All currents are **model estimates**, not hardware
+measurements, and the brake column is a *hypothetical brake-current magnitude*
+at sampled rover speeds rather than actual PWM transients.
+
+Outcomes are intentionally different:
+- `recovered`: controller remained active through the horizon and was within
+  all four final-state tolerances for the last second.
+- `unsettled`: controller remained active but did not satisfy the final hold.
+  This is not equivalent to a physical fall.
+- `balancing_disengaged`: the auto-stop policy turned balancing off.
+- `controller_fault`: the C controller returned a nonzero status.
+- `fall`: the pendulum reached the configured balance-failure angle.
+- `incomplete`: control failed to advance time normally.
+
+Provisional recovery criteria: absolute position <= 0.02 m, speed <= 0.03 m/s,
+lean <= 0.5 degrees, lean rate <= 2 deg/s, continuously over the **final one
+second**. They are *test thresholds*, not yet approved capstone requirements.
+The separate `settling_time_s` column marks the **first complete one-second
+in-tolerance interval**, which may occur before a later disturbance or
+oscillation. Use `settled_1s` for the actual end-of-run acceptance flag.
+`peak_opposite_lean_deg` measures worst lean across the upright position,
+not position overshoot. `saturated_sample_fraction` measures allocator
+saturation flags over completed modeled control intervals.
+
+For a quick inspection of one condition, run this from the repo root:
+
+```powershell
+py -3 pc-sim/controller_sweep.py --angles 11 --voltages 12 --duration 10 --trace-dir pc-sim/results/traces
+```
+
+For an asymmetric test: `--angles -11 11 --voltages 8 12`. The Python CLI
+supports `--policies auto_stop warn_only balance_aware`, `--output PATH`,
+and `--trace-dir PATH`. Without a trace directory, only the concise summary
+CSV is written. With one, a **per-step** CSV is saved for each case.
+The suite does not tune gains automatically: it establishes a reproducible
+baseline before any optimization. Its outcomes are PC-model results, **not
+proof of stable hardware operation or validated winding-current protection**.
+
+Validate the new runner on a Windows machine with the required C++ Build Tools:
+
+```powershell
+py -3 -m unittest discover -s pc-sim -p "test_controller_sweep.py" -v
+```
+
+The batch runner uses its compiled source fingerprint; run it again after
+merging and pulling controller changes. No STM32 reflashing is necessary for
+PC-only testing.
+
 ## Change your controller
 
 Edit **../shared/rover_config.h** for LQR gains, sample period, motor constants, and PWM/current constraints. Available force is calculated; there is no additional active 10 N cap. The gain order is position, velocity, lean angle, lean rate, in SI units. The modeled current ceiling is 25% of 5.5 A = 1.375 A per motor. PWM has only its physical 100% ceiling; allowable duty is calculated from current, speed/back EMF and supply voltage. This is not measured-current regulation.
