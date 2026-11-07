@@ -85,6 +85,65 @@ The batch runner uses its compiled source fingerprint; run it again after
 merging and pulling controller changes. No STM32 reflashing is necessary for
 PC-only testing.
 
+## Next engineering step: explain why modes differ
+
+To **compare the motor force, balancing response, and braking estimates over
+time**, double-click **RUN_CONTROLLER_COMPARISON.cmd** at the repository root.
+The default experiment starts at **+11 degrees and 12 V** and runs Modes
+A/B/C under identical initial conditions, for at most 10 simulated seconds.
+It uses the same compiled C controller and Python nonlinear plant as the
+dashboard. No motor/STM32 connection is opened and nothing is uploaded.
+
+It creates **pc-sim/results/comparison/** containing:
+
+- **comparison.html** — open in your browser. Eight overlaid graphs show
+  pendulum lean, rover speed, requested and delivered force, modeled commanded
+  current, hypothetical zero-PWM brake current, force clipping, and Mode C
+  assist. Traces stop at each experiment's actual balance termination.
+- **comparison_summary.csv** — one summary row for each selected mode.
+- **auto_stop_trace.csv**, **warn_only_trace.csv**, and
+  **balance_aware_trace.csv** — detailed 100 Hz CSV logs including the
+  signed force shortfall, fractional modeled current utilization, modeled
+  brake-current guideline comparison, and Mode C correction.
+
+To change the initial conditions, use a PowerShell or VS Code terminal at
+the repository root:
+
+\`\`\`powershell
+py -3 pc-sim/compare_controllers.py --angle 15 --voltage 12
+py -3 pc-sim/compare_controllers.py --angle -11 --voltage 9 --policies warn_only balance_aware
+\`\`\`
+
+Or from the launcher: \`.\RUN_CONTROLLER_COMPARISON.cmd --angle 11 --voltage 12\`.
+The generator uses only the Python standard library; **no Matplotlib or
+extra pip packages** are required. It overwrites files in the chosen
+comparison output directory each run. Use \`--output-dir PATH\` to preserve
+separate conditions, for example \`--output-dir pc-sim/results/comparison_15deg\`.
+
+**How to interpret the graphs:**
+
+1. Compare the signed pendulum angle and rover speed to see whether the
+   controller arrests the fall and how much opposite lean it creates.
+2. Compare \`requested_force_N\` to \`limited_force_N\`. A gap means the
+   allocator could not deliver the full force requested by the C controller.
+   The shortfall plot is the absolute difference; it does **not** uniquely
+   identify which physical constraint was active.
+3. Check modeled current against the **1.375 A command guideline**. This
+   is **not measured current**, and the model's sampled current can differ
+   from the command during motion between controller updates.
+4. The zero-PWM brake-current curve uses \`|Ke * wheel_speed / R|\`.
+   It is a **hypothetical** estimate calculated at each sample speed,
+   whether or not zero-PWM braking is actually applied. Exceeding 1.375 A
+   is a diagnostic **guideline crossing, not confirmed motor damage**.
+5. The Mode C assist plot shows its additional speed-opposing request.
+   Correlate it with angle and force shortfall before concluding it helps.
+
+The original \`RUN_CONTROLLER_SWEEP.cmd\` remains available for broad
+150-case testing. Its optional \`--trace-dir\` export now also includes
+force-shortfall and braking-guideline diagnostics. The comparison graphs are
+a **diagnostic tool, not an approved hardware protection strategy**.
+No LQR gains, motor electrical limits, or firmware were changed by this step.
+
 ## Change your controller
 
 Edit **../shared/rover_config.h** for LQR gains, sample period, motor constants, and PWM/current constraints. Available force is calculated; there is no additional active 10 N cap. The gain order is position, velocity, lean angle, lean rate, in SI units. The modeled current ceiling is 25% of 5.5 A = 1.375 A per motor. PWM has only its physical 100% ceiling; allowable duty is calculated from current, speed/back EMF and supply voltage. This is not measured-current regulation.
