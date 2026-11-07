@@ -1,0 +1,117 @@
+# Rover feature inventory
+
+**Repository:** `IAmAdolfo/inverted-pendulum-robot`  
+**Baseline:** `main`, reviewed November 7, 2026  
+**Scope:** Functional overview, not a claim that every source file has been tested. See [repository map](REPOSITORY_MAP.md), [code guide](CODE_GUIDE.md), and [verification record](VERIFICATION.md) for file-by-file details and evidence.
+
+This is the **first stop when asking "what can our rover software actually do?"** Every new PR that changes user-visible behavior should update this file and its validation evidence. A feature is not physically demonstrated just because firmware or a simulator exists.
+
+## Status vocabulary
+
+| Status | Meaning |
+|---|---|
+| **Implemented — PC** | Code is present and usable with a simulated rover; it does not command physical motors. |
+| **Implemented — firmware/demo** | Source code is present for STM32 use; requires the correct profile, build, flash, wiring, and commissioning. |
+| **Partially validated** | Some tests or bench work exist, but the full intended hardware behavior is not verified. |
+| **Reference / historical** | Example, older alternative, or integration code that is not the active production path. |
+| **Planned / not integrated** | Required for the complete four-motor autonomous rover but not a demonstrated end-to-end feature. |
+
+**Safety convention:** The 1.375 A value used in some motor allocations is a **modeled current guideline**, not closed-loop measured current or an independently established pulse/thermal rating. MDD20A zero PWM means **brake**, not coast. Do not equate a passing simulation with safety certification.
+
+## Entry points: what to run
+
+| Action | Entry point | Hardware needed | Results / warnings |
+|---|---|---|---|
+| Launch unified PC dashboard | `OPEN_ROVER_DASHBOARD.cmd` → **Simulation** | No | Compiled shared C controller + Python nonlinear rover plant. |
+| Launch board dashboard | Same launcher → **Hardware** | STM32, properly commissioned motor/encoder/driver | Starts disconnected. Browser connection does not flash or automatically arm board. |
+| Run 150 baseline controller scenarios | `RUN_CONTROLLER_SWEEP.cmd` | No | `pc-sim/results/controller_sweep.csv`; 10 angles × 5 voltages × 3 headroom policies, no external force. |
+| Compare controller modes over time | `RUN_CONTROLLER_COMPARISON.cmd` | No | `pc-sim/results/comparison/comparison.html`, summary CSV and three per-mode trace CSVs; default **+11° at 12 V**. |
+| Customized mode comparison | `py -3 pc-sim/compare_controllers.py --angle 15 --voltage 12` | No | Overwrites default comparison output unless you set `--output-dir`. |
+| MATLAB experiment | In `matlab/`: `lab_start`; `c=lab_config('smoke'); [T,folder]=lab_run(c); lab_inspect(folder,2)` | No | `matlab/results/` ignored by Git. |
+| Board build / scope checks | Follow `hardware-demo/README.md`, `hardware-demo/SCOPE_TEST.md` | Yes for board validation | Building is **not flashing**; use monitor-only/scope procedures before motor power. |
+| PC controller test suite | `py -3 -m unittest discover -s pc-sim -p "test_controller_sweep.py" -v` | No motor; Windows C compiler required | Validates sweep/report behaviors, **not** the entire rover or hardware. |
+
+## Feature register
+
+### Controls and motor allocation
+
+| Feature | Current status | Where to look | What it does / limitations |
+|---|---|---|---|
+| Linearized upright 4-state LQR | **Implemented — PC and shared C** | `review/lqr-spi-package/firmware/rover_control.c`, `shared/rover_config.h` | State `[position, velocity, lean angle, lean rate]`; requests longitudinal force. Not a full yaw/path controller. |
+| Controller force → motor voltage/duty allocation | **Implemented — PC and demo firmware** | Shared C core, `hardware-demo/firmware/` | Uses motor model, supply voltage and constrained modeled current/force; reported current is **not measured**. |
+| Signed direction and PWM on single demo channel | **Implemented — firmware/demo; partially validated** | `hardware-demo/firmware/`, `hardware-demo/README.md` | NUCLEO-G431RB D9/PC7 PWM1 and D8/PA9 DIR1, one bench motor. Requires physical wiring, flashing, direction checks and power commissioning. |
+| Headroom modes A/B/C | **Implemented — PC** | `pc-sim/server.py`, `pc-sim/controller_sweep.py` | A auto-stops, B warns while balancing, C applies experimental balance-aware assist. **Not three deployed physical firmware policies.** |
+| Model-based normal slowdown | **Implemented — PC/demo firmware; physical safety unverified** | `docs/MODEL_BASED_NORMAL_STOP.md`, `hardware-demo/firmware/` | Distinct from immediate STOP; retains modeled current/voltage feasibility. Balancing may disengage; no measured current guarantee. |
+| Emergency STOP, stale command and fault handling | **Implemented — firmware/demo; partially validated** | `hardware-demo/PROTOCOL.md`, `hardware-demo/README.md` | STOP/PAUSE, command freshness watchdog, encoder plausibility, timing/fault handling; real-world bench verification still required. |
+| Actual winding-current feedback/current regulation | **Not implemented** | `docs/MDD20A_CURRENT_REGULATION_PLAN.md` | No motor-current sensor in current demo. Motor-current numbers in telemetry are estimates. |
+| Four-motor differential steering control | **Planned / not integrated** | Four-motor mission architecture | Current bench demo drives **one motor** through MDD20A channel 1. Do not confuse modeled four-motor straight motion with physically driving four motors. |
+| LQR gain optimization with hardware safety evidence | **Not validated** | `matlab/lab_config.m`, sweep reports | MATLAB can vary Q/R and models; no optimized gain set has yet been approved with measured system constraints. |
+
+### State estimation, hardware and sensors
+
+| Feature | Current status | Where to look | What it does / limitations |
+|---|---|---|---|
+| One quadrature encoder counter on STM32 | **Implemented — firmware/demo; partially validated** | `Microcontroller/encoder_test/Core/Src/main.c`, `hardware-demo/firmware/` | TIM2 PA0/PA1, signed count changes → measured travel and speed. Hardware sign, counts/rev, slip and filtering need verification. |
+| Board encoder feedback mode | **Implemented — firmware/demo** | `hardware-demo/FEEDBACK_MODES.md`, `hardware-demo/PROTOCOL.md` | Uses **real encoder position/velocity** for the virtual-pendulum control exercise; does not invent missing encoder readings. |
+| Board ideal feedback mode | **Implemented — firmware/demo** | Same files | Uses **predicted** rover position/velocity instead of measured feedback for control; physical motor PWM is still allocated using measured encoder speed. Not evidence of actual rover motion. |
+| Virtual pendulum state on board | **Implemented — firmware/demo** | `hardware-demo/firmware/`, `hardware-demo/README.md` | STM32 simulates lean and lean rate. Current demo does **not** measure a physical pendulum angle. |
+| Physical BMI088 IMU integration | **Reference / not integrated** | `review/README.md`, `review/lqr-spi-package/` | SPI integration reference exists; not the active encoder demo and not proof of an operational physical pendulum. |
+| Fused physical state estimate (IMU + encoders) | **Planned / not integrated** | Subsystems integration | Needed for actual pendulum balancing; no end-to-end physical estimation validation yet. |
+| Battery voltage measurement and compensation | **Not physically verified** | `shared/rover_config.h`, `hardware-demo/PROTOCOL.md` | User-entered/model supply voltage supports simulations and allocation; this is not an installed, calibrated pack-voltage sensor. |
+| Obstacle detection (e.g., LiDAR) | **Planned / not integrated** | Mission / sensor subsystem | No proven sensor-driven obstacle avoidance in the currently demonstrated controller. |
+
+### Simulations and analysis
+
+| Feature | Current status | Entry point / evidence | Notes |
+|---|---|---|---|
+| Nonlinear PC balance simulator | **Implemented — PC** | `pc-sim/plant.py`, `pc-sim/server.py` | Uses compiled C control; no physical PWM/serial output in Simulation mode. |
+| Initial lean and supply sweeps | **Implemented — PC; user-executed baseline** | `RUN_CONTROLLER_SWEEP.cmd`, `pc-sim/controller_sweep.py` | 150-case matrix; recovery/settling criteria are provisional. |
+| A/B/C comparison and overlaid charts | **Implemented — PC; user-generated report** | `RUN_CONTROLLER_COMPARISON.cmd`, `pc-sim/compare_controllers.py` | Eight offline SVG graphs: lean, velocity, force request/delivery, modeled commanded current, hypothetical brake estimate, force shortfall, Mode C assist. |
+| Per-step current, saturation and force diagnostics | **Implemented — PC** | Trace CSVs in `pc-sim/results/comparison/` | Includes force clipping and modeled current utilization. Brake estimate is hypothetical at sampled wheel speed, **not actual applied braking current**. |
+| Timed/continuous external disturbances | **Implemented — PC/virtual demo, different models** | Dashboard and `pc-sim/README.md` | PC chassis disturbance −100..+100 N; hardware virtual-pendulum disturbance has a different location/range. Do not directly equate the experiments. |
+| MATLAB gain, payload, battery, geometry, wheel and robustness studies | **Implemented — PC MATLAB** | `matlab/README.md`, `matlab/lab_config.m` | Deterministic cases/checkpoints and optional noise/delay. Code availability does **not** imply every preset's full sweep was executed. |
+| Automated PC tests | **Implemented; limited scope** | `pc-sim/test_controller_sweep.py`, other `pc-sim/test_*.py` | Sweep's initial four tests passed previously; later diagnostics expanded coverage. Rerun on current branch before claiming all tests pass. |
+| Board-host software tests | **Implemented; historic software checks** | `hardware-demo/tests/`, `docs/FEEDBACK_MODE_VALIDATION.md` | Useful regression evidence; distinct from powered-motor commissioning and physical stability. |
+
+### Dashboard and integration
+
+| Feature | Current status | Where to look | What to expect |
+|---|---|---|---|
+| One unified Simulation/Hardware UI | **Implemented** | `OPEN_ROVER_DASHBOARD.cmd`, `hardware-demo/web/` | Simulation does not drive motors; Hardware requires explicit COM connection and commissioning. |
+| Live telemetry and data-rich plots | **Implemented** | `hardware-demo/web/`, `hardware-demo/PROTOCOL.md` | Shows encoder, model, control/duty/fault data; modeled values must not be mistaken for sensor measurements. |
+| Browser ↔ board serial protocol | **Implemented — firmware/demo; partially validated** | `hardware-demo/PROTOCOL.md`, `hardware-demo/launch.py` | Web Serial, CRC, freshness and state/config packets. Refresh and reflashing requirements apply to changed versions. |
+| Historical standalone visualizer | **Reference / historical** | `visualizer/` | Older simulated visualizer; **not** a live encoder viewer. |
+| Full-robot STM32 SPI integration package | **Reference / not active in demo** | `review/lqr-spi-package/` | Reusable source and integration guidance; does not become flashed firmware by residing in the repository. |
+
+## Outstanding end-to-end capstone milestones
+
+These are project requirements/design intentions, **not achievements demonstrated by current software**:
+
+1. Commission all four Pololu motors and encoder channels with wiring, signs and MDD20A electrical/thermal loading verified; validate any parallel motor arrangement before use.
+2. Read a **physical pendulum IMU**, calibrate axes and timing, fuse it with wheel measurements, and balance the actual structure/payload.
+3. Implement steering/yaw control and a mission manager for **5 m forward → 90° right → 5 m forward → 90° right → 3 m forward**, with path reference and balance maintained.
+4. Integrate obstacle sensing and safe cone navigation while remaining balanced.
+5. Verify battery and motor protections with measured supply/current/temperature or a documented conservative test process; explicitly validate normal and emergency stopping.
+6. Test disturbances, uncertainty, varying payload/voltage, repeatability, watchdog behavior and the final **30-second physical 1.5 kg payload balance** requirement.
+
+Mission distances are the most recent working plan; confirm with the team before freezing acceptance criteria. Existing PC recovery thresholds (position ±0.02 m, speed ±0.03 m/s, lean ±0.5°, rate ±2°/s for the final second) are **provisional experiment thresholds**, not substitute mission requirements.
+
+## Pull request / validation ledger
+
+| Milestone | GitHub change | What we know | What we do **not** claim |
+|---|---|---|---|
+| Headroom Mode C and policy infrastructure | PR #8 | Code merged into `main`. | Physical recovery and thermal safety established. |
+| Dashboard mode selector visibility | PR #9 | Fix merged. | All browsers/hardware configurations verified. |
+| Expanded simulated disturbances | PR #10 | Feature merged. | Actual chassis survived equivalent force. |
+| PC voltage exploration down to 8 V | PR #12 | Simulation-only range merged. | 8 V is a safe real pack cutoff. |
+| 150-case sweep framework | PR #13 | Four Windows regression tests passed; user ran the baseline 150-case sweep. | Every model condition or hardware behavior certified. |
+| A/B/C diagnostic report | PR #14 | Merged; user generated an 11°, 12 V report, summary, three traces. | Full physical motor current limits or braking validated. |
+| This feature inventory | New documentation PR | Inventory reviewed against repo docs/source layout. | Controller or firmware behavior altered. |
+
+## How we keep this inventory honest
+
+Whenever a PR adds, removes, or changes a capability, its author should update the relevant table **in the same PR**, recording (1) feature and status, (2) entry point, (3) what the user can do, (4) evidence/tests actually performed, and (5) open hardware/model limitations. Leave items **planned** until integration is independently verified. When commissioning is completed, record test date, board build/commit, hardware configuration, measurements and result in the appropriate validation document.
+
+Generated results (such as `pc-sim/results/` and `matlab/results/`) are normally ignored by Git; they stay on your computer unless you deliberately archive an approved report. Pull requests sync **tracked code and documentation**, not automatically those local experiment outputs.
+
+**Inventory itself changes documentation only**: no C controller, LQR gains, STM32 code, current limits, Python plant, tests, or dashboard behavior.
