@@ -44,6 +44,9 @@ TRACE_FIELDS = (
     "modeled_command_current_right_A", "predicted_current_left_A",
     "predicted_current_right_A", "zero_pwm_brake_estimate_A",
     "saturated", "headroom_warning", "assist_force_N",
+    "force_shortfall_N", "abs_force_shortfall_N",
+    "current_utilization_fraction", "predicted_brake_over_guideline",
+    "brake_guideline_speed_m_s", "controller_status",
 )
 
 
@@ -175,6 +178,15 @@ def run_case(controller, angle, voltage, policy, duration=10.0, trace_path=None)
                 saturated=int(bool(sim.command[8])),
                 headroom_warning=int(sim.headroom_warning),
                 assist_force_N=sim.balance_assist_force_N,
+                force_shortfall_N=sim.command[0]-sim.command[1],
+                abs_force_shortfall_N=abs(sim.command[0]-sim.command[1]),
+                current_utilization_fraction=(
+                    max(map(abs, sim.command[6:8]))/c["current_cap"]),
+                predicted_brake_over_guideline=int(
+                    max(map(abs, brake))>c["current_cap"]+1e-5),
+                brake_guideline_speed_m_s=(
+                    c["current_cap"]*c["R"]*c["radius"]/c["ke"]),
+                controller_status=sim.status,
             ))
 
     if trace_path is not None:
