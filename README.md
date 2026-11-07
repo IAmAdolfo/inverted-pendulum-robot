@@ -12,6 +12,15 @@ Use this single launcher for both modes.
 
 **Hardware workflow: [encoder-driven motor + virtual pendulum](hardware-demo/README.md).** The NUCLEO-G431RB runs the C controller and drives a motor through the MDD20A. Choose encoder-derived or ideal predicted rover state; the STM32 simulates the pendulum in place of a physical IMU.
 
+## What features exist right now?
+
+Read the **[Feature Inventory](docs/FEATURE_INVENTORY.md)** before deciding what to
+test or code next. It lists every major control, simulation, hardware, sensor
+and dashboard capability; how to run it; whether it is PC-only, available
+in demo firmware, independently validated, or still planned; and what's
+required for the finished four-motor rover. Update the inventory with every
+future feature PR so new capabilities and their limitations aren't missed.
+
 ## Start with one workflow
 
 | What you want to do | Open this | Hardware needed? |
