@@ -39,7 +39,7 @@ function stop(message='Stopped. Encoder monitoring continues.'){
   mode=0;force=0;forceUntil=0;jog=0;boardArmed=false;say(message);void send();
 }
 function reset(){
-  if(simulation)return simAction({action:'reset',initial:finiteInput('initial',-Infinity,Infinity),battery:finiteInput('battery',10,12.7)});
+  if(simulation)return simAction({action:'reset',initial:finiteInput('initial',-Infinity,Infinity),battery:finiteInput('battery',8,12.7)});
   const lean=finiteInput('initial',-Infinity,Infinity);battery=finiteInput('battery',10,12.7);
   if(config&&config.v[6]>0&&Math.abs(lean/rad)>=config.v[6])throw Error('Initial lean exceeds the compiled tilt limit');
   stop();viewState=null;boardState=null;origin=last?last.v[0]:0;pendulum.reset(lean);history=[];elapsed=0;
@@ -286,6 +286,8 @@ async function pollSimulation(){
   finally{simPolling=false;}
 }
 // Simulation forces may be larger than hardware virtual-pendulum disturbances.
+$('battery').min=simulation?'8':'10';
+$('battery').max='12.7';
 $('force').min=simulation?'-100':'-20';
 $('force').max=simulation?'100':'20';
 $('headroomControls').hidden=!simulation;
