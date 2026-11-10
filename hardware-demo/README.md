@@ -1,3 +1,13 @@
+# Mode C STM32 TA bench demonstration (one physical motor)
+
+For the new **Mode C speed-opposing balance reference** and one-click
+controller build (not flashing), follow **[MODE_C_DEMO.md](MODE_C_DEMO.md)**.
+From the repository root run `BUILD_STM32_MODE_C_DEMO.cmd`. Use its
+**controller** build output with STM32CubeProgrammer while **motor supply
+is disconnected**. The existing encoder/virtual-pendulum demo remains
+one motor on MDD20A channel 1; four motors, real IMU balancing and
+trajectory tracking are *not* added by this bench change.
+
 # Selectable board feedback and shared limits
 
 See [the feedback mode guide](FEEDBACK_MODES.md) for the new STM32 Ideal/Encoder selector, build profiles, and shared controller settings. The previously flashed pulse-only image cannot run these controller modes.
