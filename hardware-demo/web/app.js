@@ -218,8 +218,10 @@ function render(){
       $('trajectoryStatus').textContent=tr.enabled?
         'Virtual time '+tr.phase_s.toFixed(2)+' / '+tr.duration_s.toFixed(2)+
         ' s · clock '+(tr.rate*100).toFixed(0)+'% · target '+
-        tr.position_ref_m.toFixed(3)+' m · target speed '+
-        tr.velocity_ref_m_s.toFixed(3)+' m/s'+
+        tr.position_ref_m.toFixed(3)+' m · effective speed '+
+        tr.velocity_ref_m_s.toFixed(3)+' m/s · effective accel '+
+        tr.acceleration_ref_m_s2.toFixed(3)+' m/s² · raw quintic target '+
+        (tr.raw_position_ref_m??0).toFixed(3)+' m'+
         (tr.frozen_for_balance?' · BALANCE PRIORITY — phase nearly frozen':'')+
         (tr.completed?' · trajectory complete':''):
         'Trajectory disabled. Original stationary-position LQR reference.';
