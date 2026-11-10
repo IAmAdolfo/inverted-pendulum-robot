@@ -25,6 +25,7 @@ This is the **first stop when asking "what can our rover software actually do?"*
 | Launch unified PC dashboard | `OPEN_ROVER_DASHBOARD.cmd` → **Simulation** | No | Compiled shared C controller + Python nonlinear rover plant. |
 | Launch board dashboard | Same launcher → **Hardware** | STM32, properly commissioned motor/encoder/driver | Starts disconnected. Browser connection does not flash or automatically arm board. |
 | Run 150 baseline controller scenarios | `RUN_CONTROLLER_SWEEP.cmd` | No | `pc-sim/results/controller_sweep.csv`; 10 angles × 5 voltages × 3 headroom policies, no external force. |
+| Export a standalone minimum-jerk trajectory | `RUN_MINIMUM_JERK.cmd` or `py -3 pc-sim/minimum_jerk.py --start 0 --end 5 --duration 8` | No | `pc-sim/results/minimum_jerk_5m.csv`; position, velocity, acceleration and jerk references only. **Not connected to LQR or motors.** |
 | Compare controller modes over time | `RUN_CONTROLLER_COMPARISON.cmd` | No | `pc-sim/results/comparison/comparison.html`, summary CSV and three per-mode trace CSVs; default **+11° at 12 V**. |
 | Customized mode comparison | `py -3 pc-sim/compare_controllers.py --angle 15 --voltage 12` | No | Overwrites default comparison output unless you set `--output-dir`. |
 | MATLAB experiment | In `matlab/`: `lab_start`; `c=lab_config('smoke'); [T,folder]=lab_run(c); lab_inspect(folder,2)` | No | `matlab/results/` ignored by Git. |
@@ -67,6 +68,7 @@ This is the **first stop when asking "what can our rover software actually do?"*
 | Nonlinear PC balance simulator | **Implemented — PC** | `pc-sim/plant.py`, `pc-sim/server.py` | Uses compiled C control; no physical PWM/serial output in Simulation mode. |
 | Initial lean and supply sweeps | **Implemented — PC; user-executed baseline** | `RUN_CONTROLLER_SWEEP.cmd`, `pc-sim/controller_sweep.py` | 150-case matrix; recovery/settling criteria are provisional. |
 | A/B/C comparison and overlaid charts | **Implemented — PC; user-generated report** | `RUN_CONTROLLER_COMPARISON.cmd`, `pc-sim/compare_controllers.py` | Eight offline SVG graphs: lean, velocity, force request/delivery, modeled commanded current, hypothetical brake estimate, force shortfall, Mode C assist. |
+| Rest-to-rest quintic minimum-jerk trajectory reference | **Implemented — PC, standalone only; not yet user-validated** | `pc-sim/minimum_jerk.py`, `pc-sim/test_minimum_jerk.py`, `RUN_MINIMUM_JERK.cmd` | Generates smooth scalar position/velocity/acceleration/jerk reference CSV for configurable endpoints and duration. **No LQR tracking, feedforward, yaw, physical actuation, or known rover feasibility.** |
 | Per-step current, saturation and force diagnostics | **Implemented — PC** | Trace CSVs in `pc-sim/results/comparison/` | Includes force clipping and modeled current utilization. Brake estimate is hypothetical at sampled wheel speed, **not actual applied braking current**. |
 | Timed/continuous external disturbances | **Implemented — PC/virtual demo, different models** | Dashboard and `pc-sim/README.md` | PC chassis disturbance −100..+100 N; hardware virtual-pendulum disturbance has a different location/range. Do not directly equate the experiments. |
 | MATLAB gain, payload, battery, geometry, wheel and robustness studies | **Implemented — PC MATLAB** | `matlab/README.md`, `matlab/lab_config.m` | Deterministic cases/checkpoints and optional noise/delay. Code availability does **not** imply every preset's full sweep was executed. |
@@ -106,6 +108,7 @@ Mission distances are the most recent working plan; confirm with the team before
 | PC voltage exploration down to 8 V | PR #12 | Simulation-only range merged. | 8 V is a safe real pack cutoff. |
 | 150-case sweep framework | PR #13 | Four Windows regression tests passed; user ran the baseline 150-case sweep. | Every model condition or hardware behavior certified. |
 | A/B/C diagnostic report | PR #14 | Merged; user generated an 11°, 12 V report, summary, three traces. | Full physical motor current limits or braking validated. |
+| Standalone minimum-jerk trajectory generator | PR #16 (draft until review) | Quintic reference, CSV export, one-click launcher and 9 independent unit tests added. | Motion tracking, commanded motor motion, real-robot timing or safety verified. |
 | This feature inventory | New documentation PR | Inventory reviewed against repo docs/source layout. | Controller or firmware behavior altered. |
 
 ## How we keep this inventory honest
