@@ -17,6 +17,50 @@ For **PC simulation only**, the configurable supply voltage spans **8.0–12.7 V
 PC Simulation permits signed external **chassis disturbances of -100 to +100 N** for timed pushes or continuous wind. This is a testing-input range, not extra motor thrust and not a claim the modeled rover can recover. Motor force allocation and modeled current/voltage limits are unchanged. Hardware's virtual-pendulum disturbance input remains -20 to +20 N.
 
 
+## Standalone minimum-jerk trajectory generator (not yet tracking)
+
+From the **repository root**, double-click **RUN_MINIMUM_JERK.cmd** or run:
+
+```powershell
+py -3 pc-sim/minimum_jerk.py --start 0 --end 5 --duration 8 --step 0.01
+```
+
+This writes `pc-sim/results/minimum_jerk_5m.csv` (ignored by Git) with
+`time_s`, `position_ref`, `velocity_ref`, `acceleration_ref`, and
+`jerk_ref`. The default is a **5 m forward displacement over 8 s**,
+rest-to-rest with zero endpoint velocity and acceleration. The duration is
+an *illustration*, **not** a proven achievable/safe maneuver.
+
+Mathematically, with `u = (t-start_time)/duration` clamped to 0..1,
+the scalar displacement fraction is `s(u) = 10u³ - 15u⁴ + 6u⁵`. The
+program computes the analytical velocity, acceleration and jerk, not
+numerical differences. Outside the motion window it holds the relevant
+endpoint and returns zero derivatives. Start/end positions may be negative;
+for an angular experiment use consistent angular units (e.g. radians),
+**but this does not implement differential steering**.
+
+To experiment without changing the simulator:
+
+```powershell
+py -3 pc-sim/minimum_jerk.py --start 0 --end 3 --duration 10 --output pc-sim/results/traj_3m.csv
+py -3 pc-sim/minimum_jerk.py --start 5 --end 0 --duration 6 --output pc-sim/results/return.csv
+py -3 -m unittest discover -s pc-sim -p "test_minimum_jerk.py" -v
+```
+
+The reference generator uses only the standard Python library, and its
+nine tests require no Windows C compiler or physical hardware. It does
+**not** modify `Simulation.control_tick`, LQR reference inputs, the
+dashboard, motor allocator, the STM32, or the live mission controller.
+The CSV is for offline analysis and later integration. We have **not**
+implemented trajectory tracking, feedforward force, yaw, or turn control.
+
+You can plot the CSV in Excel or MATLAB; do **not** interpret the curve as
+measured rover motion or a verified feasible command. The trajectory is
+purely kinematic and independent of the unknown final chassis mass.
+Before hardware tracking, use measured rover parameters and motor
+constraints to check required acceleration/force, pendulum tilt,
+wheel-slip and settling behavior.
+
 ## Automated controller evaluation — run before changing gains
 
 From the **repository root**, double-click **RUN_CONTROLLER_SWEEP.cmd**. It uses
