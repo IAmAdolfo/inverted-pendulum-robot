@@ -1,29 +1,23 @@
-"""Mass-independent, balance-priority time warp and consistent LQR references.
+"""PC-only minimum-jerk time warp with a separate smooth LQR reference.
 
-The *quintic polynomial* was correct. The earlier effective reference mixed
-  p_eff = alpha*p_quintic + (1-alpha)*p_rover
-with a velocity that was NOT its derivative. This implementation uses
-analytic chain/product rules for p_eff, v_eff and a_eff. No force feedforward.
+The raw quintic is mathematically correct; it is evaluated at virtual phase
+tau, where tau_dot = clock_rate in [0, 1]. Its physical-time derivatives:
+    q_dot = q_tau * clock_rate
+    q_ddot = q_tautau * clock_rate**2 + q_tau * clock_rate_dot
 
-The raw quintic is parameterized by virtual time tau:
-  d(tau)/dt = alpha
-  q_dot = q_tau * alpha
-  q_ddot = q_tautau * alpha**2 + q_tau * alpha_dot
+Earlier experiments used alpha simultaneously as time-warp rate and blend
+weight, then differentiated that blend into a potentially huge LQR velocity
+command alpha_dot*(q-x). Here the two concerns are separate:
 
-The effective balance-priority blend is:
-  p_eff = alpha*q + (1-alpha)*x
-  v_eff = alpha**2*q_tau + (1-alpha)*xdot + alpha_dot*(q-x)
-  a_eff = alpha**3*q_tautau + 3*alpha*alpha_dot*q_tau
-          + (1-alpha)*xddot - 2*alpha_dot*xdot
-          + alpha_ddot*(q-x)
+1) clock_rate schedules progress along the raw quintic and can slow/freeze
+2) tracking_weight controls a *target*, never directly an LQR reference
+3) a bounded-jerk reference integrator approaches that target smoothly,
+   producing mutually consistent position, velocity and acceleration signals.
 
-Here x/xdot/xddot are the rover's simulated longitudinal position, speed,
-and acceleration. The alpha transition is rate-smoothed instead of suddenly
-jumping, but no finite-step model is an exact continuous trajectory at the
-instant an input (lean/saturation) changes. Acceleration is diagnostic;
-the C LQR receives only p_eff and v_eff.
-
-PC SIMULATION ONLY. This does not retune gains or establish hardware safety.
+The rate/acceleration/jerk limits and filtering constants are provisional,
+NOT tuned for final rover mass, motor limits or pendulum recovery dynamics.
+Only position/velocity references go to the shared compiled C LQR.
+No feedforward force; no physical motor commands; no STM32 changes.
 """
 from dataclasses import dataclass
 import math
@@ -44,15 +38,24 @@ class WarpSnapshot:
     rate_derivative_s_inv: float = 0.0
     rate_second_derivative_s_inv2: float = 0.0
     raw_position_ref_m: float = 0.0
+    raw_velocity_ref_m_s: float = 0.0
+    raw_acceleration_ref_m_s2: float = 0.0
+    tracking_weight: float = 0.0
 
 
 class TimeWarpedTrajectory:
-    """Advance once per controller tick with the same longitudinal state."""
+    """Stateful generator: exactly one step per simulated controller tick."""
 
-    # Provisional clock-transition characteristics, NOT tuned to the rover.
-    # A second-order filter makes the clock rate continuous at guard changes.
     CLOCK_NATURAL_FREQUENCY_RAD_S = 8.0
     CLOCK_MAX_RATE_DOT_PER_S = 2.0
+
+    # Provisional reference limits. Keep independent of the quintic clock.
+    MAX_REFERENCE_SPEED_M_S = 0.8
+    MAX_REFERENCE_ACCEL_M_S2 = 0.6
+    MAX_REFERENCE_JERK_M_S3 = 2.0
+    POSITION_CATCHUP_GAIN_S_INV = 0.8
+    VELOCITY_RESPONSE_S = 0.4
+    TRACKING_WEIGHT_TAU_S = 0.35
 
     def __init__(self, enabled=False, distance_m=5.0, duration_s=8.0):
         self.configure(enabled, distance_m, duration_s)
@@ -74,7 +77,10 @@ class TimeWarpedTrajectory:
         self.rate = 0.0
         self.rate_dot = 0.0
         self.rate_ddot = 0.0
+        self.tracking_weight = 0.0
         self.raw_position_ref_m = 0.0
+        self.raw_velocity_ref_m_s = 0.0
+        self.raw_acceleration_ref_m_s2 = 0.0
         self.position_ref_m = 0.0
         self.velocity_ref_m_s = 0.0
         self.acceleration_ref_m_s2 = 0.0
@@ -91,15 +97,22 @@ class TimeWarpedTrajectory:
             completed=self.phase_s >= self.duration_s,
             rate_derivative_s_inv=self.rate_dot,
             rate_second_derivative_s_inv2=self.rate_ddot,
-            raw_position_ref_m=self.raw_position_ref_m)
+            raw_position_ref_m=self.raw_position_ref_m,
+            raw_velocity_ref_m_s=self.raw_velocity_ref_m_s,
+            raw_acceleration_ref_m_s2=self.raw_acceleration_ref_m_s2,
+            tracking_weight=self.tracking_weight)
+
+    @staticmethod
+    def _clip(value, lower, upper):
+        return max(lower, min(upper, value))
 
     def step(self, x, dt, saturation=False, headroom=False,
              base_acceleration_m_s2=0.0):
-        """Return (position_ref, velocity_ref, 0, 0) to the existing C LQR.
+        """Return (position, velocity, 0, 0) to LQR; acceleration diagnostic.
 
-        Acceleration is computed and published for consistency diagnostics,
-        NOT supplied as a feedforward force. When base acceleration is
-        supplied, it must be the plant's instantaneous simulated value.
+        The generated *effective* position is an integral of effective
+        velocity. Effective acceleration is the actual discrete change of
+        velocity per time step, so the signals remain consistent.
         """
         if not self.enabled:
             return (0.0, 0.0, 0.0, 0.0)
@@ -110,58 +123,80 @@ class TimeWarpedTrajectory:
         if not math.isfinite(base_acceleration_m_s2):
             raise ValueError("Invalid simulated base acceleration")
 
-        angle = abs(math.degrees(x[2]))
-        angle_rate = abs(math.degrees(x[3]))
-        angle_factor = max(0.0, min(1.0, (8.0-angle)/5.0))
-        rate_factor = max(0.0, min(1.0, (100.0-angle_rate)/70.0))
-        target_rate = min(angle_factor, rate_factor)
+        lean = abs(math.degrees(x[2]))
+        lean_rate = abs(math.degrees(x[3]))
+        angle_gate = self._clip((8.0-lean)/5.0, 0.0, 1.0)
+        rate_gate = self._clip((100.0-lean_rate)/70.0, 0.0, 1.0)
+        desired_clock_rate = min(angle_gate, rate_gate)
         if saturation or headroom:
-            target_rate = min(target_rate, 0.25)
-        # At completion, hold the *final position target* while healthy.
-        # Rate still describes tracking authority/blend here: forcing it
-        # to zero would make the final target follow the rover instead of
-        # holding the destination. Balance guards can still reduce it.
+            desired_clock_rate = min(desired_clock_rate, 0.25)
 
-        # Smooth second-order critical-damping response of the trajectory
-        # clock to a changing guard. We cap |d(alpha)/dt| so trajectory
-        # position does not jump when balancing priority takes over.
-        old_rate = self.rate
+        # Smooth the virtual clock, retaining the ability to freeze.
+        prior_rate = self.rate
         w = self.CLOCK_NATURAL_FREQUENCY_RAD_S
-        requested_ddot = w*w*(target_rate-self.rate) - 2*w*self.rate_dot
-        candidate_dot = self.rate_dot + dt*requested_ddot
-        max_dot = self.CLOCK_MAX_RATE_DOT_PER_S
-        candidate_dot = max(-max_dot, min(max_dot, candidate_dot))
-        candidate_rate = old_rate + 0.5*dt*(self.rate_dot+candidate_dot)
-        candidate_rate = max(0.0, min(1.0, candidate_rate))
-        if ((candidate_rate == 0.0 and candidate_dot < 0.0) or
-                (candidate_rate == 1.0 and candidate_dot > 0.0)):
-            candidate_dot = 0.0
-        self.rate_ddot = (candidate_dot-self.rate_dot)/dt
-        self.rate_dot = candidate_dot
-        self.rate = candidate_rate
-
+        desired_ddot = w*w*(desired_clock_rate-self.rate) - 2*w*self.rate_dot
+        next_dot = self._clip(
+            self.rate_dot + dt*desired_ddot,
+            -self.CLOCK_MAX_RATE_DOT_PER_S,
+            self.CLOCK_MAX_RATE_DOT_PER_S)
+        next_rate = self._clip(
+            self.rate + 0.5*dt*(self.rate_dot+next_dot), 0.0, 1.0)
+        if ((next_rate <= 0.0 and next_dot < 0.0) or
+                (next_rate >= 1.0 and next_dot > 0.0)):
+            next_dot = 0.0
+        self.rate_ddot = (next_dot-self.rate_dot)/dt
+        self.rate_dot = next_dot
+        self.rate = next_rate
         if self.phase_s < self.duration_s:
             self.phase_s = min(
-                self.duration_s, self.phase_s + dt*0.5*(old_rate+self.rate))
-        if self.phase_s >= self.duration_s:
-            # Quintic endpoint derivatives are zero, independently of rate.
-            self.phase_s = self.duration_s
+                self.duration_s, self.phase_s + dt*0.5*(prior_rate+self.rate))
 
         raw = self.profile.evaluate(self.phase_s)
-        q = raw.position
-        q_tau = raw.velocity
-        q_tautau = raw.acceleration
-        a = self.rate
-        da = self.rate_dot
-        dda = self.rate_ddot
-        pos, vel = x[0], x[1]
-        self.raw_position_ref_m = q
-        self.position_ref_m = a*q + (1.0-a)*pos
-        self.velocity_ref_m_s = (
-            a*a*q_tau + (1.0-a)*vel + da*(q-pos))
+        self.raw_position_ref_m = raw.position
+        self.raw_velocity_ref_m_s = raw.velocity*self.rate
+        self.raw_acceleration_ref_m_s2 = (
+            raw.acceleration*self.rate**2 + raw.velocity*self.rate_dot)
+
+        # The tracking/blending decision is NOT the trajectory clock itself.
+        # Smooth separately; inhibited tracking moves the target toward
+        # the current simulated rover, but NEVER directly forces LQR p/v.
+        desired_weight = min(angle_gate, rate_gate)
+        if saturation or headroom:
+            desired_weight = min(desired_weight, 0.25)
+        smoothing = dt/(self.TRACKING_WEIGHT_TAU_S+dt)
+        self.tracking_weight += smoothing*(desired_weight-self.tracking_weight)
+        weight = self._clip(self.tracking_weight, 0.0, 1.0)
+        target_position = weight*raw.position+(1.0-weight)*x[0]
+        target_velocity = (
+            weight*self.raw_velocity_ref_m_s + (1.0-weight)*x[1])
+
+        # Separate, explicitly rate-limited reference manager.
+        target_velocity += self.POSITION_CATCHUP_GAIN_S_INV * (
+            target_position-self.position_ref_m)
+        target_velocity = self._clip(
+            target_velocity,
+            -self.MAX_REFERENCE_SPEED_M_S,
+            self.MAX_REFERENCE_SPEED_M_S)
+        desired_accel = self._clip(
+            (target_velocity-self.velocity_ref_m_s)/self.VELOCITY_RESPONSE_S,
+            -self.MAX_REFERENCE_ACCEL_M_S2,
+            self.MAX_REFERENCE_ACCEL_M_S2)
+        previous_accel = self.acceleration_ref_m_s2
+        new_accel = self._clip(
+            desired_accel,
+            previous_accel-self.MAX_REFERENCE_JERK_M_S3*dt,
+            previous_accel+self.MAX_REFERENCE_JERK_M_S3*dt)
+        old_velocity = self.velocity_ref_m_s
+        new_velocity = old_velocity+dt*new_accel
+        # Limit transient speed overshoot without a jump in velocity.
+        # Accel limit is a soft envelope, not a safety-certified actuator cap.
+        if abs(new_velocity)>self.MAX_REFERENCE_SPEED_M_S and (
+                math.copysign(1,new_accel)==math.copysign(1,new_velocity)):
+            new_velocity=old_velocity
+            new_accel=0.0
+        self.position_ref_m += 0.5*dt*(old_velocity+new_velocity)
+        self.velocity_ref_m_s = new_velocity
         self.acceleration_ref_m_s2 = (
-            a**3*q_tautau + 3.0*a*da*q_tau
-            + (1.0-a)*base_acceleration_m_s2
-            - 2.0*da*vel + dda*(q-pos))
-        self.frozen_for_balance = a < 0.05
+            (new_velocity-old_velocity)/dt)
+        self.frozen_for_balance = self.rate < 0.05
         return (self.position_ref_m, self.velocity_ref_m_s, 0.0, 0.0)
