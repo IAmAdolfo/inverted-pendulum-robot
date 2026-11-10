@@ -8,7 +8,7 @@ const metrics=[['position','Encoder travel','m'],['speed','Encoder speed','m/s']
 for(const [id,label,unit] of metrics){const box=document.createElement('div');box.className='metric';const l=document.createElement('label');l.textContent=label;const strong=document.createElement('strong');strong.id=id;strong.textContent='—';const span=document.createElement('span');span.textContent=' '+unit;box.append(l,strong,span);$('metrics').append(box);}
 let port=null,reader=null,writer=null,reading=null,parser=new Parser(),last=null,config=null,lastAt=0;
 let feedback='encoder',boardState=null,viewState=null;
-const controllerActive=()=>mode===1||mode===3||mode===4;
+const controllerActive=()=>mode===1||mode===3||mode===4||mode===7;
 const displayedPosition=()=>viewState?viewState.v[3]:(last?last.v[0]-origin:0);
 const displayedSpeed=()=>viewState?viewState.v[4]:(last?last.v[1]:0);
 let mode=0,jog=0,origin=0,battery=11.1,pendulum=new Pendulum(),force=0,forceUntil=0;
@@ -57,7 +57,8 @@ function start(next,jogDuty=0){
   ready();
   if(next===1){
     if(!config || (config.flags&3)!==3)throw Error('Controller firmware required; this board is monitor-only or pulse-only');
-    next=feedback==='ideal'?3:4;
+    if(feedback==='emulation' && !(config.flags&64))throw Error('Updated emulation firmware required: build and flash the new controller image.');
+    next=feedback==='ideal'?3:feedback==='emulation'?7:4;
   }
   reset();mode=next;jog=jogDuty;runAt=performance.now();boardArmed=false;
   say(next!==2?'Starting controller on STM32…':'Starting bounded direction-check pulse…');void send();
@@ -87,8 +88,8 @@ function sample(f){
     mode=5;force=0;forceUntil=0;jog=0;
     say(f.flags&32?'Balance failed: virtual state frozen; physical motor slowing.':'Automatic slowdown: measured motor speed leaves too little voltage headroom. Balancing disengaged.');
   }
-  if(mode>=3 && (!boardState || boardState.seq!==f.seq || boardState.ms!==f.ms)){stop('Board state packet missing: motor stopped.');return;}
-  if((boardArmed || (mode>=3 && boardState && boardState.flags===mode)) && boardState && boardState.seq===f.seq){
+  if((mode===3||mode===4||mode===7) && (!boardState || boardState.seq!==f.seq || boardState.ms!==f.ms)){stop('Board state packet missing: motor stopped.');return;}
+  if((boardArmed || ((mode===3||mode===4||mode===7) && boardState && boardState.flags===mode)) && boardState && boardState.seq===f.seq){
     viewState=boardState;pendulum.theta=boardState.v[0];pendulum.omega=boardState.v[1];pendulum.accel=boardState.v[2];pendulum.time=boardState.v[9];
   }
   last=f;lastAt=now;rateN++;
@@ -168,7 +169,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)stop('Tab h
 window.addEventListener('pagehide',()=>stop());
 $('export').onclick=()=>{
   const header='source,time_s,board_ms,raw_count,selected_travel_m,selected_speed_m_s,virtual_lean_deg,virtual_rate_deg_s,applied_pwm_percent,requested_force_N,limited_force_N,estimated_current_A,virtual_force_N,fault,requested_pwm_left_percent,requested_pwm_right_percent,voltage_left_V,voltage_right_V,predicted_right_current_A,predicted_wheel_force_N,measured_encoder_travel_m,measured_encoder_speed_m_s,modeled_shaft_torque_Nm,command_current_left_A,command_current_right_A,interval_peak_current_A,run_peak_current_A,model_current_limit_A,run_current_limit_exceeded,brake_estimate_left_A,brake_estimate_right_A,current_sample_basis,measured_motor_current_A,automatic_slowdown,headroom_policy,headroom_warning,headroom_warning_time_s,headroom_warning_speed_m_s,balance_assist_force_N,balance_assist_active,trajectory_enabled,trajectory_nominal_duration_s,trajectory_configured_distance_m,trajectory_virtual_time_s,trajectory_clock_rate,quintic_position_m,quintic_velocity_m_per_virtual_s,quintic_acceleration_m_per_virtual_s2,effective_lqr_position_ref_m,effective_lqr_velocity_ref_m_s,effective_ref_acceleration_diagnostic_m_s2,trajectory_completed';
-  const blob=new Blob([header+'\n'+history.map(row=>[simulation?'pc_predicted':feedback==='ideal'?'board_ideal':'board_encoder',...Array.from({length:header.split(',').length-1},(_,i)=>row[i]??'')].join(',')).join('\n')],{type:'text/csv'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=simulation?'rover-simulation.csv':'rover-hardware.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  const blob=new Blob([header+'\n'+history.map(row=>[simulation?'pc_predicted':feedback==='ideal'?'board_ideal':feedback==='emulation'?'board_unloaded_emulation':'board_encoder',...Array.from({length:header.split(',').length-1},(_,i)=>row[i]??'')].join(',')).join('\n')],{type:'text/csv'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=simulation?'rover-simulation.csv':'rover-hardware.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
 const ns='http://www.w3.org/2000/svg';
 function node(tag,attrs,text){const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);if(text)n.textContent=text;$('scene').append(n);return n;}
@@ -189,7 +190,7 @@ function draw(){
   line(x,py,tx,ty,{stroke:'var(--accent)','stroke-width':5,'stroke-linecap':'round'});node('circle',{cx:tx,cy:ty,r:8,fill:'var(--accent)'});
   const f=controllerActive()&&pendulum.time<forceUntil?force:0;
   if(f){const dx=Math.sign(f)*Math.min(65,15+Math.abs(f)*6);line(tx-dx,ty,tx,ty,{stroke:'var(--danger)','stroke-width':2});node('text',{x:tx-dx,y:ty-12,class:'view-label'},f.toFixed(1)+' N');}
-  node('text',{x:10,y:20,class:'view-label'},simulation?'Predicted travel + lean · no hardware output':last?(feedback==='ideal'?'Ideal state · physical motor output · encoder shown separately':'Travel follows encoder · virtual pendulum'):'Waiting for STM32 telemetry');
+  node('text',{x:10,y:20,class:'view-label'},simulation?'Predicted travel + lean · no hardware output':last?(feedback==='ideal'?'Ideal state · physical motor output · encoder shown separately':feedback==='emulation'?'Virtual loaded rover · real encoder tracks wheel motion':'Travel follows encoder · virtual pendulum'):'Waiting for STM32 telemetry');
 }
 function plot(id,col,title){
   const c=$(id),w=c.clientWidth,h=150,dpr=devicePixelRatio||1;c.width=w*dpr;c.height=h*dpr;const g=c.getContext('2d');g.scale(dpr,dpr);
@@ -267,7 +268,7 @@ function render(){
     values.measuredPosition=simulation?'Not connected':(v[0]-origin).toFixed(3);
     values.measuredSpeed=simulation?'Not connected':v[1].toFixed(3);
     values.torque=viewState&&controllerActive()&&fresh?viewState.v[5].toFixed(3):'Unavailable (stopped)';
-    values.availableForce=viewState&&controllerActive()&&fresh?viewState.v.slice(7,9).map(x=>x.toFixed(2)).join(' to '):'Unavailable';
+    values.availableForce=viewState&&controllerActive()&&fresh?(feedback==='emulation'?'Tracking target '+viewState.v[7].toFixed(3)+' m/s · speed error '+viewState.v[8].toFixed(3)+' m/s':viewState.v.slice(7,9).map(x=>x.toFixed(2)).join(' to ')):'Unavailable';
     values.physicalPWM=simulation?'None (simulation)':fresh?(last.flags&1?'STM32 active':'STM32 stopped'):'Unknown (stale)';
     values.requestedPWM=simulation?simState.command.slice(4,6).map(v=>(v*100).toFixed(2)).join(' / '):viewState?(viewState.v[6]*100).toFixed(2)+' / —':'Not reported';
     values.commandCurrent=simulation?(d?d.command_A.map(x=>x.toFixed(3)).join(' / '):'Not reported'):(fresh&&last.flags&1?v[5].toFixed(3)+' / -':'Unavailable');
@@ -280,7 +281,7 @@ function render(){
     for(const [id,value] of Object.entries(values))$(id).textContent=value;
   }
   if(!last)for(const [id] of metrics)$(id).textContent='—';
-  draw();plot('angle',5,simulation?'Predicted lean (°)':'Virtual lean (°)');plot('travel',3,simulation||feedback==='ideal'?'Predicted travel (m)':'Encoder travel (m)');
+  draw();plot('angle',5,simulation?'Predicted lean (°)':'Virtual lean (°)');plot('travel',3,simulation||feedback==='ideal'||feedback==='emulation'?'Predicted travel (m)':'Encoder travel (m)');
 }
 function acceptSimulation(s){
   if(switching)return;
@@ -347,14 +348,14 @@ $('headroomPolicy').onchange=guarded(async()=>{
 $('feedbackControls').hidden=simulation;
 $('feedbackMode').value=feedback;
 function describeFeedback(){
-  $('source').textContent=simulation?'PC simulation · no physical output':feedback==='ideal'?'STM32 controller · ideal state · physical motor output':'STM32 controller · encoder state · virtual pendulum';
-  $('position').previousElementSibling.textContent=feedback==='ideal'?'Predicted travel':'Encoder travel';
-  $('speed').previousElementSibling.textContent=feedback==='ideal'?'Predicted speed':'Encoder speed';
+  $('source').textContent=simulation?'PC simulation · no physical output':feedback==='ideal'?'STM32 controller · ideal state · physical motor output':feedback==='emulation'?'STM32 loaded-rover emulation · unloaded motor tracks wheel motion':'STM32 controller · encoder state · virtual pendulum';
+  $('position').previousElementSibling.textContent=feedback==='encoder'?'Encoder travel':'Predicted travel';
+  $('speed').previousElementSibling.textContent=feedback==='encoder'?'Encoder speed':'Predicted speed';
 }
 $('feedbackMode').onchange=guarded(()=>{
   if(mode){$('feedbackMode').value=feedback;throw Error('Stop before changing feedback');}
   const next=$('feedbackMode').value;
-  if(next!=='ideal'&&next!=='encoder')throw Error('Unknown feedback source');
+  if(next!=='ideal'&&next!=='encoder'&&next!=='emulation')throw Error('Unknown feedback source');
   stop('Feedback changed. Reset and re-enable before running.');
   feedback=next;viewState=null;boardState=null;history=[];elapsed=0;
   pendulum.reset(finiteInput('initial',-Infinity,Infinity));origin=last?last.v[0]:0;
@@ -370,14 +371,14 @@ $('sourceMode').onchange=guarded(async()=>{
   }catch(e){switching=false;$('feedbackControls').hidden=simulation;
 $('feedbackMode').value=feedback;
 function describeFeedback(){
-  $('source').textContent=simulation?'PC simulation · no physical output':feedback==='ideal'?'STM32 controller · ideal state · physical motor output':'STM32 controller · encoder state · virtual pendulum';
-  $('position').previousElementSibling.textContent=feedback==='ideal'?'Predicted travel':'Encoder travel';
-  $('speed').previousElementSibling.textContent=feedback==='ideal'?'Predicted speed':'Encoder speed';
+  $('source').textContent=simulation?'PC simulation · no physical output':feedback==='ideal'?'STM32 controller · ideal state · physical motor output':feedback==='emulation'?'STM32 loaded-rover emulation · unloaded motor tracks wheel motion':'STM32 controller · encoder state · virtual pendulum';
+  $('position').previousElementSibling.textContent=feedback==='encoder'?'Encoder travel':'Predicted travel';
+  $('speed').previousElementSibling.textContent=feedback==='encoder'?'Encoder speed':'Predicted speed';
 }
 $('feedbackMode').onchange=guarded(()=>{
   if(mode){$('feedbackMode').value=feedback;throw Error('Stop before changing feedback');}
   const next=$('feedbackMode').value;
-  if(next!=='ideal'&&next!=='encoder')throw Error('Unknown feedback source');
+  if(next!=='ideal'&&next!=='encoder'&&next!=='emulation')throw Error('Unknown feedback source');
   stop('Feedback changed. Reset and re-enable before running.');
   feedback=next;viewState=null;boardState=null;history=[];elapsed=0;
   pendulum.reset(finiteInput('initial',-Infinity,Infinity));origin=last?last.v[0]:0;
