@@ -17,6 +17,56 @@ For **PC simulation only**, the configurable supply voltage spans **8.0–12.7 V
 PC Simulation permits signed external **chassis disturbances of -100 to +100 N** for timed pushes or continuous wind. This is a testing-input range, not extra motor thrust and not a claim the modeled rover can recover. Motor force allocation and modeled current/voltage limits are unchanged. Hardware's virtual-pendulum disturbance input remains -20 to +20 N.
 
 
+## Effective trajectory reference derivative correction
+
+**What was wrong?** The quintic itself is correct. In the original experimental
+time warp, effective position was blended between the raw quintic target and
+the rover's live position, but velocity ignored the derivative of that blend.
+Acceleration omitted the changing virtual-clock rate and blending terms.
+
+For raw quintic position `q(tau)`, rover position `x(t)`, clock rate
+`a(t) = d(tau)/dt`, the **effective** position target is still
+
+```text
+p_eff = a*q + (1-a)*x
+```
+
+Its mathematically matching derivatives are
+
+```text
+v_eff = a^2*q_tau + (1-a)*x_dot + a_dot*(q-x)
+a_eff = a^3*q_tautau + 3*a*a_dot*q_tau + (1-a)*x_ddot
+        - 2*a_dot*x_dot + a_ddot*(q-x)
+```
+
+The new PC scheduler computes the derivatives analytically at each sample,
+uses simulated plant acceleration for `x_ddot`, and gradually transitions
+clock rate when lean/rate/saturation/headroom gates change. The dashboard
+shows raw quintic target separately from effective position, velocity
+and acceleration. At the virtual endpoint, healthy tracking retains the
+destination target rather than relaxing it toward current position.
+
+**Important:** The derivative equations are exact for a smooth, continuous
+`a(t)` and `x(t)`; the scheduler runs discretely with finite-rate control
+updates, so numerically estimated derivatives near abrupt threshold inputs
+still have discretization error. The reported acceleration is diagnostic:
+it does NOT become feedforward motor force or a fifth LQR state. During
+balance-priority inhibiting, the effective target is intentionally *not*
+the raw geometric path, so physical path-following accuracy can be sacrificed.
+The blending strategy and transition constants still require nonlinear
+closed-loop validation and final hardware-dependent tuning.
+
+Run the 8 dedicated regression tests:
+
+```powershell
+py -3 -m unittest discover -s pc-sim -p "test_time_warp.py" -v
+```
+
+Restart `OPEN_ROVER_DASHBOARD.cmd` after pulling to reload the Python server.
+Test Simulation with tracking OFF, then ON for a small 1 m movement and a
+moderate initial lean; monitor effective vs raw target, actual travel and
+saturation. No physical STM32 firmware or motor parameters changed.
+
 ## Optional balance-priority trajectory tracking — PC simulation experiment
 
 **This is an experimental dashboard feature, not final trajectory guidance.**
