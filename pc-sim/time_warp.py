@@ -117,8 +117,10 @@ class TimeWarpedTrajectory:
         target_rate = min(angle_factor, rate_factor)
         if saturation or headroom:
             target_rate = min(target_rate, 0.25)
-        if self.phase_s >= self.duration_s:
-            target_rate = 0.0
+        # At completion, hold the *final position target* while healthy.
+        # Rate still describes tracking authority/blend here: forcing it
+        # to zero would make the final target follow the rover instead of
+        # holding the destination. Balance guards can still reduce it.
 
         # Smooth second-order critical-damping response of the trajectory
         # clock to a changing guard. We cap |d(alpha)/dt| so trajectory
