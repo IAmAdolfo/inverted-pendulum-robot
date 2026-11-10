@@ -368,23 +368,7 @@ $('sourceMode').onchange=guarded(async()=>{
     if(simulation){if(simState)await simAction({action:'pause'});}
     else {switching=true;stop('Switching mode: motor stopped.');await disconnect();}
     switching=true;location.search='?mode='+next;
-  }catch(e){switching=false;$('feedbackControls').hidden=simulation;
-$('feedbackMode').value=feedback;
-function describeFeedback(){
-  $('source').textContent=simulation?'PC simulation · no physical output':feedback==='ideal'?'STM32 controller · ideal state · physical motor output':feedback==='emulation'?'STM32 loaded-rover emulation · unloaded motor tracks wheel motion':'STM32 controller · encoder state · virtual pendulum';
-  $('position').previousElementSibling.textContent=feedback==='encoder'?'Encoder travel':'Predicted travel';
-  $('speed').previousElementSibling.textContent=feedback==='encoder'?'Encoder speed':'Predicted speed';
-}
-$('feedbackMode').onchange=guarded(()=>{
-  if(mode){$('feedbackMode').value=feedback;throw Error('Stop before changing feedback');}
-  const next=$('feedbackMode').value;
-  if(next!=='ideal'&&next!=='encoder'&&next!=='emulation')throw Error('Unknown feedback source');
-  stop('Feedback changed. Reset and re-enable before running.');
-  feedback=next;viewState=null;boardState=null;history=[];elapsed=0;
-  pendulum.reset(finiteInput('initial',-Infinity,Infinity));origin=last?last.v[0]:0;
-  $('reviewed').checked=false;describeFeedback();
-});
-$('sourceMode').value=simulation?'simulation':'hardware';say(e.message);}
+  }catch(e){switching=false;$('sourceMode').value=simulation?'simulation':'hardware';say(e.message);}
   finally{$('sourceMode').disabled=false;}
 });
 $('rebuild').hidden=!simulation;$('rebuild').onclick=guarded(()=>simAction({action:'rebuild'}));
