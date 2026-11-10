@@ -178,7 +178,15 @@ class Simulation:
                 diagnostics['output_state']='post_control_brake_motion'
                 diagnostics['command_A']=[0,0]
 
-            return dict(trajectory=self.trajectory.snapshot().__dict__,balance_assist_active=self.balance_assist_active,balance_assist_ever=self.balance_assist_ever,
+            # Raw quintic derivatives are per unit VIRTUAL time, not per
+            # wall-clock second. Export separately from effective LQR refs.
+            raw_ref=self.trajectory.profile.evaluate(self.trajectory.phase_s)
+            return dict(trajectory_raw=dict(
+                position_m=raw_ref.position,
+                velocity_m_per_virtual_s=raw_ref.velocity,
+                acceleration_m_per_virtual_s2=raw_ref.acceleration,
+                configured_distance_m=self.trajectory.distance_m),
+                trajectory=self.trajectory.snapshot().__dict__,balance_assist_active=self.balance_assist_active,balance_assist_ever=self.balance_assist_ever,
                 balance_assist_force_N=self.balance_assist_force_N,balance_assist_reference_m=self.balance_assist_reference_m,
                 headroom_policy=self.headroom_policy,headroom_warning=self.headroom_warning,
                 headroom_warning_time=self.headroom_warning_time,headroom_warning_speed=self.headroom_warning_speed,
