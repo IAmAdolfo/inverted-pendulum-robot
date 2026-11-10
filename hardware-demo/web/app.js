@@ -213,6 +213,20 @@ function render(){
   $('push').disabled=$('wind').disabled=!controllerActive();
   if(simulation){
     const available=simState&&age<1000&&!simBusy&&!switching;
+    const tr=simState?.trajectory;
+    if(tr){
+      $('trajectoryStatus').textContent=tr.enabled?
+        'Virtual time '+tr.phase_s.toFixed(2)+' / '+tr.duration_s.toFixed(2)+
+        ' s · clock '+(tr.rate*100).toFixed(0)+'% · target '+
+        tr.position_ref_m.toFixed(3)+' m · target speed '+
+        tr.velocity_ref_m_s.toFixed(3)+' m/s'+
+        (tr.frozen_for_balance?' · BALANCE PRIORITY — phase nearly frozen':'')+
+        (tr.completed?' · trajectory complete':''):
+        'Trajectory disabled. Original stationary-position LQR reference.';
+      const editable=!!available&&!simState.running&&!simState.post_control&&!simState.building;
+      for(const id of ['trajectoryEnabled','trajectoryDistance','trajectoryDuration','trajectoryApply'])
+        $(id).disabled=!editable;
+    }
     $('headroomPolicy').disabled=!available||!!simState.running||!!simState.post_control;
     $('headroomStatus').textContent=simState.headroom_warning?
       'Threshold crossed at t='+simState.headroom_warning_time.toFixed(2)+' s, speed='+simState.headroom_warning_speed.toFixed(3)+' m/s. '+(simState.auto_stop?'Automatic stop engaged.':'LQR continued in diagnostic mode.'):
@@ -291,6 +305,13 @@ $('battery').max='12.7';
 $('force').min=simulation?'-100':'-20';
 $('force').max=simulation?'100':'20';
 $('headroomControls').hidden=!simulation;
+$('trajectoryControls').hidden=!simulation;
+$('trajectoryApply').onclick=guarded(async()=>{
+  if(!simulation)throw Error('Trajectory is PC simulation only');
+  const distance=finiteInput('trajectoryDistance',-20,20);
+  const duration=finiteInput('trajectoryDuration',1,120);
+  await simAction({action:'set_trajectory',enabled:$('trajectoryEnabled').checked,distance_m:distance,duration_s:duration});
+});
 $('headroomPolicy').onchange=guarded(async()=>{
   if(!simulation)throw Error('Headroom policy is PC simulation only');
   const policy=$('headroomPolicy').value;
