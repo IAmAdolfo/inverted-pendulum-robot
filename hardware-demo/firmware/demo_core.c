@@ -158,7 +158,7 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
     /* Persistently losing track disarms; a brief target transition is allowed. */
     s->tracking_error_s=(fabsf(pos_error)>0.25f || fabsf(speed_error)>0.50f)
         ?s->tracking_error_s+dt:0.0f;
-    if(s->tracking_error_s>0.25f) return ROVER_ERR_INPUT;
+    if(s->tracking_error_s>0.25f) return ROVER_BAD_SAMPLE;
     /* Conservative, provisional voltage PI; anti-windup and slew limiting. */
     float integral=fmaxf(-0.5f,fminf(0.5f,s->tracking_integral+0.6f*dt*speed_error));
     float v_request=DEMO_CONFIG.ke_V_s_rad*target/DEMO_CONFIG.radius_m
@@ -170,7 +170,7 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
        Braking transients and true winding current are NOT guaranteed limited. */
     float low=fmaxf(-0.20f,(emf-current_V)/s->battery);
     float high=fminf(0.20f,(emf+current_V)/s->battery);
-    if(low>high) return ROVER_ERR_INPUT;
+    if(low>high) return ROVER_BAD_SAMPLE;
     float desired=fmaxf(low,fminf(high,v_request/s->battery));
     float slew=0.35f*dt;
     float applied=fmaxf(s->applied-slew,fminf(s->applied+slew,desired));
