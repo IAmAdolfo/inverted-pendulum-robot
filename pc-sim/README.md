@@ -17,6 +17,51 @@ For **PC simulation only**, the configurable supply voltage spans **8.0–12.7 V
 PC Simulation permits signed external **chassis disturbances of -100 to +100 N** for timed pushes or continuous wind. This is a testing-input range, not extra motor thrust and not a claim the modeled rover can recover. Motor force allocation and modeled current/voltage limits are unchanged. Hardware's virtual-pendulum disturbance input remains -20 to +20 N.
 
 
+## Optional balance-priority trajectory tracking — PC simulation experiment
+
+**This is an experimental dashboard feature, not final trajectory guidance.**
+Open `OPEN_ROVER_DASHBOARD.cmd` → **Simulation**. Under
+**Position trajectory · Simulation only** check **Follow time-warped
+minimum-jerk trajectory**, enter signed displacement and nominal duration,
+then press **Apply trajectory & reset** and **Run controller**.
+
+- **Unchecked (default):** existing stationary-position balance controller.
+- **Checked:** the existing compiled C LQR receives a moving position/velocity
+  reference (no feedforward motor force). Model limits remain unchanged.
+- The virtual quintic clock normally progresses at up to one simulated
+  second per second. Larger pendulum lean, lean rate, *previous-step*
+  actuator saturation, or speed headroom warnings slow/freeze that clock,
+  while the LQR continues running every control tick.
+- Progress is not a deadline: an 8 s nominal trajectory can take longer
+  or never complete. The dashboard shows phase time, clock rate and the
+  effective reference. Tilt and rate thresholds are provisional.
+- When progress is inhibited, the **effective position reference** moves
+  toward the measured simulated position so that chasing a distant
+  waypoint is deprioritized. Thus the effective position reference is
+  NOT always the raw minimum-jerk path, and its displayed nominal
+  acceleration is NOT the exact derivative of the blended reference.
+- Applies to straight-line longitudinal position only. No yaw / wheel
+  differential commands / hardware STM32 path tracking are implemented.
+- Mode C's existing speed-opposing reference bias can coexist with this
+  experiment, but interaction and long-duration safety are **unvalidated**.
+- **STOP / PAUSE**, headroom policy, current feasibility checks and the
+  existing motor allocator remain independent. The simulator still uses
+  a simplified mass model, not the final rover configuration.
+
+Validate from the repository root:
+
+```powershell
+py -3 -m unittest discover -s pc-sim -p "test_time_warp.py" -v
+py -3 -m unittest discover -s pc-sim -p "test_minimum_jerk.py" -v
+```
+
+Compare checked versus unchecked at **small starting angles** initially
+(e.g. 0–1 degree) and try 0 m then 1 m displacements before a 5 m test.
+If the rover tilts excessively, saturates or leaves the model's safe
+operating assumptions, stop the experiment and investigate. This option
+does **not** automatically retune the LQR or validate the final hardware
+configuration, and nothing is sent to a connected motor.
+
 ## Standalone minimum-jerk trajectory generator (not yet tracking)
 
 From the **repository root**, double-click **RUN_MINIMUM_JERK.cmd** or run:

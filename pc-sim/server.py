@@ -13,6 +13,7 @@ import time
 import webbrowser
 from native import HERE, SOURCES, fingerprint, build
 from plant import advance, advance_after_control, GEOMETRY, motor, rhs
+from time_warp import TimeWarpedTrajectory
 from urllib.parse import urlsplit
 
 # This object connects the COMPILED C controller to the Python physical
@@ -24,7 +25,9 @@ class Simulation:
         self.lock=threading.RLock();self.stop=threading.Event()
         self.controller=controller;self.running=False;self.stale=False;self.building=False
         self.message='Ready. Press Run.';self.initial=1.0;self.battery=11.1
-        self.viewer=time.monotonic();self.headroom_policy='auto_stop';self.reset()
+        self.viewer=time.monotonic();self.headroom_policy='auto_stop'
+        self.trajectory=TimeWarpedTrajectory()
+        self.reset()
     def reset(self):
         self.running=False;self.x=[0,0,math.radians(self.initial),0];self.t=0
         self.command=[0.0]*9;self.status=0;self.fell=False
@@ -34,6 +37,7 @@ class Simulation:
         self.headroom_warning=False;self.headroom_warning_time=None;self.headroom_warning_speed=None
         self.balance_assist_active=False;self.balance_assist_ever=False
         self.balance_assist_force_N=0.0;self.balance_assist_reference_m=0.0
+        self.trajectory.reset()
         self.push=0;self.push_until=0;self.peak_current=0
         self.interval_peak_current=0;self.current_limit_exceeded=False
         self.trace=deque(maxlen=600);self.trace.append([0,0,self.initial])
@@ -77,6 +81,12 @@ class Simulation:
                 self.message=('Automatic' if self.auto_stop else 'Normal')+' slowdown complete; zero-PWM brake near rest. Simulation frozen.'
                 return
         else:
+            # Advance virtual trajectory clock once per controller sample.
+            # Keep LQR running even when trajectory progress is frozen.
+            # Previous allocator saturation acts as a rate-limiting diagnostic.
+            trajectory_ref=self.trajectory.step(
+                self.x,c['dt'],saturation=bool(self.command[8]),
+                headroom=self.controller.needs_early_stop(self.x[1],self.battery))
             if self.headroom_policy=='balance_aware':
                 # Simulation-only experiment: shift the position reference to
                 # request speed-opposing force, retaining the compiled C LQR,
@@ -97,9 +107,9 @@ class Simulation:
                 # With rover_lqr, K[0]*position_reference adds to force.
                 kp=self.controller.K[0]
                 self.balance_assist_reference_m=(self.balance_assist_force_N/kp if abs(kp)>1e-6 else 0.0)
-                reference=(self.balance_assist_reference_m,0,0,0)
+                reference=(trajectory_ref[0]+self.balance_assist_reference_m,trajectory_ref[1],0,0)
                 self.status,next_command=self.controller.step(self.x,self.battery,reference)
-            else:self.status,next_command=self.controller.step(self.x,self.battery)
+            else:self.status,next_command=self.controller.step(self.x,self.battery,trajectory_ref)
         if self.status:
             # Do not overwrite the last applied interval with a zero-voltage
             # calculation at the frozen state. Real MDD20A PWM=0 is BRAKE.
@@ -162,7 +172,7 @@ class Simulation:
                 diagnostics['output_state']='post_control_brake_motion'
                 diagnostics['command_A']=[0,0]
 
-            return dict(balance_assist_active=self.balance_assist_active,balance_assist_ever=self.balance_assist_ever,
+            return dict(trajectory=self.trajectory.snapshot().__dict__,balance_assist_active=self.balance_assist_active,balance_assist_ever=self.balance_assist_ever,
                 balance_assist_force_N=self.balance_assist_force_N,balance_assist_reference_m=self.balance_assist_reference_m,
                 headroom_policy=self.headroom_policy,headroom_warning=self.headroom_warning,
                 headroom_warning_time=self.headroom_warning_time,headroom_warning_speed=self.headroom_warning_speed,
@@ -175,6 +185,18 @@ class Simulation:
                 sources=[str(p) for p in SOURCES],initial=self.initial,battery=self.battery)
     def action(self,data):
         action=data.get('action')
+        if action=='set_trajectory':
+            enabled=data.get('enabled')
+            distance=float(data.get('distance_m',5.0))
+            duration=float(data.get('duration_s',8.0))
+            with self.lock:
+                if self.running or self.post_control or self.building or self.stopping:
+                    raise ValueError('Pause and reset before changing trajectory')
+                self.trajectory.configure(enabled,distance,duration)
+                self.reset()
+                self.message=('Time-warped position tracking enabled (simulation only).'
+                              if enabled else 'Trajectory tracking disabled; original balance reference.')
+            return
         if action=='set_headroom_policy':
             policy=data.get('policy')
             if policy not in ('auto_stop','warn_only','balance_aware'):raise ValueError('Unknown simulation headroom policy')
