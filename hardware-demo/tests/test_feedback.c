@@ -20,6 +20,7 @@ static void begin_stop(DemoCore *s,DemoFrame *t) {
 int main(void) {
     DemoCore s;DemoFrame t,c,state,cfg;
     demo_core_config(&cfg);assert((cfg.flags&3)==3);
+    assert((cfg.flags&32u)==32u); /* compiled Mode C hardware demo */
     assert(DEMO_CONFIG.max_force_N==0);
     RoverCommand out;float wheels[2]={0,0};
     assert(rover_force_to_pwm(&DEMO_CONFIG,1000,wheels,12,&out)==ROVER_OK);
@@ -166,6 +167,7 @@ int main(void) {
     assert(s.mode==3);
     assert(s.balance_assist_force_N<0.0f);
     assert(s.balance_assist_force_N>=-20.0f);
+    assert((t.flags&64u)!=0u); /* board reports Mode C bias active */
     assert(fabsf(s.balance_assist_reference_m-
                  s.balance_assist_force_N/DEMO_CONFIG.K[0])<1e-6f);
     /* STOP must clear the filtered bias; it may not survive rearm. */
