@@ -9,8 +9,10 @@ for(const [id,label,unit] of metrics){const box=document.createElement('div');bo
 let port=null,reader=null,writer=null,reading=null,parser=new Parser(),last=null,config=null,lastAt=0;
 let feedback='encoder',boardState=null,viewState=null;
 const controllerActive=()=>mode===1||mode===3||mode===4;
-const displayedPosition=()=>viewState?viewState.v[3]:(last?last.v[0]-origin:0);
-const displayedSpeed=()=>viewState?viewState.v[4]:(last?last.v[1]:0);
+// Only ideal feedback displays modeled travel. Encoder feedback stays live after STOP.
+const useIdealView=()=>feedback==='ideal'&&!!viewState;
+const displayedPosition=()=>useIdealView()?viewState.v[3]:(last?last.v[0]-origin:0);
+const displayedSpeed=()=>useIdealView()?viewState.v[4]:(last?last.v[1]:0);
 let mode=0,jog=0,origin=0,battery=11.1,pendulum=new Pendulum(),force=0,forceUntil=0;
 let history=[],elapsed=0,pending=null,writing=false,connecting=false,disconnecting=false,runAt=0,boardArmed=false;
 let rateN=0,rateAt=performance.now(),rate=0;
@@ -214,7 +216,8 @@ function render(){
     const modeC=!!(config?.flags&32);
     $('hardwareModeC').textContent=!config?
       'Connect STM32 to check Mode C firmware capability.':
-      !modeC?'This board firmware does not advertise Mode C. Flash the updated controller-profile ELF with motor power off.':
+      !(config.flags&2)?'Bench/monitor firmware: balancing is disabled. Verify the encoder by hand with motor power disconnected.':
+      !modeC?'This controller firmware does not advertise Mode C.':
       !last?'STM32 Mode C demo compiled in; waiting for encoder telemetry.':
       (last.flags&64)?'STM32 Mode C active: filtered virtual speed-opposing reference bias. Physical motor current is not measured.':
       'STM32 Mode C enabled in firmware; bias currently inactive. Existing encoder headroom stop remains active.';
@@ -241,11 +244,11 @@ function render(){
       for(const id of ['trajectoryEnabled','trajectoryDistance','trajectoryDuration','trajectoryApply'])
         $(id).disabled=!editable;
     }
-    $('headroomPolicy').disabled=!available||!!simState.running||!!simState.post_control;
-    $('headroomStatus').textContent=simState.headroom_warning?
+    $('headroomPolicy').disabled=!available||!!simState?.running||!!simState?.post_control;
+    $('headroomStatus').textContent=simState?.headroom_warning?
       'Threshold crossed at t='+simState.headroom_warning_time.toFixed(2)+' s, speed='+simState.headroom_warning_speed.toFixed(3)+' m/s. '+(simState.auto_stop?'Automatic stop engaged.':'LQR continued in diagnostic mode.'):
       'Headroom threshold not crossed in this run.';
-    if(simState.headroom_policy==='balance_aware')$('headroomStatus').textContent+=' Mode C bias: '+(simState.balance_assist_force_N??0).toFixed(2)+' N; '+(simState.balance_assist_active?'active':'inactive')+'.';
+    if(simState?.headroom_policy==='balance_aware')$('headroomStatus').textContent+=' Mode C bias: '+(simState.balance_assist_force_N??0).toFixed(2)+' N; '+(simState.balance_assist_active?'active':'inactive')+'.';
     $('status').textContent=!simState?'Simulation unavailable':age>=1000?'Simulation telemetry stale':simState.running?(simState.post_control?'Post-control motion':simState.stopping?'Simulation slowing':'Simulation running'):'Simulation paused';
     $('age').textContent='All values predicted · no STM32 / motor connection';
     $('run').disabled=!available||simState.running||simState.stale||simState.fell||!!simState.status||!!simState.auto_stop||!!simState.post_control;

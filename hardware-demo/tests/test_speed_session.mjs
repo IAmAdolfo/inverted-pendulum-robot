@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {SpeedSession} from '../web/speed_session.js';
+import {decode} from '../web/model.js';
+const cfg={type:3,flags:128,v:[.002,.003,60,20,.25,15,100,.01,0,1]};
+const frame=(seq,flags=2)=>({type:2,seq,ms:seq*10,count:seq,v:[0,.1,0,0,.1,0,12,1920,.0485,.01],flags});
+const s=new SpeedSession();assert.throws(()=>s.start(0,true));s.sample(cfg,0);s.sample(frame(1),10);
+assert.equal(decode(s.packet(10)).flags,0);assert.throws(()=>s.start(10,false));
+for(const v of [-1,61,NaN,Infinity])assert.throws(()=>s.setTarget(v));
+s.setTarget(30);s.start(10,true);assert.equal(decode(s.packet(10)).flags,6);assert.equal(decode(s.packet(10)).v[3],30);
+s.sample(frame(2,3),20);s.setTarget(50);assert.equal(decode(s.packet(20)).v[3],50);
+s.sample(frame(3),30);assert.equal(s.active,false);assert.equal(decode(s.packet(30)).flags,0);
+s.start(30,true);s.tick(131);assert.equal(s.active,false);
+s.sample(frame(4),140);s.start(140,true);s.sample({...frame(5,3),ms:110},150);assert.equal(s.active,false);
+s.sample(frame(6,2|(19<<8)),160);assert.throws(()=>s.start(160,true));assert.match(s.message,/stalled/);
+s.sample(frame(7),170);s.start(170,true);s.sample(frame(1),180);assert.equal(s.config,null);assert.equal(s.active,false);
+s.sample({...cfg,flags:31},190);assert.equal(s.config,null);assert.equal(decode(s.packet(190)).flags,0);
+console.log('Speed page: capability lock, explicit arm, target limits, STOP, timeout, gap, fault and restart tests passed');

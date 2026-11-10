@@ -44,7 +44,7 @@ assert.equal(sim.element('requestedPWM').textContent,'2.00 / 2.00');
 assert.equal(sim.element('commissioning').hidden,true);
 sim.element('run').onclick();await new Promise(r=>setTimeout(r,20));sim.render();
 assert.equal(sim.element('run').disabled,true);assert(sim.requests.some(r=>r.options?.body?.includes('run')));
-sim.element('stop').onclick();await new Promise(r=>setTimeout(r,20));
+sim.element('stop').onclick();await new Promise(r=>setTimeout(r,20));sim.render();
 assert.equal(s.running,false);
 assert.equal(sim.element('headroomControls').hidden,false);
 assert.equal(sim.element('headroomPolicy').disabled,false);
@@ -86,6 +86,13 @@ hw.api.sample({type:4,seq:3,ms:120,flags:4,v:[.01,0,0,.0001,0,0,0,-20,20,.02]});
 hw.api.sample({type:2,seq:3,ms:120,count:1921,flags:2,v:[.3048,0,0,0,0,0,11.1,1920,.0485,.01]});
 assert.equal(hw.api.command()[12],0); // gap must send STOP, never simulate travel
 hw.render();assert.equal(hw.element('position').textContent,'0.000');
+// A stale virtual state must not freeze measured readings after STOP.
+hw.api.sample({type:2,seq:4,ms:130,count:2000,flags:2,v:[.4047,-.2,0,0,0,0,11.1,1920,.0485,.01]});
+hw.render();
+assert.equal(hw.element('position').textContent,'0.100');
+assert.equal(hw.element('speed').textContent,'-0.200');
+assert.ok(Math.abs(hw.api.history.at(-1)[3]-.1)<1e-9);
+assert.equal(hw.api.history.at(-1)[4],-.2);
 console.log('Hardware sample rendering, arm checks and telemetry-gap STOP passed');
 sim.element('sourceMode').value='hardware';sim.element('sourceMode').onchange();
 await new Promise(r=>setTimeout(r,20));assert.equal(sim.context.location.search,'?mode=hardware');
@@ -96,9 +103,12 @@ assert.equal(hw.element('position').textContent,'—');
 console.log('Mode switches pause/disconnect and clear hardware telemetry passed');
 const pulse = await dashboard('hardware');
 const cfg = {type:3,count:1000,v:[-50,-65,-448,-130,.25,10,.26,.01,1.375,4]};
-pulse.api.sample(cfg);
+pulse.api.sample({...cfg,flags:1});
 pulse.api.sample({type:2,seq:1,ms:10,count:0,flags:2,v:[0,0,0,0,0,0,12,1920,.0485,.01]});
 pulse.element('reviewed').checked=true;pulse.render();
+assert.equal(pulse.element('run').disabled,true);
+assert.equal(pulse.element('jogRight').disabled,false);
+assert.match(pulse.element('hardwareModeC').textContent,/balancing is disabled/);
 assert.equal(pulse.element('jogRight').textContent,'+10% pulse · 200 ms');
 for(const [id,expected] of [['jogRight',.1],['jogLeft',-.1]]) {
   pulse.element(id).onclick();
@@ -173,7 +183,7 @@ assert.equal(diagnosticUI.element('brakeCurrent').textContent,'6.960 / 6.960');
 assert.equal(diagnosticUI.element('measuredCurrent').textContent,'Not connected');
 assert.match(diagnosticUI.element('currentWarning').textContent,/Fault: state frozen/);
 assert.match(diagnosticUI.element('currentWarning').textContent,/exceeded/);
-assert.equal(diagnosticUI.api.history.at(-1).at(-3),'fault_brake_preview');
+assert.equal(diagnosticUI.api.history.at(-1)[30],'fault_brake_preview');
 console.log('Current diagnostics, brake preview and same-time fault CSV sample passed');
 
 const slowdown=await dashboard('hardware');

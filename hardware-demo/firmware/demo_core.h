@@ -18,6 +18,8 @@ typedef struct {
     RoverEncoder enc;
     RoverCommand cmd, virtual_cmd;
     float virtual_applied;
+    float speed_target_rpm,speed_ref_rpm,speed_integral,speed_elapsed_s;
+    float speed_wrong_s,speed_stall_s;
     uint32_t tick, seq, accepted_seq, echo_ms, jog_start;
     float velocity, theta, omega, battery, reference, applied, jog, disturbance;
     /* PC Mode C-style balance-aware speed bias, active in board modes 3/4. */

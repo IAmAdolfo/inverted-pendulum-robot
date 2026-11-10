@@ -39,6 +39,8 @@ void demo_core_stop(DemoCore *s,unsigned fault) {
     s->mode=0;s->applied=0;s->virtual_applied=0;s->fault=fault;s->stop_seen=false;s->disturbance=0;
     s->balance_assist_force_N=0;s->balance_assist_reference_m=0;
     memset(&s->cmd,0,sizeof(s->cmd));
+    s->speed_target_rpm=s->speed_ref_rpm=s->speed_integral=s->speed_elapsed_s=0;
+    s->speed_wrong_s=s->speed_stall_s=0;
 }
 void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
     if(f->type!=1)return;
@@ -49,15 +51,21 @@ void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
        Never run closed-loop control without verified encoder feedback. */
     if(f->flags!=2) { demo_core_stop(s,7);return; }
 #endif
+#if defined(DEMO_SPEED_TEST) && DEMO_SPEED_TEST
+    if(f->flags!=6) { demo_core_stop(s,7);return; }
+#else
+    if(f->flags==6) { demo_core_stop(s,7);return; }
+#endif
     /* Echo the latest board seq/time: old buffered packets cannot renew the
        watchdog. Sequence comparison is modular across uint32 wrap. */
-    if((f->flags!=1&&f->flags!=2&&f->flags!=3&&f->flags!=4&&f->flags!=5)||s->seq-f->seq>5u||now-f->ms>DEMO_TIMEOUT_MS)return;
+    if((f->flags!=1&&f->flags!=2&&f->flags!=3&&f->flags!=4&&f->flags!=5&&f->flags!=6)||s->seq-f->seq>5u||now-f->ms>DEMO_TIMEOUT_MS)return;
     if(s->have_reply && (f->seq-s->accepted_seq==0 || f->seq-s->accepted_seq>=0x80000000u))return;
     s->have_reply=true;s->accepted_seq=f->seq;s->echo_ms=f->ms;
     for(unsigned i=0;i<6;i++)if(!isfinite(f->v[i])) { demo_core_stop(s,4);return; }
     if((DEMO_CONFIG.max_angle_rad>0 && fabsf(f->v[0])>DEMO_CONFIG.max_angle_rad) || fabsf(f->v[1])>20 ||
        f->v[2]<DEMO_CONFIG.battery_min_V || f->v[2]>DEMO_CONFIG.battery_max_V ||
        (f->flags<=2 && fabsf(f->v[3]-s->enc.position_m)>2) || fabsf(f->v[4])>DEMO_JOG_DUTY+0.000001f || fabsf(f->v[5])>20) { demo_core_stop(s,4);return; }
+    if(f->flags==6 && (f->v[3]<0 || f->v[3]>60)) {demo_core_stop(s,4);return;}
     if(!DEMO_MOTOR_ALLOWED) { demo_core_stop(s,7);return; }
     if(f->flags==5 && s->mode!=5) {
         if(s->mode!=1 && s->mode!=3 && s->mode!=4)return; /* Never arm from STOP/jog. */
@@ -70,7 +78,7 @@ void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
         if(!s->stop_seen)return; /* Faults require STOP before a new Run. */
         s->auto_stopping=false;s->balance_failed=false;s->virtual_applied=0;memset(&s->virtual_cmd,0,sizeof(s->virtual_cmd));s->fault=0;s->mode=f->flags;s->stop_seen=false;s->jog_start=now;
         s->balance_assist_force_N=0;s->balance_assist_reference_m=0;
-        if(s->mode>=3) {
+        if(s->mode==3 || s->mode==4) {
             s->reference=s->enc.position_m;
             demo_dynamics_reset(&s->dynamics,f->v[0],s->velocity);
         }
@@ -82,6 +90,36 @@ void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
     s->theta=f->v[0];s->omega=f->v[1];s->battery=f->v[2];
     if(s->mode<=2)s->reference=f->v[3];
     s->jog=f->v[4];s->disturbance=f->v[5];
+    if(s->mode==6)s->speed_target_rpm=f->v[3];
+}
+/* Single unloaded motor: forward-only PI, no rover force allocation or virtual lean.
+ * Provisional gains, not a hardware stability claim. PWM/time bounds do not regulate current. */
+static void speed_output(DemoCore *s,float dt) {
+    const float rpm=s->velocity*60.0f/(6.28318530718f*DEMO_CONFIG.radius_m);
+    const float raw_rpm=s->enc.velocity_m_s*60.0f/(6.28318530718f*DEMO_CONFIG.radius_m);
+    s->speed_elapsed_s+=dt;
+    if(s->speed_elapsed_s>=15.0f) {demo_core_stop(s,0);return;}
+    if(fabsf(raw_rpm)>100.0f) {demo_core_stop(s,17);return;}
+    s->speed_wrong_s=raw_rpm < -5.0f?s->speed_wrong_s+dt:0;
+    if(s->speed_wrong_s>=.15f) {demo_core_stop(s,18);return;}
+    float change=fmaxf(-20.0f*dt,fminf(20.0f*dt,s->speed_target_rpm-s->speed_ref_rpm));
+    s->speed_ref_rpm+=change;
+    float error=s->speed_ref_rpm-rpm;
+    float ff=DEMO_CONFIG.ke_V_s_rad*s->speed_ref_rpm*(6.28318530718f/60.0f)/s->battery;
+    float candidate=fmaxf(-.10f,fminf(.10f,s->speed_integral+.003f*error*dt));
+    float proposed=ff+.002f*error+candidate;
+    float lo=fmaxf(0,s->applied-.25f*dt),hi=fminf(.25f,s->applied+.25f*dt);
+    /* Conditional integration includes slew saturation, not only the PWM ceiling. */
+    if((proposed>=lo && proposed<=hi)||(proposed>hi && error<0)||(proposed<lo && error>0))
+        s->speed_integral=candidate;
+    if(s->speed_target_rpm==0)s->speed_integral=0;
+    float duty=ff+.002f*error+s->speed_integral;
+    if(s->speed_ref_rpm==0)duty=0;
+    s->applied=fmaxf(lo,fminf(hi,duty));
+    s->speed_stall_s=(s->speed_ref_rpm>=15 && rpm<2 && s->applied>.05f)?s->speed_stall_s+dt:0;
+    if(s->speed_stall_s>=.75f) {demo_core_stop(s,19);return;}
+    memset(&s->cmd,0,sizeof(s->cmd));
+    s->cmd.duty[0]=s->applied;s->cmd.voltage_V[0]=s->applied*s->battery;
 }
 static void begin_failed_balance(DemoCore *s) {
     s->balance_failed=true;s->auto_stopping=true;s->stopping_source=s->mode;s->mode=5;
@@ -160,7 +198,9 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
             memset(&s->normal_stop,0,sizeof(s->normal_stop));s->disturbance=0;
         }
     }
-    if(s->mode==5) {
+    if(s->mode==6) {
+        speed_output(s,dt);
+    } else if(s->mode==5) {
         /* Freeze virtual state when balancing ends. Physical slowing continues. */
         s->virtual_applied=0;slowdown_output(s,dt);
     } else if(s->mode==2) {
@@ -212,7 +252,7 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
 void demo_core_config(DemoFrame *out) {
     memset(out,0,sizeof(*out));out->type=3;
     out->flags=1u; /* capability: board state and selectable feedback */
-#if DEMO_MOTOR_ALLOWED && !(defined(DEMO_SCOPE_TEST) && DEMO_SCOPE_TEST)
+#if DEMO_MOTOR_ALLOWED && !(defined(DEMO_SCOPE_TEST) && DEMO_SCOPE_TEST) && !(defined(DEMO_SPEED_TEST) && DEMO_SPEED_TEST)
     out->flags|=30u; /* controller modes enabled in this build */
     out->flags|=32u; /* new Mode C speed bias built into STM32 virtual demo */
 #endif
@@ -222,6 +262,12 @@ void demo_core_config(DemoFrame *out) {
     out->v[4]=DEMO_CONFIG.max_duty;out->v[5]=DEMO_CONFIG.max_force_N;
     out->v[6]=DEMO_CONFIG.max_angle_rad;out->v[7]=DEMO_CONFIG.sample_s;
     out->v[8]=DEMO_CONFIG.model_current_limit_A;out->v[9]=(float)(DEMO_CONFIG.motors[0]+DEMO_CONFIG.motors[1]);
+#if defined(DEMO_SPEED_TEST) && DEMO_SPEED_TEST
+    out->flags=128u;out->count=0;
+    /* Dedicated speed page: kp,ki,maxRPM,rampRPM/s,dutyCap,runSeconds,overspeedRPM,dt. */
+    float cfg[10]={.002f,.003f,60,20,.25f,15,100,.01f,0,1};
+    memcpy(out->v,cfg,sizeof(cfg));
+#endif
 }
 
 void demo_core_state(const DemoCore *s,DemoFrame *out) {
@@ -233,4 +279,9 @@ void demo_core_state(const DemoCore *s,DemoFrame *out) {
     out->v[5]=s->cmd.current_A[0]*DEMO_CONFIG.kt_Nm_A-DEMO_CONFIG.viscous_Nm_s_rad*speed/DEMO_CONFIG.radius_m;
     out->v[6]=s->cmd.duty[0];out->v[7]=s->cmd.feasible_min_N;out->v[8]=s->cmd.feasible_max_N;
     out->v[9]=s->dynamics.time;
+#if defined(DEMO_SPEED_TEST) && DEMO_SPEED_TEST
+    out->v[0]=s->speed_target_rpm;out->v[1]=s->speed_ref_rpm;
+    out->v[2]=s->velocity*60/(6.28318530718f*DEMO_CONFIG.radius_m);
+    out->v[3]=s->speed_integral;out->v[4]=s->speed_elapsed_s;
+#endif
 }
