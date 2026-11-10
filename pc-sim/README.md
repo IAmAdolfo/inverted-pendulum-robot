@@ -17,86 +17,61 @@ For **PC simulation only**, the configurable supply voltage spans **8.0–12.7 V
 PC Simulation permits signed external **chassis disturbances of -100 to +100 N** for timed pushes or continuous wind. This is a testing-input range, not extra motor thrust and not a claim the modeled rover can recover. Motor force allocation and modeled current/voltage limits are unchanged. Hardware's virtual-pendulum disturbance input remains -20 to +20 N.
 
 
-## Minimum-jerk and virtual-clock CSV telemetry
+## Experimental PR #18: smoother time-warp reference manager
 
-**Simulation** → **Download telemetry (CSV)** now appends the following
-columns to `rover-simulation.csv`:
+**Why revise it?** PR #18 initially made the effective position
+`p_eff = alpha*q + (1-alpha)*x` and differentiated the blended expression
+analytically. Although those derivatives were mathematically correct,
+the resulting `alpha_dot * (q-x)` term could cause large abrupt LQR
+velocity references whenever the rover lagged behind the quintic.
+A recorded -15-degree simulation experiment looked substantially worse
+than the prior implementation. That is not proof of causation, but
+provides a concrete reason to test a less coupled approach.
 
-- `trajectory_enabled`, `trajectory_nominal_duration_s`,
-  `trajectory_configured_distance_m`: settings for reproducible comparisons
-- `trajectory_virtual_time_s`, `trajectory_clock_rate`:
-  elapsed quintic phase and its virtual-clock multiplier
-- `quintic_position_m`, `quintic_velocity_m_per_virtual_s`,
-  `quintic_acceleration_m_per_virtual_s2`: **raw quintic curve evaluated
-  at the current warped phase**; velocity and acceleration are derivatives
-  with respect to *virtual* time, not physical seconds
-- `effective_lqr_position_ref_m`, `effective_lqr_velocity_ref_m_s`,
-  `effective_ref_acceleration_diagnostic_m_s2`: effective LQR reference
-  and diagnostic acceleration from the currently checked-out simulation
-  branch; no acceleration feedforward is applied
-- `trajectory_completed`: virtual clock has reached nominal phase duration
+The revised experimental implementation uses three distinct operations:
 
-The existing `time_s` column is actual **simulated time**, not the
-time-warped phase. For physically timed comparison, use `time_s` on
-the horizontal axis, and compare actual position `selected_travel_m`
-to `effective_lqr_position_ref_m` and `quintic_position_m`.
-The latter can differ intentionally when balance is prioritized.
+1. **Clock scheduler:** `tau_dot = alpha` slows/freezes raw quintic
+   progress when lean, lean rate, saturation or headroom is concerning.
+2. **Tracking authority:** a separate, smoothed weight selects a
+   balance-prioritized *target* between raw quintic position and actual
+   simulated rover position. Weight and clock speed are different states.
+3. **Reference manager:** generates a bounded-acceleration, bounded-jerk
+   velocity reference and *integrates it* to obtain effective position.
+   This means reported velocity and acceleration agree with the
+   successive effective position updates rather than inserting a large
+   instantaneous `alpha_dot*(q-x)` command.
 
-**CSV sample rate** currently depends on dashboard polling, not every
-100 Hz controller tick. Exported samples and requested/limited force
-may miss short peaks; this is not a hardware current measurement.
-Hardware-mode CSV includes the same column headers but leaves the
-trajectory fields blank because this feature is PC simulation only.
+The **raw** quintic's physical-time derivatives are computed using
+`q_dot = q_tau*alpha` and
+`q_ddot = q_tautau*alpha² + q_tau*alpha_dot`.
+These are distinct from the **effective LQR reference**, which may
+intentionally deviate from the quintic to prioritize balancing.
 
-## Effective trajectory reference derivative correction
+**Provisional software-only constants**: effective reference target
+speed 0.8 m/s, acceleration 0.6 m/s² and jerk 2.0 m/s³, plus separate
+clock/weight filtering. A small speed overshoot is possible because
+jerk continuity is prioritized. These are NOT physically safe motor
+limits and should be tuned after the real chassis parameters are known.
+The motor current/voltage allocator and LQR gains remain unchanged.
 
-**What was wrong?** The quintic itself is correct. In the original experimental
-time warp, effective position was blended between the raw quintic target and
-the rover's live position, but velocity ignored the derivative of that blend.
-Acceleration omitted the changing virtual-clock rate and blending terms.
+**Still unproven**: closed-loop tracking stability and performance.
+Balance-priority target interpolation is an experimental engineering
+policy, not a safety proof. Raw/effective references can still be
+very different; holding the final waypoint is a performance goal, not
+guaranteed in the presence of sustained balance instability.
 
-For raw quintic position `q(tau)`, rover position `x(t)`, clock rate
-`a(t) = d(tau)/dt`, the **effective** position target is still
-
-```text
-p_eff = a*q + (1-a)*x
-```
-
-Its mathematically matching derivatives are
-
-```text
-v_eff = a^2*q_tau + (1-a)*x_dot + a_dot*(q-x)
-a_eff = a^3*q_tautau + 3*a*a_dot*q_tau + (1-a)*x_ddot
-        - 2*a_dot*x_dot + a_ddot*(q-x)
-```
-
-The new PC scheduler computes the derivatives analytically at each sample,
-uses simulated plant acceleration for `x_ddot`, and gradually transitions
-clock rate when lean/rate/saturation/headroom gates change. The dashboard
-shows raw quintic target separately from effective position, velocity
-and acceleration. At the virtual endpoint, healthy tracking retains the
-destination target rather than relaxing it toward current position.
-
-**Important:** The derivative equations are exact for a smooth, continuous
-`a(t)` and `x(t)`; the scheduler runs discretely with finite-rate control
-updates, so numerically estimated derivatives near abrupt threshold inputs
-still have discretization error. The reported acceleration is diagnostic:
-it does NOT become feedforward motor force or a fifth LQR state. During
-balance-priority inhibiting, the effective target is intentionally *not*
-the raw geometric path, so physical path-following accuracy can be sacrificed.
-The blending strategy and transition constants still require nonlinear
-closed-loop validation and final hardware-dependent tuning.
-
-Run the 8 dedicated regression tests:
+From the repository root run:
 
 ```powershell
 py -3 -m unittest discover -s pc-sim -p "test_time_warp.py" -v
+py -3 -m unittest discover -s pc-sim -p "test_minimum_jerk.py" -v
 ```
 
-Restart `OPEN_ROVER_DASHBOARD.cmd` after pulling to reload the Python server.
-Test Simulation with tracking OFF, then ON for a small 1 m movement and a
-moderate initial lean; monitor effective vs raw target, actual travel and
-saturation. No physical STM32 firmware or motor parameters changed.
+Restart `OPEN_ROVER_DASHBOARD.cmd` after switching branches. Compare
+with **exactly identical** trajectory distance/time, lean, battery and
+headroom policy. Export telemetry and inspect peak force, force changes,
+angle, tracking error, phase progression and saturation. These are PC
+simulation experiments only—do not use physical motors.
 
 ## Optional balance-priority trajectory tracking — PC simulation experiment
 
