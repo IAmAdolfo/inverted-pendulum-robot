@@ -179,6 +179,17 @@ int main(void) {
     c=command(&t,3,0);demo_core_receive(&s,&c,30);
     demo_core_tick(&s,0,30,&t);
     assert(s.mode==3 && fabsf(s.balance_assist_force_N)<1e-5f);
+    /* Controller demo ends a large VIRTUAL lean before the 90 degree
+       horizontal plant limit. The emergency/normal-stop mechanisms stay
+       independent of this simulation-only cutoff. */
+    arm(&s,&t,3);
+    s.dynamics.x[2]=.62f; /* about 35.5 degrees */
+    c=command(&t,3,0);demo_core_receive(&s,&c,30);
+    demo_core_tick(&s,0,30,&t);
+    assert(s.mode==5 && s.balance_failed && s.auto_stopping);
+    assert(s.balance_assist_force_N==0.0f);
+    c=command(&t,0,0);demo_core_receive(&s,&c,31);
+    assert(s.mode==0 && s.applied==0.0f);
     /* A fallen pendulum freezes at horizontal and cannot keep balancing. */
     for(unsigned mode=3;mode<=4;mode++)for(int sign=-1;sign<=1;sign+=2) {
         arm(&s,&t,mode);s.dynamics.x[2]=sign*1.56f;s.dynamics.x[3]=sign*5.0f;
