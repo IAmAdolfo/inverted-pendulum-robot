@@ -1,3 +1,40 @@
+# Experimental unloaded-motor loaded-rover emulation (branch: unloaded-motor-emulation)
+
+This branch adds a third **Hardware → State feedback** setting called
+**Unloaded motor · emulate loaded rover motion**. It is separate from Ideal
+and Encoder. The virtual coupled-rover model and LQR generate target wheel
+position/velocity; a provisional onboard PI motor tracker adjusts PWM using
+the *actual encoder*. The displayed virtual rover is a model prediction;
+measured encoder travel and speed remain visible separately. The physical
+motor's winding current and loaded mechanical torque are NOT reproduced.
+
+**Do not flash or power-test this experimental firmware yet without validating
+the new host tests, a successful MCU build, motor direction, a current-limited
+bench supply and an independently accessible power cutoff.** These changes
+were authored remotely and have not been compiled or bench validated. Model
+current estimates do not enforce an actual physical current bound, and
+MDD20A PWM=0 is braking.
+
+For review and software-only validation from the repository root:
+
+```powershell
+git switch unloaded-motor-emulation
+py -3 hardware-demo/tests/run_host_tests.py
+node hardware-demo/tests/test_dashboard.mjs
+node hardware-demo/tests/test_model.mjs
+powershell -NoProfile -ExecutionPolicy Bypass -File .\hardware-demo\build.ps1 -Profile controller
+```
+
+The firmware advertises capability bit 64 in configuration and selects
+protocol command mode 7 only when that capability is present. The provisional
+motor tracker caps commanded magnitude to 20% duty, uses a model-derived
+current-voltage envelope, slews duty at 0.35/s when feasible, and faults after
+0.25 s of excessive tracking error (>0.25 m position or >0.50 m/s speed).
+Those are uncalibrated preliminary values and do **not** ensure safe current
+or stability. The STM32 retains heartbeat, encoder plausibility, physical
+headroom stop, tilt cutoff, and USER button STOP logic.
+
+---
 # Mode C STM32 TA bench demonstration (one physical motor)
 
 For the new **Mode C speed-opposing balance reference** and one-click
