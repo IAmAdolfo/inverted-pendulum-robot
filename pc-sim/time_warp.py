@@ -114,14 +114,16 @@ class TimeWarpedTrajectory:
         velocity. Effective acceleration is the actual discrete change of
         velocity per time step, so the signals remain consistent.
         """
-        if not self.enabled:
-            return (0.0, 0.0, 0.0, 0.0)
+        # Validate inputs even with trajectory tracking disabled. Otherwise
+        # an invalid controller interval would silently pass this interface.
         if not math.isfinite(dt) or dt <= 0:
             raise ValueError("Invalid controller sample time")
         if len(x) < 4 or not all(math.isfinite(z) for z in x[:4]):
             raise ValueError("Invalid rover state")
         if not math.isfinite(base_acceleration_m_s2):
             raise ValueError("Invalid simulated base acceleration")
+        if not self.enabled:
+            return (0.0, 0.0, 0.0, 0.0)
 
         lean = abs(math.degrees(x[2]))
         lean_rate = abs(math.degrees(x[3]))
