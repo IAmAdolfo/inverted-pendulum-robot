@@ -38,6 +38,8 @@ bool demo_core_init(DemoCore *s,uint32_t count,uint32_t ms) {
 void demo_core_stop(DemoCore *s,unsigned fault) {
     s->mode=0;s->applied=0;s->virtual_applied=0;s->fault=fault;s->stop_seen=false;s->disturbance=0;
     s->balance_assist_force_N=0;s->balance_assist_reference_m=0;
+    s->tracking_integral=s->tracking_error_s=s->tracking_target_m_s=0;
+    s->tracking_pos_error_m=s->tracking_speed_error_m_s=0;
     memset(&s->cmd,0,sizeof(s->cmd));
 }
 void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
@@ -51,7 +53,7 @@ void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
 #endif
     /* Echo the latest board seq/time: old buffered packets cannot renew the
        watchdog. Sequence comparison is modular across uint32 wrap. */
-    if((f->flags!=1&&f->flags!=2&&f->flags!=3&&f->flags!=4&&f->flags!=5)||s->seq-f->seq>5u||now-f->ms>DEMO_TIMEOUT_MS)return;
+    if((f->flags!=1&&f->flags!=2&&f->flags!=3&&f->flags!=4&&f->flags!=5&&f->flags!=7)||s->seq-f->seq>5u||now-f->ms>DEMO_TIMEOUT_MS)return;
     if(s->have_reply && (f->seq-s->accepted_seq==0 || f->seq-s->accepted_seq>=0x80000000u))return;
     s->have_reply=true;s->accepted_seq=f->seq;s->echo_ms=f->ms;
     for(unsigned i=0;i<6;i++)if(!isfinite(f->v[i])) { demo_core_stop(s,4);return; }
@@ -60,7 +62,7 @@ void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
        (f->flags<=2 && fabsf(f->v[3]-s->enc.position_m)>2) || fabsf(f->v[4])>DEMO_JOG_DUTY+0.000001f || fabsf(f->v[5])>20) { demo_core_stop(s,4);return; }
     if(!DEMO_MOTOR_ALLOWED) { demo_core_stop(s,7);return; }
     if(f->flags==5 && s->mode!=5) {
-        if(s->mode!=1 && s->mode!=3 && s->mode!=4)return; /* Never arm from STOP/jog. */
+        if(s->mode!=1 && s->mode!=3 && s->mode!=4 && s->mode!=7)return; /* Never arm from STOP/jog. */
         s->stopping_source=s->mode;s->mode=5;
         memset(&s->normal_stop,0,sizeof(s->normal_stop));s->disturbance=0;
         s->balance_assist_force_N=0;s->balance_assist_reference_m=0;
@@ -70,6 +72,8 @@ void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
         if(!s->stop_seen)return; /* Faults require STOP before a new Run. */
         s->auto_stopping=false;s->balance_failed=false;s->virtual_applied=0;memset(&s->virtual_cmd,0,sizeof(s->virtual_cmd));s->fault=0;s->mode=f->flags;s->stop_seen=false;s->jog_start=now;
         s->balance_assist_force_N=0;s->balance_assist_reference_m=0;
+        s->tracking_integral=s->tracking_error_s=s->tracking_target_m_s=0;
+        s->tracking_pos_error_m=s->tracking_speed_error_m_s=0;
         if(s->mode>=3) {
             s->reference=s->enc.position_m;
             demo_dynamics_reset(&s->dynamics,f->v[0],s->velocity);
@@ -137,6 +141,51 @@ static void demo_mode_c_reference(DemoCore *s,RoverState *reference,
         fabsf(kp)>1e-6f?s->balance_assist_force_N/kp:0.0f;
     reference->p+=s->balance_assist_reference_m;
 }
+/* Mode 7: virtual loaded rover runs independently of the encoder. The
+ * real, unloaded motor tracks its wheel motion. This EMULATES KINEMATICS,
+ * not inertia, torque, winding temperature or loaded current.
+ * Commission gains and current model before powered tests.
+ */
+static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,float dt) {
+    const float physical_p=s->enc.position_m-s->reference;
+    const float physical_v=s->velocity;
+    const float pos_error=virtual_x->p-physical_p;
+    const float target=virtual_x->v+fmaxf(-0.15f,fminf(0.15f,1.2f*pos_error));
+    const float speed_error=target-physical_v;
+    s->tracking_pos_error_m=pos_error;
+    s->tracking_speed_error_m_s=speed_error;
+    s->tracking_target_m_s=target;
+    /* Persistently losing track disarms; a brief target transition is allowed. */
+    s->tracking_error_s=(fabsf(pos_error)>0.25f || fabsf(speed_error)>0.50f)
+        ?s->tracking_error_s+dt:0.0f;
+    if(s->tracking_error_s>0.25f) return ROVER_ERR_INPUT;
+    /* Conservative, provisional voltage PI; anti-windup and slew limiting. */
+    float integral=fmaxf(-0.5f,fminf(0.5f,s->tracking_integral+0.6f*dt*speed_error));
+    float v_request=DEMO_CONFIG.ke_V_s_rad*target/DEMO_CONFIG.radius_m
+                   +1.5f*speed_error+integral;
+    const float measured_w=s->enc.velocity_m_s/DEMO_CONFIG.radius_m;
+    const float emf=DEMO_CONFIG.ke_V_s_rad*measured_w;
+    const float current_V=DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.model_current_limit_A;
+    /* Physical output constrained by predicted command current at measured speed.
+       Braking transients and true winding current are NOT guaranteed limited. */
+    float low=fmaxf(-0.20f,(emf-current_V)/s->battery);
+    float high=fminf(0.20f,(emf+current_V)/s->battery);
+    if(low>high) return ROVER_ERR_INPUT;
+    float desired=fmaxf(low,fminf(high,v_request/s->battery));
+    float slew=0.35f*dt;
+    float applied=fmaxf(s->applied-slew,fminf(s->applied+slew,desired));
+    /* Slew-constrained PWM must also satisfy the modeled-current envelope. */
+    applied=fmaxf(low,fminf(high,applied));
+    if(desired==v_request/s->battery || (desired>v_request/s->battery && speed_error>0) ||
+       (desired<v_request/s->battery && speed_error<0))
+        s->tracking_integral=integral;
+    s->cmd=s->virtual_cmd;
+    s->cmd.duty[0]=applied;
+    s->cmd.voltage_V[0]=applied*s->battery;
+    s->cmd.current_A[0]=(applied*s->battery-emf)/DEMO_CONFIG.resistance_ohm;
+    s->applied=applied;
+    return ROVER_OK;
+}
 /* Nominal 10-ms step: update real encoder travel, check for stale or
  * invalid commands, run the shared LQR core if armed, and report telemetry.
  * 'requested' force and current are modeled, not directly measured.
@@ -153,7 +202,7 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
     /* 30 ms velocity low-pass; position always uses accumulated raw counts. */
     float alpha=dt/(.03f+dt);s->velocity+=alpha*(s->enc.velocity_m_s-s->velocity);
     if(s->mode && now-s->echo_ms>DEMO_TIMEOUT_MS)demo_core_stop(s,1);
-    if(s->mode==1 || s->mode==3 || s->mode==4) {
+    if(s->mode==1 || s->mode==3 || s->mode==4 || s->mode==7) {
         float measured_w[2]={s->enc.velocity_m_s/DEMO_CONFIG.radius_m,s->enc.velocity_m_s/DEMO_CONFIG.radius_m};
         if(rover_needs_early_stop(&DEMO_CONFIG,measured_w,s->battery)) {
             s->stopping_source=s->mode;s->mode=5;s->auto_stopping=true;
@@ -166,8 +215,8 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
     } else if(s->mode==2) {
         if(now-s->jog_start>=200u)demo_core_stop(s,0);
         else s->applied=s->jog;
-    } else if(s->mode==3 || s->mode==4) {
-        bool ideal=s->mode==3;
+    } else if(s->mode==3 || s->mode==4 || s->mode==7) {
+        bool ideal=s->mode==3 || s->mode==7;
         bool ok=demo_dynamics_step(&s->dynamics,ideal,s->enc.position_m-s->reference,
             s->velocity,ideal?s->virtual_applied:s->applied,s->battery,s->disturbance,dt);
         if(!ok || (isfinite(s->dynamics.x[2]) &&
@@ -188,7 +237,8 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
                 status=rover_step(&DEMO_CONFIG,&x,&ref,virtual_w,s->battery,dt,&s->virtual_cmd);
                 if(status==ROVER_OK) {
                     s->virtual_applied=s->virtual_cmd.duty[0];
-                    status=rover_force_to_pwm(&DEMO_CONFIG,s->virtual_cmd.limited_force_N,physical_w,s->battery,&s->cmd);
+                    if(s->mode==7)status=emulation_output(s,&x,dt);
+                    else status=rover_force_to_pwm(&DEMO_CONFIG,s->virtual_cmd.limited_force_N,physical_w,s->battery,&s->cmd);
                 }
             } else status=rover_step(&DEMO_CONFIG,&x,&ref,physical_w,s->battery,dt,&s->cmd);
             if(status!=ROVER_OK)demo_core_stop(s,10+(unsigned)status);
@@ -205,7 +255,7 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
         else s->applied=s->cmd.duty[0];
     }
     memset(out,0,sizeof(*out));out->type=2;out->seq=s->seq;out->ms=now;out->count=count;
-    out->flags=(s->mode?1u:0u)|(DEMO_MOTOR_ALLOWED?2u:0u)|(s->cmd.saturated?4u:0u)|(s->mode==2?8u:0u)|(s->auto_stopping?16u:0u)|(s->balance_failed?32u:0u)|((s->mode==3||s->mode==4) && fabsf(s->balance_assist_force_N)>0.05f?64u:0u)|(s->fault<<8);
+    out->flags=(s->mode?1u:0u)|(DEMO_MOTOR_ALLOWED?2u:0u)|(s->cmd.saturated?4u:0u)|(s->mode==2?8u:0u)|(s->auto_stopping?16u:0u)|(s->balance_failed?32u:0u)|((s->mode==3||s->mode==4||s->mode==7) && fabsf(s->balance_assist_force_N)>0.05f?64u:0u)|(s->fault<<8);
     float values[10]={s->enc.position_m,s->velocity,s->cmd.requested_force_N,s->cmd.limited_force_N,s->applied,s->cmd.current_A[0],s->battery,DEMO_CONFIG.counts_per_rev,DEMO_CONFIG.radius_m,dt};
     memcpy(out->v,values,sizeof(values));
 }
@@ -215,6 +265,7 @@ void demo_core_config(DemoFrame *out) {
 #if DEMO_MOTOR_ALLOWED && !(defined(DEMO_SCOPE_TEST) && DEMO_SCOPE_TEST)
     out->flags|=30u; /* controller modes enabled in this build */
     out->flags|=32u; /* new Mode C speed bias built into STM32 virtual demo */
+    out->flags|=64u; /* unloaded motor rover-motion emulation */
 #endif
     /* Type 3 count carries jog duty in basis points; type 2 remains encoder count. */
     out->count=DEMO_JOG_BASIS_POINTS;
@@ -233,4 +284,9 @@ void demo_core_state(const DemoCore *s,DemoFrame *out) {
     out->v[5]=s->cmd.current_A[0]*DEMO_CONFIG.kt_Nm_A-DEMO_CONFIG.viscous_Nm_s_rad*speed/DEMO_CONFIG.radius_m;
     out->v[6]=s->cmd.duty[0];out->v[7]=s->cmd.feasible_min_N;out->v[8]=s->cmd.feasible_max_N;
     out->v[9]=s->dynamics.time;
+    if(s->mode==7) {
+        /* In emulation only, replace force-range diagnostics with tracking values. */
+        out->v[7]=s->tracking_target_m_s;
+        out->v[8]=s->tracking_speed_error_m_s;
+    }
 }
