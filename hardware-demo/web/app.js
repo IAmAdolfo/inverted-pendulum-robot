@@ -75,6 +75,7 @@ function sample(f){
   if(f.type!==2)return;
   if(!f.v.every(Number.isFinite)||f.v[7]<=0||f.v[8]<=0){stop('Invalid telemetry');return;}
   const now=performance.now();let dt=0;
+  const priorModeCActive=!!(last?.flags&64);
   if(last){
     const ds=(f.seq-last.seq)>>>0;
     if(ds===0)return;
@@ -94,7 +95,7 @@ function sample(f){
   if(now-rateAt>=1000){rate=rateN*1000/(now-rateAt);rateN=0;rateAt=now;}
   const fault=f.flags>>>8;
   if(fault){stop('Board fault: '+(faults[fault]||fault));}
-  if((f.flags&64) && !(last?.flags&64))
+  if((f.flags&64) && !priorModeCActive)
     logEvent('STM32 Mode C speed-opposing bias is active (model-based; not measured current).');
   if(f.flags&1)boardArmed=true;
   else if(mode&&boardArmed)stop(f.flags&32?'Balance failed. Motor disarmed; reset before another run.':mode===2?'Direction-check pulse complete.':'STM32 disarmed.');
