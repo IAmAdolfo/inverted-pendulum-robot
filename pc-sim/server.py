@@ -84,9 +84,15 @@ class Simulation:
             # Advance virtual trajectory clock once per controller sample.
             # Keep LQR running even when trajectory progress is frozen.
             # Previous allocator saturation acts as a rate-limiting diagnostic.
+            # Use the same nonlinear plant model for x_ddot that produced
+            # the current simulated state. This is diagnostic/kinematic data,
+            # not a feedforward force or a new model of motor current.
+            push=self.push if self.t<self.push_until else 0
+            base_acceleration=rhs(self.x,self.command[2:4],c,push)[1]
             trajectory_ref=self.trajectory.step(
                 self.x,c['dt'],saturation=bool(self.command[8]),
-                headroom=self.controller.needs_early_stop(self.x[1],self.battery))
+                headroom=self.controller.needs_early_stop(self.x[1],self.battery),
+                base_acceleration_m_s2=base_acceleration)
             if self.headroom_policy=='balance_aware':
                 # Simulation-only experiment: shift the position reference to
                 # request speed-opposing force, retaining the compiled C LQR,
