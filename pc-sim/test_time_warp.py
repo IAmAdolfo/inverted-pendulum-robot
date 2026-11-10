@@ -25,7 +25,8 @@ class WarpTests(unittest.TestCase):
         self.assertTrue(w.snapshot().completed)
         self.assertAlmostEqual(w.snapshot().phase_s,3)
         self.assertAlmostEqual(w.snapshot().raw_position_ref_m,5)
-        self.assertTrue(math.isfinite(w.snapshot().position_ref_m))
+        self.assertAlmostEqual(w.snapshot().position_ref_m,5,delta=.003)
+        self.assertAlmostEqual(w.snapshot().velocity_ref_m_s,0,delta=.003)
 
     def test_freeze_is_smooth_and_tracks_moving_rover_reference(self):
         w=TimeWarpedTrajectory(True,5,8)
