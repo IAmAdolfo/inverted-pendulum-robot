@@ -17,6 +17,37 @@ For **PC simulation only**, the configurable supply voltage spans **8.0–12.7 V
 PC Simulation permits signed external **chassis disturbances of -100 to +100 N** for timed pushes or continuous wind. This is a testing-input range, not extra motor thrust and not a claim the modeled rover can recover. Motor force allocation and modeled current/voltage limits are unchanged. Hardware's virtual-pendulum disturbance input remains -20 to +20 N.
 
 
+## Minimum-jerk and virtual-clock CSV telemetry
+
+**Simulation** → **Download telemetry (CSV)** now appends the following
+columns to `rover-simulation.csv`:
+
+- `trajectory_enabled`, `trajectory_nominal_duration_s`,
+  `trajectory_configured_distance_m`: settings for reproducible comparisons
+- `trajectory_virtual_time_s`, `trajectory_clock_rate`:
+  elapsed quintic phase and its virtual-clock multiplier
+- `quintic_position_m`, `quintic_velocity_m_per_virtual_s`,
+  `quintic_acceleration_m_per_virtual_s2`: **raw quintic curve evaluated
+  at the current warped phase**; velocity and acceleration are derivatives
+  with respect to *virtual* time, not physical seconds
+- `effective_lqr_position_ref_m`, `effective_lqr_velocity_ref_m_s`,
+  `effective_ref_acceleration_diagnostic_m_s2`: effective LQR reference
+  and diagnostic acceleration from the currently checked-out simulation
+  branch; no acceleration feedforward is applied
+- `trajectory_completed`: virtual clock has reached nominal phase duration
+
+The existing `time_s` column is actual **simulated time**, not the
+time-warped phase. For physically timed comparison, use `time_s` on
+the horizontal axis, and compare actual position `selected_travel_m`
+to `effective_lqr_position_ref_m` and `quintic_position_m`.
+The latter can differ intentionally when balance is prioritized.
+
+**CSV sample rate** currently depends on dashboard polling, not every
+100 Hz controller tick. Exported samples and requested/limited force
+may miss short peaks; this is not a hardware current measurement.
+Hardware-mode CSV includes the same column headers but leaves the
+trajectory fields blank because this feature is PC simulation only.
+
 ## Optional balance-priority trajectory tracking — PC simulation experiment
 
 **This is an experimental dashboard feature, not final trajectory guidance.**
