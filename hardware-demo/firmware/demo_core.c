@@ -205,7 +205,7 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
         else s->applied=s->cmd.duty[0];
     }
     memset(out,0,sizeof(*out));out->type=2;out->seq=s->seq;out->ms=now;out->count=count;
-    out->flags=(s->mode?1u:0u)|(DEMO_MOTOR_ALLOWED?2u:0u)|(s->cmd.saturated?4u:0u)|(s->mode==2?8u:0u)|(s->auto_stopping?16u:0u)|(s->balance_failed?32u:0u)|(s->fault<<8);
+    out->flags=(s->mode?1u:0u)|(DEMO_MOTOR_ALLOWED?2u:0u)|(s->cmd.saturated?4u:0u)|(s->mode==2?8u:0u)|(s->auto_stopping?16u:0u)|(s->balance_failed?32u:0u)|((s->mode==3||s->mode==4) && fabsf(s->balance_assist_force_N)>0.05f?64u:0u)|(s->fault<<8);
     float values[10]={s->enc.position_m,s->velocity,s->cmd.requested_force_N,s->cmd.limited_force_N,s->applied,s->cmd.current_A[0],s->battery,DEMO_CONFIG.counts_per_rev,DEMO_CONFIG.radius_m,dt};
     memcpy(out->v,values,sizeof(values));
 }
@@ -214,6 +214,7 @@ void demo_core_config(DemoFrame *out) {
     out->flags=1u; /* capability: board state and selectable feedback */
 #if DEMO_MOTOR_ALLOWED && !(defined(DEMO_SCOPE_TEST) && DEMO_SCOPE_TEST)
     out->flags|=30u; /* controller modes enabled in this build */
+    out->flags|=32u; /* new Mode C speed bias built into STM32 virtual demo */
 #endif
     /* Type 3 count carries jog duty in basis points; type 2 remains encoder count. */
     out->count=DEMO_JOG_BASIS_POINTS;
