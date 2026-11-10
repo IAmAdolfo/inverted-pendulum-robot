@@ -224,8 +224,8 @@ function render(){
   for(const id of ['jogLeft','jogRight'])$(id).disabled=!canRun || !(config.count>0 && config.count<=2500);
   $('normalStop').disabled=!fresh||!controllerActive()||!config||(config.flags&4)!==4;
   $('push').disabled=$('wind').disabled=!controllerActive();
-  if(simulation){
-    const available=simState&&age<1000&&!simBusy&&!switching;
+  if(simulation && simState){
+    const available=age<1000&&!simBusy&&!switching;
     const tr=simState?.trajectory;
     if(tr){
       $('trajectoryStatus').textContent=tr.enabled?
