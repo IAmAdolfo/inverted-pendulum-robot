@@ -96,6 +96,11 @@ static void slowdown_output(DemoCore *s,float dt) {
     else if(done)demo_core_stop(s,0);
     else s->applied=s->cmd.duty[0];
 }
+/* Demo-only 30-degree VIRTUAL tilt cutoff prevents extended driving of
+ * an obviously failed simulated pendulum. This is not a physical IMU trip.
+ * The normal stop is still model-based and zero PWM still means BRAKE. */
+#define DEMO_MODE_C_VIRTUAL_TILT_CUTOFF_RAD 0.5235987756f
+
 /* MODE C: optional balance-aware speed reduction, from the PC simulation
  * policy. No new motor commands are created: we slightly shift the POSITION
  * reference so the same shared LQR requests a speed-opposing force.
@@ -165,8 +170,11 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
         bool ideal=s->mode==3;
         bool ok=demo_dynamics_step(&s->dynamics,ideal,s->enc.position_m-s->reference,
             s->velocity,ideal?s->virtual_applied:s->applied,s->battery,s->disturbance,dt);
-        if(!ok) {
-            if(isfinite(s->dynamics.x[2]) && fabsf(s->dynamics.x[2])>=ROVER_BALANCE_FAILED_RAD) {
+        if(!ok || (isfinite(s->dynamics.x[2]) &&
+                    fabsf(s->dynamics.x[2])>=DEMO_MODE_C_VIRTUAL_TILT_CUTOFF_RAD)) {
+            if(isfinite(s->dynamics.x[2]) &&
+               (fabsf(s->dynamics.x[2])>=ROVER_BALANCE_FAILED_RAD ||
+                (ok && fabsf(s->dynamics.x[2])>=DEMO_MODE_C_VIRTUAL_TILT_CUTOFF_RAD))) {
                 begin_failed_balance(s);slowdown_output(s,dt);
             } else demo_core_stop(s,DEMO_CONFIG.max_angle_rad>0 && isfinite(s->dynamics.x[2]) && fabsf(s->dynamics.x[2])>=DEMO_CONFIG.max_angle_rad?14:12);
         } else {
