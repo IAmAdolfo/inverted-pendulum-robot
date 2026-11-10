@@ -20,6 +20,9 @@ typedef struct {
     float virtual_applied;
     uint32_t tick, seq, accepted_seq, echo_ms, jog_start;
     float velocity, theta, omega, battery, reference, applied, jog, disturbance;
+    /* PC Mode C-style balance-aware speed bias, active in board modes 3/4. */
+    float balance_assist_force_N, balance_assist_reference_m;
+
     DemoDynamics dynamics;
     RoverNormalStop normal_stop;
     unsigned stopping_source;
