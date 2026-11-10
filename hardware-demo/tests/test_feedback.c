@@ -20,6 +20,7 @@ static void begin_stop(DemoCore *s,DemoFrame *t) {
 int main(void) {
     DemoCore s;DemoFrame t,c,state,cfg;
     demo_core_config(&cfg);assert((cfg.flags&3)==3);
+    assert((cfg.flags&32u)==32u); /* compiled Mode C hardware demo */
     assert(DEMO_CONFIG.max_force_N==0);
     RoverCommand out;float wheels[2]={0,0};
     assert(rover_force_to_pwm(&DEMO_CONFIG,1000,wheels,12,&out)==ROVER_OK);
@@ -154,6 +155,43 @@ int main(void) {
         assert(different_output);assert(fabsf(fixed.dynamics.x[2])<.001f);
         assert(fabsf(fixed.dynamics.x[1])<.001f);
     }
+    /* Mode C: a fast-moving but near-upright VIRTUAL rover gets a
+       progressively filtered speed-opposing LQR reference, not a direct
+       physical duty override. Positive velocity -> negative force bias.
+       Physical encoder still independently governs hardware headroom. */
+    arm(&s,&t,3);
+    s.dynamics.x[0]=0;s.dynamics.x[1]=1.2f;
+    s.dynamics.x[2]=0;s.dynamics.x[3]=0;
+    c=command(&t,3,0);demo_core_receive(&s,&c,30);
+    demo_core_tick(&s,0,30,&t);
+    assert(s.mode==3);
+    assert(s.balance_assist_force_N<0.0f);
+    assert(s.balance_assist_force_N>=-20.0f);
+    assert((t.flags&64u)!=0u); /* board reports Mode C bias active */
+    assert(fabsf(s.balance_assist_reference_m-
+                 s.balance_assist_force_N/DEMO_CONFIG.K[0])<1e-6f);
+    /* STOP must clear the filtered bias; it may not survive rearm. */
+    c=command(&t,0,0);demo_core_receive(&s,&c,31);
+    assert(s.mode==0 && s.balance_assist_force_N==0 &&
+           s.balance_assist_reference_m==0);
+    /* High lean inhibits a NEW speed bias and preserves normal LQR guard. */
+    arm(&s,&t,3);
+    s.dynamics.x[1]=1.2f;
+    s.dynamics.x[2]=.25f;
+    c=command(&t,3,0);demo_core_receive(&s,&c,30);
+    demo_core_tick(&s,0,30,&t);
+    assert(s.mode==3 && fabsf(s.balance_assist_force_N)<1e-5f);
+    /* Controller demo ends a large VIRTUAL lean before the 90 degree
+       horizontal plant limit. The emergency/normal-stop mechanisms stay
+       independent of this simulation-only cutoff. */
+    arm(&s,&t,3);
+    s.dynamics.x[2]=.62f; /* about 35.5 degrees */
+    c=command(&t,3,0);demo_core_receive(&s,&c,30);
+    demo_core_tick(&s,0,30,&t);
+    assert(s.mode==5 && s.balance_failed && s.auto_stopping);
+    assert(s.balance_assist_force_N==0.0f);
+    c=command(&t,0,0);demo_core_receive(&s,&c,31);
+    assert(s.mode==0 && s.applied==0.0f);
     /* A fallen pendulum freezes at horizontal and cannot keep balancing. */
     for(unsigned mode=3;mode<=4;mode++)for(int sign=-1;sign<=1;sign+=2) {
         arm(&s,&t,mode);s.dynamics.x[2]=sign*1.56f;s.dynamics.x[3]=sign*5.0f;

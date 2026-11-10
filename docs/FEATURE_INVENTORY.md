@@ -6,6 +6,24 @@
 
 This is the **first stop when asking "what can our rover software actually do?"** Every new PR that changes user-visible behavior should update this file and its validation evidence. A feature is not physically demonstrated just because firmware or a simulator exists.
 
+## New bench-mode development — pending verification (Mode C)
+
+The `stm32-bench-mode-c-demo` branch adds a **PC Mode C-style,
+filtered speed-opposing LQR reference bias** to the existing STM32
+Ideal/Encoder **virtual-pendulum, single-motor** demonstration.
+Includes a 30-degree virtual-lean experimental stop, board capability
+and active-bias indication, a controller-profile build launcher
+(`BUILD_STM32_MODE_C_DEMO.cmd`) and new host tests. Existing physical
+encoder speed/headroom guard, modeled current allocator, fault braking,
+watchdog, STOP and reversal blanking remain.
+
+**Status: implemented in source, not compiled/flashed/physically tested on
+the user's board.** This is not physical-pendulum balancing, four-motor
+integration or measured-current protection. Follow
+[Mode C bench guide](../hardware-demo/MODE_C_DEMO.md); perform host
+regressions, compile, review wiring, flash with motor power off and
+commission one motor with accessible cutoff before any demonstration.
+
 ## Status vocabulary
 
 | Status | Meaning |

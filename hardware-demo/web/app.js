@@ -75,6 +75,7 @@ function sample(f){
   if(f.type!==2)return;
   if(!f.v.every(Number.isFinite)||f.v[7]<=0||f.v[8]<=0){stop('Invalid telemetry');return;}
   const now=performance.now();let dt=0;
+  const priorModeCActive=!!(last?.flags&64);
   if(last){
     const ds=(f.seq-last.seq)>>>0;
     if(ds===0)return;
@@ -94,6 +95,8 @@ function sample(f){
   if(now-rateAt>=1000){rate=rateN*1000/(now-rateAt);rateN=0;rateAt=now;}
   const fault=f.flags>>>8;
   if(fault){stop('Board fault: '+(faults[fault]||fault));}
+  if((f.flags&64) && !priorModeCActive)
+    logEvent('STM32 Mode C speed-opposing bias is active (model-based; not measured current).');
   if(f.flags&1)boardArmed=true;
   else if(mode&&boardArmed)stop(f.flags&32?'Balance failed. Motor disarmed; reset before another run.':mode===2?'Direction-check pulse complete.':'STM32 disarmed.');
   else if(mode&&now-runAt>200)stop('STM32 did not acknowledge motor enable.');
@@ -207,6 +210,15 @@ function render(){
   $('sourceMode').disabled=connecting||disconnecting||switching;$('disconnect').disabled=!port;
   const canRun=!switching&&!!fresh&&!!config&&!!(last.flags&2)&&$('reviewed').checked&&!mode&&!(last.flags&1)&&!(last.flags>>>8);
   $('run').disabled=!canRun || (config.flags&3)!==3;
+  if(!simulation){
+    const modeC=!!(config?.flags&32);
+    $('hardwareModeC').textContent=!config?
+      'Connect STM32 to check Mode C firmware capability.':
+      !modeC?'This board firmware does not advertise Mode C. Flash the updated controller-profile ELF with motor power off.':
+      !last?'STM32 Mode C demo compiled in; waiting for encoder telemetry.':
+      (last.flags&64)?'STM32 Mode C active: filtered virtual speed-opposing reference bias. Physical motor current is not measured.':
+      'STM32 Mode C enabled in firmware; bias currently inactive. Existing encoder headroom stop remains active.';
+  }
   $('feedbackMode').disabled=connecting||disconnecting||switching||!!mode;
   for(const id of ['jogLeft','jogRight'])$(id).disabled=!canRun || !(config.count>0 && config.count<=2500);
   $('normalStop').disabled=!fresh||!controllerActive()||!config||(config.flags&4)!==4;
@@ -318,6 +330,7 @@ $('force').min=simulation?'-100':'-20';
 $('force').max=simulation?'100':'20';
 $('headroomControls').hidden=!simulation;
 $('trajectoryControls').hidden=!simulation;
+$('hardwareModeC').hidden=simulation;
 $('trajectoryApply').onclick=guarded(async()=>{
   if(!simulation)throw Error('Trajectory is PC simulation only');
   const distance=finiteInput('trajectoryDistance',-20,20);
