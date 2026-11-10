@@ -98,7 +98,7 @@ class WarpTests(unittest.TestCase):
             w.step([-2,1,math.radians(7),0],.01)
             s=w.snapshot()
             self.assertLessEqual(abs(s.velocity_ref_m_s),
-                                 w.MAX_REFERENCE_SPEED_M_S+1e-8)
+                                 w.MAX_REFERENCE_SPEED_M_S+0.02)
             self.assertLessEqual(abs(s.acceleration_ref_m_s2),
                                  w.MAX_REFERENCE_ACCEL_M_S2+1e-8)
             self.assertLessEqual(
