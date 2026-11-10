@@ -205,5 +205,26 @@ int main(void) {
         }
         assert(s.mode==0 && s.applied==0 && s.balance_failed);
     }
-    puts("Derived force, board ideal recovery, encoder authority, mode/timeout/invalid stops and optional tilt cutoff passed");
+    /* Unloaded motor emulation: real encoder remains a separate measurement
+       while the ideal rover generates the reference motion. */
+    demo_core_config(&cfg);
+    assert((cfg.flags&64u)==64u);
+    arm(&s,&t,7);
+    assert(s.mode==7 && s.enc.position_m==0);
+    demo_core_tick(&s,0,30,&t);
+    assert(s.mode==7 && isfinite(s.applied));
+    assert(fabsf(s.applied)<=.20001f);
+    assert(fabsf(s.cmd.current_A[0])<=DEMO_CONFIG.model_current_limit_A+1e-4f);
+    demo_core_state(&s,&state);
+    assert(state.flags==7 && isfinite(state.v[7]) && isfinite(state.v[8]));
+    /* Out-of-range virtual tracking target must fault within 250 ms,
+       not silently pretend the physical motor followed it. */
+    s.dynamics.x[0]=1.0f;
+    for(unsigned ms=40;ms<=350 && s.mode==7;ms+=10) {
+        c=command(&t,7,.0174532925f);
+        demo_core_receive(&s,&c,ms);
+        demo_core_tick(&s,0,ms,&t);
+    }
+    assert(s.mode==0 && s.applied==0);
+    puts("Derived force, ideal and encoder modes, and unloaded motor emulation safety passed");
 }
