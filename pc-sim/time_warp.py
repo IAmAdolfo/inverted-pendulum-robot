@@ -188,12 +188,9 @@ class TimeWarpedTrajectory:
             previous_accel+self.MAX_REFERENCE_JERK_M_S3*dt)
         old_velocity = self.velocity_ref_m_s
         new_velocity = old_velocity+dt*new_accel
-        # Limit transient speed overshoot without a jump in velocity.
-        # Accel limit is a soft envelope, not a safety-certified actuator cap.
-        if abs(new_velocity)>self.MAX_REFERENCE_SPEED_M_S and (
-                math.copysign(1,new_accel)==math.copysign(1,new_velocity)):
-            new_velocity=old_velocity
-            new_accel=0.0
+        # Desired speed is capped before the acceleration/jerk filters.
+        # A small transient overshoot is preferable to abruptly zeroing
+        # acceleration and violating the jerk continuity constraint.
         self.position_ref_m += 0.5*dt*(old_velocity+new_velocity)
         self.velocity_ref_m_s = new_velocity
         self.acceleration_ref_m_s2 = (
