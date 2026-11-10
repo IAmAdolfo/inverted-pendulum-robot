@@ -37,6 +37,7 @@ bool demo_core_init(DemoCore *s,uint32_t count,uint32_t ms) {
 }
 void demo_core_stop(DemoCore *s,unsigned fault) {
     s->mode=0;s->applied=0;s->virtual_applied=0;s->fault=fault;s->stop_seen=false;s->disturbance=0;
+    s->balance_assist_force_N=0;s->balance_assist_reference_m=0;
     memset(&s->cmd,0,sizeof(s->cmd));
 }
 void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
@@ -62,11 +63,13 @@ void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
         if(s->mode!=1 && s->mode!=3 && s->mode!=4)return; /* Never arm from STOP/jog. */
         s->stopping_source=s->mode;s->mode=5;
         memset(&s->normal_stop,0,sizeof(s->normal_stop));s->disturbance=0;
+        s->balance_assist_force_N=0;s->balance_assist_reference_m=0;
     }
     if(s->mode==0) {
         if(f->flags!=2 && fabsf(f->v[0])>=ROVER_BALANCE_FAILED_RAD){demo_core_stop(s,4);return;}
         if(!s->stop_seen)return; /* Faults require STOP before a new Run. */
         s->auto_stopping=false;s->balance_failed=false;s->virtual_applied=0;memset(&s->virtual_cmd,0,sizeof(s->virtual_cmd));s->fault=0;s->mode=f->flags;s->stop_seen=false;s->jog_start=now;
+        s->balance_assist_force_N=0;s->balance_assist_reference_m=0;
         if(s->mode>=3) {
             s->reference=s->enc.position_m;
             demo_dynamics_reset(&s->dynamics,f->v[0],s->velocity);
@@ -83,6 +86,7 @@ void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
 static void begin_failed_balance(DemoCore *s) {
     s->balance_failed=true;s->auto_stopping=true;s->stopping_source=s->mode;s->mode=5;
     s->virtual_applied=0;s->disturbance=0;memset(&s->normal_stop,0,sizeof(s->normal_stop));
+    s->balance_assist_force_N=0;s->balance_assist_reference_m=0;
 }
 static void slowdown_output(DemoCore *s,float dt) {
     float w[2]={s->enc.velocity_m_s/DEMO_CONFIG.radius_m,s->enc.velocity_m_s/DEMO_CONFIG.radius_m};
@@ -91,6 +95,42 @@ static void slowdown_output(DemoCore *s,float dt) {
     if(status!=ROVER_OK)demo_core_stop(s,10+(unsigned)status);
     else if(done)demo_core_stop(s,0);
     else s->applied=s->cmd.duty[0];
+}
+/* MODE C: optional balance-aware speed reduction, from the PC simulation
+ * policy. No new motor commands are created: we slightly shift the POSITION
+ * reference so the same shared LQR requests a speed-opposing force.
+ * Only modes 3/4 (STM32 virtual-pendulum demo) use this. Not navigation.
+ * The independent physical encoder headroom guard still takes precedence;
+ * Mode C never overrides its auto-stop, fault, current allocator or STOP.
+ *
+ * Alpha is the first-order 0.15 s filter; the magnitude of this helper's
+ * requested force bias is <=20 N for the FOUR-motor virtual model, and the
+ * existing allocator can reduce that request further. 20 N is not a
+ * measurement or physical current limit.
+ */
+static void demo_mode_c_reference(DemoCore *s,RoverState *reference,
+                                  const RoverState *state,float dt) {
+    const float c=DEMO_CONFIG.ke_V_s_rad;
+    const float headroom=(s->battery*DEMO_CONFIG.max_duty-
+        DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.model_current_limit_A);
+    const float threshold=fmaxf(0.0f,headroom/c*DEMO_CONFIG.radius_m);
+    const float onset=0.70f*threshold;
+    const float excess=fmaxf(0.0f,fabsf(state->v)-onset);
+    const float angle_weight=fmaxf(0.0f,1.0f-fabsf(state->theta)/0.2094395102f); /* 12 deg */
+    const float rate_weight=fmaxf(0.0f,1.0f-fabsf(state->omega)/2.0943951024f); /* 120 deg/s */
+    float desired=0.0f;
+    if(excess>0.0f) {
+        desired=-copysignf(fminf(20.0f,40.0f*excess)*
+                          angle_weight*rate_weight,state->v);
+    }
+    const float smoothing=dt/(0.15f+dt);
+    s->balance_assist_force_N+=(desired-s->balance_assist_force_N)*smoothing;
+    /* F=-K*(x-ref) -> dF=K_position*d(ref.position).
+       Use the compiled K, never assume its sign or numeric value. */
+    const float kp=DEMO_CONFIG.K[0];
+    s->balance_assist_reference_m =
+        fabsf(kp)>1e-6f?s->balance_assist_force_N/kp:0.0f;
+    reference->p+=s->balance_assist_reference_m;
 }
 /* Nominal 10-ms step: update real encoder travel, check for stale or
  * invalid commands, run the shared LQR core if armed, and report telemetry.
@@ -131,7 +171,9 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
             } else demo_core_stop(s,DEMO_CONFIG.max_angle_rad>0 && isfinite(s->dynamics.x[2]) && fabsf(s->dynamics.x[2])>=DEMO_CONFIG.max_angle_rad?14:12);
         } else {
             RoverState x={s->dynamics.x[0],s->dynamics.x[1],s->dynamics.x[2],s->dynamics.x[3]};
-            RoverState ref={0};float physical_w[2]={s->enc.velocity_m_s/DEMO_CONFIG.radius_m,s->enc.velocity_m_s/DEMO_CONFIG.radius_m};
+            RoverState ref={0};
+            demo_mode_c_reference(s,&ref,&x,dt);
+            float physical_w[2]={s->enc.velocity_m_s/DEMO_CONFIG.radius_m,s->enc.velocity_m_s/DEMO_CONFIG.radius_m};
             RoverStatus status;
             if(ideal) {
                 float virtual_w[2]={x.v/DEMO_CONFIG.radius_m,x.v/DEMO_CONFIG.radius_m};
