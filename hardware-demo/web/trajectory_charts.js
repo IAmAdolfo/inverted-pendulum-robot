@@ -36,7 +36,7 @@ export function recordTrajectory(s) {
 }
 function color(name){return getComputedStyle(document.documentElement).getPropertyValue(name).trim();}
 function drawPanel(canvas,kind,field,min,max,start,end){
-  const width=Math.max(240,canvas.clientWidth),height=206,dpr=window.devicePixelRatio||1;
+  const width=Math.max(240,canvas.clientWidth),height=Math.max(260,canvas.clientHeight),dpr=window.devicePixelRatio||1;
   if(canvas.width!==Math.round(width*dpr)||canvas.height!==Math.round(height*dpr)){
     canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);
   }
