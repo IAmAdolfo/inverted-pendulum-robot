@@ -36,24 +36,31 @@ export function recordTrajectory(s) {
 }
 function color(name){return getComputedStyle(document.documentElement).getPropertyValue(name).trim();}
 function drawPanel(canvas,kind,field,min,max,start,end){
-  const width=Math.max(240,canvas.clientWidth),height=Math.max(260,canvas.clientHeight),dpr=window.devicePixelRatio||1;
-  if(canvas.width!==Math.round(width*dpr)||canvas.height!==Math.round(height*dpr)){
-    canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);
+  // Match the actual CSS display dimensions at the device pixel ratio.
+  // This keeps numbers crisp under browser zoom, HiDPI, and resized windows.
+  const rect=canvas.getBoundingClientRect();
+  const width=Math.max(1,rect.width),height=Math.max(1,rect.height);
+  const dpr=Math.max(1,window.devicePixelRatio||1);
+  const pixelWidth=Math.round(width*dpr),pixelHeight=Math.round(height*dpr);
+  if(canvas.width!==pixelWidth||canvas.height!==pixelHeight){
+    canvas.width=pixelWidth;canvas.height=pixelHeight;
   }
-  const ctx=canvas.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,width,height);
-  const left=62,right=width-14,top=17,bottom=height-28;
+  const ctx=canvas.getContext('2d');
+  ctx.setTransform(pixelWidth/width,0,0,pixelHeight/height,0,0);
+  ctx.clearRect(0,0,width,height);
+  const left=76,right=width-20,top=22,bottom=height-36;
   const foreground=color('--fg')||'#ddd',muted=color('--muted')||'#888',line=color('--line')||'#555';
-  ctx.font='11px system-ui';ctx.strokeStyle=line;ctx.fillStyle=muted;ctx.lineWidth=1;
+  ctx.font='600 14px system-ui';ctx.strokeStyle=line;ctx.fillStyle=foreground;ctx.lineWidth=1;
   const span=Math.max(1e-6,max-min),timeSpan=Math.max(1e-6,end-start);
   const X=t=>left+(t-start)/timeSpan*(right-left);
   const Y=value=>bottom-(value-min)/span*(bottom-top);
   for(let i=0;i<=4;i++){
     const value=min+(max-min)*i/4,y=Y(value);
     ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(right,y);ctx.stroke();
-    ctx.textAlign='right';ctx.fillText(value.toFixed(Math.abs(value)<10?2:1),left-7,y+3);
+    ctx.textAlign='right';ctx.fillText(value.toFixed(Math.abs(value)<10?2:1),left-10,y+5);
   }
-  ctx.textAlign='left';ctx.fillText(start.toFixed(1)+' s',left,height-9);
-  ctx.textAlign='right';ctx.fillText(end.toFixed(1)+' s',right,height-9);
+  ctx.textAlign='left';ctx.fillText(start.toFixed(1)+' s',left,height-12);
+  ctx.textAlign='right';ctx.fillText(end.toFixed(1)+' s',right,height-12);
   for(const [key,stroke,dash] of [[kind,color('--accent')||'#2aa',''],['actual',color('--danger')||'#c65','actual']]){
     ctx.beginPath();ctx.strokeStyle=stroke;ctx.lineWidth=2;ctx.setLineDash(dash?[6,4]:[]);
     let started=false;
