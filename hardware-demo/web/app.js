@@ -1,5 +1,6 @@
 import {Parser,encode,Pendulum} from './model.js';
 import {simulationFrame,simulationRequest} from './simulation.js';
+import {recordTrajectory,renderTrajectoryCharts} from './trajectory_charts.js';
 const simulation=new URLSearchParams(location.search).get('mode')!=='hardware';
 let simState=null,simBusy=false,simPolling=false,switching=false,retryAt=0;
 const $=id=>document.getElementById(id),rad=180/Math.PI;
@@ -281,12 +282,13 @@ function render(){
     for(const [id,value] of Object.entries(values))$(id).textContent=value;
   }
   if(!last)for(const [id] of metrics)$(id).textContent='—';
-  draw();plot('angle',5,simulation?'Predicted lean (°)':'Virtual lean (°)');plot('travel',3,simulation||feedback==='ideal'||feedback==='emulation'?'Predicted travel (m)':'Encoder travel (m)');
+  draw();plot('angle',5,simulation?'Predicted lean (°)':'Virtual lean (°)');plot('travel',3,simulation||feedback==='ideal'||feedback==='emulation'?'Predicted travel (m)':'Encoder travel (m)');if(simulation)renderTrajectoryCharts();
 }
 function acceptSimulation(s){
   if(switching)return;
   const previous=elapsed,previousStatus=simState?.status,priorWarning=!!simState?.headroom_warning,priorAuto=!!simState?.auto_stop,priorAssist=!!simState?.balance_assist_active;
   simState=s;last=simulationFrame(s);lastAt=performance.now();
+  recordTrajectory(s);
   if(s.balance_assist_active&&!priorAssist)logEvent('Mode C speed-reduction bias active: '+s.balance_assist_force_N.toFixed(2)+' N');
   if(s.headroom_warning&&!priorWarning)logEvent('Voltage-headroom warning at '+s.headroom_warning_time.toFixed(2)+' s; '+(s.auto_stop?'automatic slowdown engaged':'diagnostic LQR continues'));
   if(s.auto_stop&&!priorAuto&&!s.headroom_warning)logEvent('Automatic slowdown engaged');
@@ -375,6 +377,7 @@ $('rebuild').hidden=!simulation;$('rebuild').onclick=guarded(()=>simAction({acti
 $('commissioning').hidden=$('hardwareDetails').hidden=simulation;
 describeFeedback();
 if(simulation){
+  $('trajectoryComparison').hidden=false;
   say('Loading compiled C simulator…');$('config').textContent='Waiting for PC compiled settings…';
   $('controllerHelp').textContent='Edit shared/rover_config.h or shared rover_control.c, then Rebuild C controller. Paused values describe the last simulated interval; no physical PWM is sent.';
   $('forceHelp').textContent='Positive force points right, applied to the simulated chassis by the nonlinear plant. Hardware mode instead forces the virtual pendulum at its center of mass.';
