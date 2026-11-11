@@ -1,0 +1,82 @@
+// Simulation-only trajectory comparison. No motor or controller commands are changed.
+const samples = [];
+const MAX_SAMPLES = 2400;
+const dims = [
+  {name:'Position',unit:'m',actual:'position',planned:'position'},
+  {name:'Velocity',unit:'m/s',actual:'velocity',planned:'velocity'},
+  {name:'Acceleration',unit:'m/s²',actual:'acceleration',planned:'acceleration'}
+];
+function nominalQuintic(t,distance,duration) {
+  const u=Math.max(0,Math.min(1,t/duration)),q=1-u;
+  return {
+    position:distance*(10*u**3-15*u**4+6*u**5),
+    velocity:distance/duration*30*u*u*q*q,
+    acceleration:distance/(duration*duration)*60*u*q*(1-2*u)
+  };
+}
+export function recordTrajectory(s) {
+  if(!s.trajectory?.enabled){samples.length=0;return;}
+  if(!Number.isFinite(s.t)||!Number.isFinite(s.x?.[0])||!Number.isFinite(s.x?.[1]))return;
+  const previous=samples.at(-1);
+  if(previous && s.t<previous.t-1e-8)samples.length=0;
+  if(previous && Math.abs(s.t-previous.t)<1e-8)return;
+  const duration=s.trajectory.duration_s;
+  const distance=s.trajectory_raw?.configured_distance_m;
+  if(!(duration>0)||!Number.isFinite(distance))return;
+  const nominal=nominalQuintic(s.t,distance,duration);
+  const warped={
+    position:s.trajectory.position_ref_m,
+    velocity:s.trajectory.velocity_ref_m_s,
+    acceleration:s.trajectory.acceleration_ref_m_s2
+  };
+  const actual={position:s.x[0],velocity:s.x[1],acceleration:s.acceleration};
+  if(!Object.values(warped).every(Number.isFinite)||!Object.values(actual).every(Number.isFinite))return;
+  samples.push({t:s.t,warped,nominal,actual});
+  if(samples.length>MAX_SAMPLES)samples.shift();
+}
+function color(name){return getComputedStyle(document.documentElement).getPropertyValue(name).trim();}
+function drawPanel(canvas,kind,field,min,max,start,end){
+  const width=Math.max(240,canvas.clientWidth),height=206,dpr=window.devicePixelRatio||1;
+  if(canvas.width!==Math.round(width*dpr)||canvas.height!==Math.round(height*dpr)){
+    canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);
+  }
+  const ctx=canvas.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,width,height);
+  const left=62,right=width-14,top=17,bottom=height-28;
+  const foreground=color('--fg')||'#ddd',muted=color('--muted')||'#888',line=color('--line')||'#555';
+  ctx.font='11px system-ui';ctx.strokeStyle=line;ctx.fillStyle=muted;ctx.lineWidth=1;
+  const span=Math.max(1e-6,max-min),timeSpan=Math.max(1e-6,end-start);
+  const X=t=>left+(t-start)/timeSpan*(right-left);
+  const Y=value=>bottom-(value-min)/span*(bottom-top);
+  for(let i=0;i<=4;i++){
+    const value=min+(max-min)*i/4,y=Y(value);
+    ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(right,y);ctx.stroke();
+    ctx.textAlign='right';ctx.fillText(value.toFixed(Math.abs(value)<10?2:1),left-7,y+3);
+  }
+  ctx.textAlign='left';ctx.fillText(start.toFixed(1)+' s',left,height-9);
+  ctx.textAlign='right';ctx.fillText(end.toFixed(1)+' s',right,height-9);
+  for(const [key,stroke,dash] of [[kind,color('--accent')||'#2aa',''],['actual',color('--danger')||'#c65','actual']]){
+    ctx.beginPath();ctx.strokeStyle=stroke;ctx.lineWidth=2;ctx.setLineDash(dash?[6,4]:[]);
+    let started=false;
+    for(const sample of samples) {
+      const value=sample[key][field];if(sample.t<start||!Number.isFinite(value))continue;
+      if(!started){ctx.moveTo(X(sample.t),Y(value));started=true;}else ctx.lineTo(X(sample.t),Y(value));
+    }
+    if(started)ctx.stroke();
+  }
+  ctx.setLineDash([]);ctx.fillStyle=foreground;
+}
+export function renderTrajectoryCharts() {
+  const section=document.getElementById('trajectoryComparison');
+  if(!section||section.hidden)return;
+  const status=document.getElementById('trajectoryComparisonStatus');
+  if(!samples.length){status.textContent='Enable the trajectory and run the PC simulation to record the comparison.';}
+  else{status.textContent='Solid teal = planned reference · dashed orange = actual simulated rover · x-axis = simulation time (s). The unwarped reference follows nominal elapsed time, not the slowed virtual clock.';}
+  const start=samples.length?samples[0].t:0,end=samples.length?samples.at(-1).t:1;
+  for(let i=0;i<dims.length;i++){
+    const {planned,actual}=dims[i],values=samples.flatMap(s=>[s.warped[planned],s.nominal[planned],s.actual[actual]]);
+    let min=Math.min(0,...values),max=Math.max(0,...values);
+    const padding=Math.max((max-min)*.12,0.001);min-=padding;max+=padding;
+    drawPanel(document.getElementById('trajectoryWarp'+i),'warped',planned,min,max,start,end);
+    drawPanel(document.getElementById('trajectoryNominal'+i),'nominal',planned,min,max,start,end);
+  }
+}
