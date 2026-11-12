@@ -21,8 +21,8 @@ The estimator comparison includes:
 1. Unfiltered count difference / measured dt.
 2. Current STM32-equivalent first-order velocity filter, 30 ms.
 3. The same filter with 15 ms time constant.
-4. Sliding position difference over 3 samples.
-5. Sliding position difference over 5 samples.
+4. Sliding position difference over 3 intervals (up to 4 samples).
+5. Sliding position difference over 5 intervals (up to 6 samples).
 6. Alpha-beta observer (alpha=0.30, beta=0.05).
 7. Alpha-beta observer (alpha=0.50, beta=0.10).
 
