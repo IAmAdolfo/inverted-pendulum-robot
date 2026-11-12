@@ -12,19 +12,19 @@ async function dashboard(mode){
   const elements=new Map(),timers=[],requests=[],events={};let serialRequests=0;
   const element=id=>{
     if(elements.has(id))return elements.get(id);
-    const e={id,valueAsNumber:1,value:'',checked:false,style:{},clientWidth:500,clientHeight:320,textContent:'',previousElementSibling:{},append(...children){children.forEach((c,i)=>{if(c.id){elements.set(c.id,c);c.previousElementSibling=children[i-1];}});},setAttribute(){},replaceChildren(){},getContext(){return new Proxy({},{get:()=>()=>{}});}};
+    const e={id,valueAsNumber:1,value:'',checked:false,style:{},clientWidth:500,clientHeight:320,textContent:'',previousElementSibling:{},append(...children){children.forEach((c,i)=>{if(c.id){elements.set(c.id,c);c.previousElementSibling=children[i-1];}});},setAttribute(){},replaceChildren(){},getBoundingClientRect(){return {width:this.clientWidth,height:this.clientHeight,left:0,top:0,right:this.clientWidth,bottom:this.clientHeight};},getContext(){return new Proxy({},{get:()=>()=>{}});}};
     elements.set(id,e);return e;
   };
   element('battery').valueAsNumber=11.1;
   const context=vm.createContext({URLSearchParams,performance,console,Uint8Array,DataView,Math,Number,Error,Promise,
     location:{search:'?mode='+mode},navigator:{serial:{requestPort(){serialRequests++;throw Error('No board');}}},
-    document:{getElementById:element,createElement:()=>element('temp'+Math.random()),createElementNS:()=>element('svg'+Math.random()),querySelector:()=>({content:'token'}),addEventListener:(k,v)=>events[k]=v},window:{addEventListener(){}},
-    setInterval:fn=>timers.push(fn),setTimeout,devicePixelRatio:1,getComputedStyle:()=>({color:'#000'}),
+    document:{documentElement:{},getElementById:element,createElement:()=>element('temp'+Math.random()),createElementNS:()=>element('svg'+Math.random()),querySelector:()=>({content:'token'}),addEventListener:(k,v)=>events[k]=v},window:{devicePixelRatio:1,addEventListener(){}},
+    setInterval:fn=>timers.push(fn),setTimeout,devicePixelRatio:1,getComputedStyle:()=>({color:'#000',getPropertyValue:()=>''}),
     fetch:async(url,options)=>{requests.push({url,options});const action=options?.body?JSON.parse(options.body).action:null;if(action==='run')s.running=true;if(action==='pause')s.running=false;return {ok:true,json:async()=>structuredClone(s)};}});
   const modules=new Map();
   async function load(name){
     if(modules.has(name))return modules.get(name);
-    const m=new vm.SourceTextModule(readFileSync(new URL(name,base),'utf8')+(name==='app.js'?'\nexport {sample,command,render,acceptSimulation,history};':''),{context});modules.set(name,m);
+    const m=new vm.SourceTextModule(readFileSync(new URL(name,base),'utf8')+(name==='app.js'?'\nexport {sample,command,render,acceptSimulation,history,reconstructEncoderSample};':''),{context});modules.set(name,m);
     await m.link(spec=>load(spec.replace('./','')));return m;
   }
   await (await load('app.js')).evaluate();
@@ -46,6 +46,9 @@ sim.element('run').onclick();await new Promise(r=>setTimeout(r,20));sim.render()
 assert.equal(sim.element('run').disabled,true);assert(sim.requests.some(r=>r.options?.body?.includes('run')));
 sim.element('stop').onclick();await new Promise(r=>setTimeout(r,20));
 assert.equal(s.running,false);
+// The mock intentionally does not run a browser animation-frame loop.
+// Refresh the rendered disabled state after the asynchronous Stop response.
+sim.render();
 assert.equal(sim.element('headroomControls').hidden,false);
 assert.equal(sim.element('headroomPolicy').disabled,false);
 sim.element('headroomPolicy').value='warn_only';
@@ -173,7 +176,9 @@ assert.equal(diagnosticUI.element('brakeCurrent').textContent,'6.960 / 6.960');
 assert.equal(diagnosticUI.element('measuredCurrent').textContent,'Not connected');
 assert.match(diagnosticUI.element('currentWarning').textContent,/Fault: state frozen/);
 assert.match(diagnosticUI.element('currentWarning').textContent,/exceeded/);
-assert.equal(diagnosticUI.api.history.at(-1).at(-3),'fault_brake_preview');
+// Check the stable CSV field position, not a trailing-array offset:
+// new telemetry fields may be appended without moving current_sample_basis.
+assert.equal(diagnosticUI.api.history.at(-1)[30],'fault_brake_preview');
 console.log('Current diagnostics, brake preview and same-time fault CSV sample passed');
 
 const slowdown=await dashboard('hardware');
@@ -198,7 +203,9 @@ automatic.api.sample({type:4,seq:2,ms:20,flags:5,v:[.1,0,0,.2,.4,0,.1,-20,20,.02
 automatic.api.sample(telemetry(2,20,19));
 assert.equal(automatic.api.command()[12],5);
 assert.match(automatic.element('message').textContent,/Automatic slowdown/);
-assert.equal(automatic.api.history.at(-1).at(-1),1);
+// Automatic slowdown is the pre-existing CSV field at history index 32;
+// appended encoder diagnostics must not change its location.
+assert.equal(automatic.api.history.at(-1)[32],1);
 automatic.element('stop').onclick();assert.equal(automatic.api.command()[12],0);
 console.log('Autonomous slowdown handshake, reason and CSV intervention marker passed');
 
@@ -214,3 +221,40 @@ failedBalance.api.sample(telemetry(3,30,50));
 assert.equal(failedBalance.api.command()[12],0);
 assert.match(failedBalance.element('message').textContent,/Balance failed/);
 console.log('Failed-balance reason survives slowdown and completion');
+
+
+// Offline-only regression: reconstruct instantaneous encoder velocity from
+// unsigned TIM2 snapshots, without changing firmware or motor commands.
+const diag=await dashboard('hardware');
+const d=diag.api.reconstructEncoderSample;
+const frame=(seq,ms,count,filtered=0)=>({type:2,seq,ms,count,flags:2,
+  v:[0,filtered,0,0,0,0,12,1920,.0485,.01]});
+const oneCount=2*Math.PI*.0485/1920/.01;
+assert.equal(d(null,frame(1,10,0)).valid,false);
+let result=d(frame(1,10,0),frame(2,20,1,.004));
+assert.equal(result.deltaCounts,1);
+assert.ok(Math.abs(result.rawSpeedMps-oneCount)<1e-9);
+assert.ok(Math.abs(result.residualMps-(oneCount-.004))<1e-9);
+assert.equal(d(frame(2,20,1),frame(3,30,0)).deltaCounts,-1);
+assert.equal(d(frame(1,10,0xffffffff),frame(2,20,0)).deltaCounts,1);
+assert.equal(d(frame(1,10,0),frame(2,20,0xffffffff)).deltaCounts,-1);
+assert.equal(d(frame(1,10,0),frame(3,30,1)).valid,false); // dropped sample
+assert.equal(d(frame(1,10,0),frame(2,40,1)).valid,false); // timing gap
+assert.equal(d(frame(1,10,0),frame(2,20,0x80000000)).valid,false); // ambiguous delta
+assert.equal(d(frame(1,10,0),frame(2,20,5000)).reason,'implausible');
+// First reading is intentionally unavailable; subsequent valid reading
+// appears in both metrics and appended, index-stable CSV diagnostics.
+diag.api.sample({type:3,flags:3,v:[-50,-65,-448,-130,.25,0,0,.01,1.375,4]});
+diag.api.sample(frame(1,10,0));
+diag.api.sample({type:4,seq:2,ms:20,flags:0,v:[0,0,.25,0,0,0,0,0,0,0]});
+diag.api.sample(frame(2,20,1,.004));
+diag.render();
+assert.equal(diag.element('encoderCountDelta').textContent,'1');
+assert.equal(diag.element('rawEncoderSpeed').textContent,oneCount.toFixed(4));
+const lastRow=Array.from(diag.api.history.at(-1));
+assert.equal(lastRow.at(-5),1);
+assert.ok(Math.abs(lastRow.at(-4)-oneCount)<1e-9);
+assert.equal(lastRow.at(-2),.25);
+diag.api.sample(frame(4,40,2,.004));
+assert.equal(diag.api.history.at(-1).at(-1),'gap');
+console.log('Encoder wraparound, signed counts, filtered residual, skipped sample, bad timing and CSV diagnostics passed');

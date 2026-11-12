@@ -71,6 +71,7 @@ commission one motor with accessible cutoff before any demonstration.
 | Feature | Current status | Where to look | What it does / limitations |
 |---|---|---|---|
 | One quadrature encoder counter on STM32 | **Implemented — firmware/demo; partially validated** | `Microcontroller/encoder_test/Core/Src/main.c`, `hardware-demo/firmware/` | TIM2 PA0/PA1, signed count changes → measured travel and speed. Hardware sign, counts/rev, slip and filtering need verification. |
+| Hardware encoder diagnostics (dashboard / CSV) | **Implemented — software-only; pending test execution and bench validation** | `hardware-demo/web/app.js`, `hardware-demo/tests/test_dashboard.mjs` | Reconstructs signed TIM2 counter delta and instantaneous velocity from consecutive 100 Hz board frames, displays raw speed and raw-minus-filtered difference, and appends diagnostic columns to hardware CSV. Missing/out-of-order samples are marked invalid, not interpolated. Board firmware, LQR, PWM, safety behavior and serial protocol are unchanged. This reconstruction assumes `DEMO_ENCODER_SIGN=+1`; if board sign is changed, raw timer speed must be sign-adjusted before comparing with filtered board speed. |
 | Board encoder feedback mode | **Implemented — firmware/demo** | `hardware-demo/FEEDBACK_MODES.md`, `hardware-demo/PROTOCOL.md` | Uses **real encoder position/velocity** for the virtual-pendulum control exercise; does not invent missing encoder readings. |
 | Board ideal feedback mode | **Implemented — firmware/demo** | Same files | Uses **predicted** rover position/velocity instead of measured feedback for control; physical motor PWM is still allocated using measured encoder speed. Not evidence of actual rover motion. |
 | Virtual pendulum state on board | **Implemented — firmware/demo** | `hardware-demo/firmware/`, `hardware-demo/README.md` | STM32 simulates lean and lean rate. Current demo does **not** measure a physical pendulum angle. |
@@ -131,6 +132,11 @@ Mission distances are the most recent working plan; confirm with the team before
 | A/B/C diagnostic report | PR #14 | Merged; user generated an 11°, 12 V report, summary, three traces. | Full physical motor current limits or braking validated. |
 | Standalone minimum-jerk trajectory generator | PR #16 (draft until review) | Quintic reference, CSV export, one-click launcher and 9 independent unit tests added. | Motion tracking, commanded motor motion, real-robot timing or safety verified. |
 | This feature inventory | New documentation PR | Inventory reviewed against repo docs/source layout. | Controller or firmware behavior altered. |
+
+
+## Encoder diagnostic PR (software-only, November 12, 2026)
+
+`feature/encoder-feedback-diagnostics` adds browser-side read-only diagnostics: count delta, raw count-derived speed, speed residual versus the STM32's reported filtered speed, and the already transmitted board virtual-base acceleration. The existing 52 CSV columns remain in their original order, with five new columns appended. Missing or skipped samples yield blank numerical diagnostics with a reason rather than a fabricated measurement. This change does not tune the controller, change the STM32 firmware or flash a board. The tests are committed but must be run locally with Node.js; no physical encoder behavior has been validated.
 
 ## How we keep this inventory honest
 
