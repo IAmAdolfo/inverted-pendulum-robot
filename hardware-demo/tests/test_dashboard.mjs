@@ -176,7 +176,9 @@ assert.equal(diagnosticUI.element('brakeCurrent').textContent,'6.960 / 6.960');
 assert.equal(diagnosticUI.element('measuredCurrent').textContent,'Not connected');
 assert.match(diagnosticUI.element('currentWarning').textContent,/Fault: state frozen/);
 assert.match(diagnosticUI.element('currentWarning').textContent,/exceeded/);
-assert.equal(diagnosticUI.api.history.at(-1).at(-3),'fault_brake_preview');
+// Check the stable CSV field position, not a trailing-array offset:
+// new telemetry fields may be appended without moving current_sample_basis.
+assert.equal(diagnosticUI.api.history.at(-1)[30],'fault_brake_preview');
 console.log('Current diagnostics, brake preview and same-time fault CSV sample passed');
 
 const slowdown=await dashboard('hardware');
