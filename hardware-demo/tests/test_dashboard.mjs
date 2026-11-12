@@ -203,7 +203,9 @@ automatic.api.sample({type:4,seq:2,ms:20,flags:5,v:[.1,0,0,.2,.4,0,.1,-20,20,.02
 automatic.api.sample(telemetry(2,20,19));
 assert.equal(automatic.api.command()[12],5);
 assert.match(automatic.element('message').textContent,/Automatic slowdown/);
-assert.equal(automatic.api.history.at(-1).at(-1),1);
+// Automatic slowdown is the pre-existing CSV field at history index 32;
+// appended encoder diagnostics must not change its location.
+assert.equal(automatic.api.history.at(-1)[32],1);
 automatic.element('stop').onclick();assert.equal(automatic.api.command()[12],0);
 console.log('Autonomous slowdown handshake, reason and CSV intervention marker passed');
 
