@@ -12,14 +12,14 @@ async function dashboard(mode){
   const elements=new Map(),timers=[],requests=[],events={};let serialRequests=0;
   const element=id=>{
     if(elements.has(id))return elements.get(id);
-    const e={id,valueAsNumber:1,value:'',checked:false,style:{},clientWidth:500,clientHeight:320,textContent:'',previousElementSibling:{},append(...children){children.forEach((c,i)=>{if(c.id){elements.set(c.id,c);c.previousElementSibling=children[i-1];}});},setAttribute(){},replaceChildren(){},getContext(){return new Proxy({},{get:()=>()=>{}});}};
+    const e={id,valueAsNumber:1,value:'',checked:false,style:{},clientWidth:500,clientHeight:320,textContent:'',previousElementSibling:{},append(...children){children.forEach((c,i)=>{if(c.id){elements.set(c.id,c);c.previousElementSibling=children[i-1];}});},setAttribute(){},replaceChildren(){},getBoundingClientRect(){return {width:this.clientWidth,height:this.clientHeight,left:0,top:0,right:this.clientWidth,bottom:this.clientHeight};},getContext(){return new Proxy({},{get:()=>()=>{}});}};
     elements.set(id,e);return e;
   };
   element('battery').valueAsNumber=11.1;
   const context=vm.createContext({URLSearchParams,performance,console,Uint8Array,DataView,Math,Number,Error,Promise,
     location:{search:'?mode='+mode},navigator:{serial:{requestPort(){serialRequests++;throw Error('No board');}}},
-    document:{getElementById:element,createElement:()=>element('temp'+Math.random()),createElementNS:()=>element('svg'+Math.random()),querySelector:()=>({content:'token'}),addEventListener:(k,v)=>events[k]=v},window:{addEventListener(){}},
-    setInterval:fn=>timers.push(fn),setTimeout,devicePixelRatio:1,getComputedStyle:()=>({color:'#000'}),
+    document:{documentElement:{},getElementById:element,createElement:()=>element('temp'+Math.random()),createElementNS:()=>element('svg'+Math.random()),querySelector:()=>({content:'token'}),addEventListener:(k,v)=>events[k]=v},window:{devicePixelRatio:1,addEventListener(){}},
+    setInterval:fn=>timers.push(fn),setTimeout,devicePixelRatio:1,getComputedStyle:()=>({color:'#000',getPropertyValue:()=>''}),
     fetch:async(url,options)=>{requests.push({url,options});const action=options?.body?JSON.parse(options.body).action:null;if(action==='run')s.running=true;if(action==='pause')s.running=false;return {ok:true,json:async()=>structuredClone(s)};}});
   const modules=new Map();
   async function load(name){
