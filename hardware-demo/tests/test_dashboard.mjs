@@ -24,7 +24,7 @@ async function dashboard(mode){
   const modules=new Map();
   async function load(name){
     if(modules.has(name))return modules.get(name);
-    const m=new vm.SourceTextModule(readFileSync(new URL(name,base),'utf8')+(name==='app.js'?'\nexport {sample,command,render,acceptSimulation,history};':''),{context});modules.set(name,m);
+    const m=new vm.SourceTextModule(readFileSync(new URL(name,base),'utf8')+(name==='app.js'?'\nexport {sample,command,render,acceptSimulation,history,reconstructEncoderSample};':''),{context});modules.set(name,m);
     await m.link(spec=>load(spec.replace('./','')));return m;
   }
   await (await load('app.js')).evaluate();
@@ -214,3 +214,40 @@ failedBalance.api.sample(telemetry(3,30,50));
 assert.equal(failedBalance.api.command()[12],0);
 assert.match(failedBalance.element('message').textContent,/Balance failed/);
 console.log('Failed-balance reason survives slowdown and completion');
+
+
+// Offline-only regression: reconstruct instantaneous encoder velocity from
+// unsigned TIM2 snapshots, without changing firmware or motor commands.
+const diag=await dashboard('hardware');
+const d=diag.api.reconstructEncoderSample;
+const frame=(seq,ms,count,filtered=0)=>({type:2,seq,ms,count,flags:2,
+  v:[0,filtered,0,0,0,0,12,1920,.0485,.01]});
+const oneCount=2*Math.PI*.0485/1920/.01;
+assert.equal(d(null,frame(1,10,0)).valid,false);
+let result=d(frame(1,10,0),frame(2,20,1,.004));
+assert.equal(result.deltaCounts,1);
+assert.ok(Math.abs(result.rawSpeedMps-oneCount)<1e-9);
+assert.ok(Math.abs(result.residualMps-(oneCount-.004))<1e-9);
+assert.equal(d(frame(2,20,1),frame(3,30,0)).deltaCounts,-1);
+assert.equal(d(frame(1,10,0xffffffff),frame(2,20,0)).deltaCounts,1);
+assert.equal(d(frame(1,10,0),frame(2,20,0xffffffff)).deltaCounts,-1);
+assert.equal(d(frame(1,10,0),frame(3,30,1)).valid,false); // dropped sample
+assert.equal(d(frame(1,10,0),frame(2,40,1)).valid,false); // timing gap
+assert.equal(d(frame(1,10,0),frame(2,20,0x80000000)).valid,false); // ambiguous delta
+assert.equal(d(frame(1,10,0),frame(2,20,5000)).reason,'implausible');
+// First reading is intentionally unavailable; subsequent valid reading
+// appears in both metrics and appended, index-stable CSV diagnostics.
+diag.api.sample({type:3,flags:3,v:[-50,-65,-448,-130,.25,0,0,.01,1.375,4]});
+diag.api.sample(frame(1,10,0));
+diag.api.sample({type:4,seq:2,ms:20,flags:0,v:[0,0,.25,0,0,0,0,0,0,0]});
+diag.api.sample(frame(2,20,1,.004));
+diag.render();
+assert.equal(diag.element('encoderCountDelta').textContent,'1');
+assert.equal(diag.element('rawEncoderSpeed').textContent,oneCount.toFixed(4));
+const lastRow=Array.from(diag.api.history.at(-1));
+assert.equal(lastRow.at(-5),1);
+assert.ok(Math.abs(lastRow.at(-4)-oneCount)<1e-9);
+assert.equal(lastRow.at(-2),.25);
+diag.api.sample(frame(4,40,2,.004));
+assert.equal(diag.api.history.at(-1).at(-1),'gap');
+console.log('Encoder wraparound, signed counts, filtered residual, skipped sample, bad timing and CSV diagnostics passed');
