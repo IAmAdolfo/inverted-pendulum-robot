@@ -5,16 +5,39 @@ const simulation=new URLSearchParams(location.search).get('mode')!=='hardware';
 let simState=null,simBusy=false,simPolling=false,switching=false,retryAt=0;
 const $=id=>document.getElementById(id),rad=180/Math.PI;
 const faults={1:'PC state timed out',2:'STM32 control timing missed',3:'Encoder speed/count invalid',4:'Invalid virtual state',7:'Firmware is monitor-only',8:'UART error',9:'Board STOP latched; reset board',11:'Invalid C configuration',12:'Invalid C input',13:'C timing check',14:'Tilt limit',15:'No feasible modeled force; output is zero-PWM brake, not coast',16:'Normal stop timed out; output is zero-PWM brake'};
-const metrics=[['position','Encoder travel','m'],['speed','Encoder speed','m/s'],['rpm','Wheel speed','RPM'],['count','Raw TIM2 counter','counts'],['theta','Virtual lean','°'],['omega','Virtual lean rate','°/s'],['duty','Applied PWM','%'],['forceValue','Requested / limited force','N'],['current','Controller model current','A'],['accel','Filtered base acceleration','m/s²'],['disturbance','Virtual disturbance','N'],['rate','Telemetry rate','Hz'],['voltage','Commanded motor voltage','V'],['requestedPWM','Requested PWM L / R','%'],['plantForce','Predicted wheel force','N'],['rightCurrent','Predicted right motor current','A'],['physicalPWM','Physical output',''],['torque','Modeled shaft torque','N·m'],['measuredPosition','Measured encoder travel','m'],['measuredSpeed','Measured encoder speed','m/s'],['availableForce','Calculated force range','N'],['commandCurrent','Command current L / R','A'],['peakCurrent','Predicted run peak current','A'],['brakeCurrent','Zero-PWM brake estimate L / R','A'],['measuredCurrent','Measured motor current','A']];
+const metrics=[['rawEncoderSpeed','Raw encoder speed (reconstructed)','m/s'],['encoderCountDelta','Encoder count change / sample','counts'],['encoderVelocityResidual','Raw − filtered encoder speed','m/s'],['position','Encoder travel','m'],['speed','Encoder speed','m/s'],['rpm','Wheel speed','RPM'],['count','Raw TIM2 counter','counts'],['theta','Virtual lean','°'],['omega','Virtual lean rate','°/s'],['duty','Applied PWM','%'],['forceValue','Requested / limited force','N'],['current','Controller model current','A'],['accel','Filtered base acceleration','m/s²'],['disturbance','Virtual disturbance','N'],['rate','Telemetry rate','Hz'],['voltage','Commanded motor voltage','V'],['requestedPWM','Requested PWM L / R','%'],['plantForce','Predicted wheel force','N'],['rightCurrent','Predicted right motor current','A'],['physicalPWM','Physical output',''],['torque','Modeled shaft torque','N·m'],['measuredPosition','Measured encoder travel','m'],['measuredSpeed','Measured encoder speed','m/s'],['availableForce','Calculated force range','N'],['commandCurrent','Command current L / R','A'],['peakCurrent','Predicted run peak current','A'],['brakeCurrent','Zero-PWM brake estimate L / R','A'],['measuredCurrent','Measured motor current','A']];
 for(const [id,label,unit] of metrics){const box=document.createElement('div');box.className='metric';const l=document.createElement('label');l.textContent=label;const strong=document.createElement('strong');strong.id=id;strong.textContent='—';const span=document.createElement('span');span.textContent=' '+unit;box.append(l,strong,span);$('metrics').append(box);}
 let port=null,reader=null,writer=null,reading=null,parser=new Parser(),last=null,config=null,lastAt=0;
-let feedback='encoder',boardState=null,viewState=null;
+let feedback='encoder',boardState=null,viewState=null,encoderDiagnostic=null;
+// Pure diagnostic reconstruction from existing board telemetry; never feeds motor control.
+function reconstructEncoderSample(previous,current){
+  const invalid={valid:false,deltaCounts:null,rawSpeedMps:null,residualMps:null,reason:'gap'};
+  if(!previous||!current||previous.type!==2||current.type!==2)return invalid;
+  const sequenceDelta=(current.seq-previous.seq)>>>0;
+  const boardMs=(current.ms-previous.ms)>>>0;
+  const dt=current.v[9],countsPerRev=current.v[7],radius=current.v[8];
+  if(sequenceDelta!==1||boardMs<8||boardMs>12||
+     !Number.isFinite(dt)||dt<=0||Math.abs(dt-boardMs/1000)>.002||
+     !Number.isFinite(countsPerRev)||countsPerRev<=0||
+     !Number.isFinite(radius)||radius<=0||
+     !Number.isFinite(current.v[1]))return invalid;
+  const unsignedDelta=(current.count-previous.count)>>>0;
+  if(unsignedDelta===0x80000000)return invalid;
+  const deltaCounts=unsignedDelta>0x7fffffff?unsignedDelta-0x100000000:unsignedDelta;
+  const rawSpeedMps=deltaCounts*2*Math.PI*radius/(countsPerRev*dt);
+  if(!Number.isFinite(rawSpeedMps)||Math.abs(rawSpeedMps/radius)>50)
+    return {...invalid,reason:'implausible'};
+  return {valid:true,deltaCounts,rawSpeedMps,residualMps:rawSpeedMps-current.v[1],reason:''};
+}
+
 const controllerActive=()=>mode===1||mode===3||mode===4||mode===7;
 const displayedPosition=()=>viewState?viewState.v[3]:(last?last.v[0]-origin:0);
 const displayedSpeed=()=>viewState?viewState.v[4]:(last?last.v[1]:0);
 let mode=0,jog=0,origin=0,battery=11.1,pendulum=new Pendulum(),force=0,forceUntil=0;
 let history=[],elapsed=0,pending=null,writing=false,connecting=false,disconnecting=false,runAt=0,boardArmed=false;
 let rateN=0,rateAt=performance.now(),rate=0;
+const BASE_CSV_HEADER='source,time_s,board_ms,raw_count,selected_travel_m,selected_speed_m_s,virtual_lean_deg,virtual_rate_deg_s,applied_pwm_percent,requested_force_N,limited_force_N,estimated_current_A,virtual_force_N,fault,requested_pwm_left_percent,requested_pwm_right_percent,voltage_left_V,voltage_right_V,predicted_right_current_A,predicted_wheel_force_N,measured_encoder_travel_m,measured_encoder_speed_m_s,modeled_shaft_torque_Nm,command_current_left_A,command_current_right_A,interval_peak_current_A,run_peak_current_A,model_current_limit_A,run_current_limit_exceeded,brake_estimate_left_A,brake_estimate_right_A,current_sample_basis,measured_motor_current_A,automatic_slowdown,headroom_policy,headroom_warning,headroom_warning_time_s,headroom_warning_speed_m_s,balance_assist_force_N,balance_assist_active,trajectory_enabled,trajectory_nominal_duration_s,trajectory_configured_distance_m,trajectory_virtual_time_s,trajectory_clock_rate,quintic_position_m,quintic_velocity_m_per_virtual_s,quintic_acceleration_m_per_virtual_s2,effective_lqr_position_ref_m,effective_lqr_velocity_ref_m_s,effective_ref_acceleration_diagnostic_m_s2,trajectory_completed';
+const ENCODER_DIAGNOSTIC_HEADER='encoder_count_delta,encoder_raw_speed_m_s,encoder_raw_minus_filtered_m_s,board_base_acceleration_m_s2,encoder_diagnostic_reason';
 const eventEntries=[];
 function logEvent(message){
   const text=String(message||'').trim();
@@ -93,6 +116,7 @@ function sample(f){
   if((boardArmed || ((mode===3||mode===4||mode===7) && boardState && boardState.flags===mode)) && boardState && boardState.seq===f.seq){
     viewState=boardState;pendulum.theta=boardState.v[0];pendulum.omega=boardState.v[1];pendulum.accel=boardState.v[2];pendulum.time=boardState.v[9];
   }
+  encoderDiagnostic=reconstructEncoderSample(last,f);
   last=f;lastAt=now;rateN++;
   if(now-rateAt>=1000){rate=rateN*1000/(now-rateAt);rateN=0;rateAt=now;}
   const fault=f.flags>>>8;
@@ -112,6 +136,15 @@ function sample(f){
   if(dt>0&&dt<=.05)elapsed+=dt;
   const activeForce=controllerActive()&&pendulum.time<forceUntil?force:0;
   history.push([elapsed,f.ms,f.count,displayedPosition(),displayedSpeed(),pendulum.theta*rad,pendulum.omega*rad,f.v[4]*100,f.v[2],f.v[3],f.v[5],activeForce,fault,'','',f.v[4]*f.v[6],'','','',f.v[0]-origin,f.v[1],viewState?viewState.v[5]:'',...Array(10).fill(''),Number(!!(f.flags&16))]);
+  const row=history[history.length-1];
+  // Preserve all historical CSV indices and append diagnostics after them.
+  while(row.length<BASE_CSV_HEADER.split(',').length-1)row.push('');
+  row.push(encoderDiagnostic.valid?encoderDiagnostic.deltaCounts:'',
+    encoderDiagnostic.valid?encoderDiagnostic.rawSpeedMps:'',
+    encoderDiagnostic.valid?encoderDiagnostic.residualMps:'',
+    boardState&&boardState.seq===f.seq&&boardState.ms===f.ms?boardState.v[2]:'',
+    encoderDiagnostic.reason);
+
   if(history.length>6000)history.shift();
 }
 async function readLoop(){
@@ -128,7 +161,7 @@ async function connect(){
   try{
     if(!navigator.serial)throw Error('Use desktop Chrome or Edge; this browser does not expose Web Serial');
     port=await navigator.serial.requestPort();await port.open({baudRate:230400,bufferSize:4096});
-    parser=new Parser();last=null;config=null;boardState=null;viewState=null;mode=0;history=[];lastAt=0;rate=0;rateN=0;rateAt=performance.now();
+    parser=new Parser();last=null;config=null;boardState=null;viewState=null;encoderDiagnostic=null;mode=0;history=[];lastAt=0;rate=0;rateN=0;rateAt=performance.now();
     writer=port.writable.getWriter();reader=port.readable.getReader();reading=readLoop();
     say('Connected. Waiting for firmware telemetry…');
   }catch(e){say(e.message);if(port){try{await port.close();}catch{}port=null;}}
@@ -169,7 +202,7 @@ $('push').onclick=guarded(()=>disturb(false));$('wind').onclick=guarded(()=>dist
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stop('Tab hidden: motor stopped.');});
 window.addEventListener('pagehide',()=>stop());
 $('export').onclick=()=>{
-  const header='source,time_s,board_ms,raw_count,selected_travel_m,selected_speed_m_s,virtual_lean_deg,virtual_rate_deg_s,applied_pwm_percent,requested_force_N,limited_force_N,estimated_current_A,virtual_force_N,fault,requested_pwm_left_percent,requested_pwm_right_percent,voltage_left_V,voltage_right_V,predicted_right_current_A,predicted_wheel_force_N,measured_encoder_travel_m,measured_encoder_speed_m_s,modeled_shaft_torque_Nm,command_current_left_A,command_current_right_A,interval_peak_current_A,run_peak_current_A,model_current_limit_A,run_current_limit_exceeded,brake_estimate_left_A,brake_estimate_right_A,current_sample_basis,measured_motor_current_A,automatic_slowdown,headroom_policy,headroom_warning,headroom_warning_time_s,headroom_warning_speed_m_s,balance_assist_force_N,balance_assist_active,trajectory_enabled,trajectory_nominal_duration_s,trajectory_configured_distance_m,trajectory_virtual_time_s,trajectory_clock_rate,quintic_position_m,quintic_velocity_m_per_virtual_s,quintic_acceleration_m_per_virtual_s2,effective_lqr_position_ref_m,effective_lqr_velocity_ref_m_s,effective_ref_acceleration_diagnostic_m_s2,trajectory_completed';
+  const header=BASE_CSV_HEADER+','+ENCODER_DIAGNOSTIC_HEADER;
   const blob=new Blob([header+'\n'+history.map(row=>[simulation?'pc_predicted':feedback==='ideal'?'board_ideal':feedback==='emulation'?'board_unloaded_emulation':'board_encoder',...Array.from({length:header.split(',').length-1},(_,i)=>row[i]??'')].join(',')).join('\n')],{type:'text/csv'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=simulation?'rover-simulation.csv':'rover-hardware.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
 const ns='http://www.w3.org/2000/svg';
@@ -268,6 +301,10 @@ function render(){
     values.voltage=(v[4]*v[6]).toFixed(2);
     values.measuredPosition=simulation?'Not connected':(v[0]-origin).toFixed(3);
     values.measuredSpeed=simulation?'Not connected':v[1].toFixed(3);
+    values.rawEncoderSpeed=!simulation&&encoderDiagnostic?.valid?encoderDiagnostic.rawSpeedMps.toFixed(4):'Unavailable';
+    values.encoderCountDelta=!simulation&&encoderDiagnostic?.valid?String(encoderDiagnostic.deltaCounts):'Unavailable';
+    values.encoderVelocityResidual=!simulation&&encoderDiagnostic?.valid?encoderDiagnostic.residualMps.toFixed(4):'Unavailable';
+
     values.torque=viewState&&controllerActive()&&fresh?viewState.v[5].toFixed(3):'Unavailable (stopped)';
     values.availableForce=viewState&&controllerActive()&&fresh?(feedback==='emulation'?'Tracking target '+viewState.v[7].toFixed(3)+' m/s · speed error '+viewState.v[8].toFixed(3)+' m/s':viewState.v.slice(7,9).map(x=>x.toFixed(2)).join(' to ')):'Unavailable';
     values.physicalPWM=simulation?'None (simulation)':fresh?(last.flags&1?'STM32 active':'STM32 stopped'):'Unknown (stale)';
