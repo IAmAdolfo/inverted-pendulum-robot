@@ -46,6 +46,9 @@ sim.element('run').onclick();await new Promise(r=>setTimeout(r,20));sim.render()
 assert.equal(sim.element('run').disabled,true);assert(sim.requests.some(r=>r.options?.body?.includes('run')));
 sim.element('stop').onclick();await new Promise(r=>setTimeout(r,20));
 assert.equal(s.running,false);
+// The mock intentionally does not run a browser animation-frame loop.
+// Refresh the rendered disabled state after the asynchronous Stop response.
+sim.render();
 assert.equal(sim.element('headroomControls').hidden,false);
 assert.equal(sim.element('headroomPolicy').disabled,false);
 sim.element('headroomPolicy').value='warn_only';
