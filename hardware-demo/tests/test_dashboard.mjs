@@ -21,8 +21,8 @@ assert.match(dashboardHTML,/id="configure"/);
 assert.match(dashboardHTML,/id="analysis"/);
 assert.match(dashboardHTML,/id="system"/);
 assert.match(dashboardHTML,/id="stop" class="stop"/);
-assert.match(dashboardHTML,/\.main-layout\\{display:grid/);
-assert.match(dashboardHTML,/@media\\(max-width:640px\\)/);
+assert.match(dashboardHTML,/\.main-layout\{display:grid/);
+assert.match(dashboardHTML,/@media\(max-width:640px\)/);
 
 const s={t:0,x:[0,0,.01,0],counts:0,command:[1,1,.2,.2,.02,.02,.1,.1,0],currents:[.1,.1],force:1,acceleration:0,push:0,battery:11.1,K:[1,2,3,4],config:{dt:.01,radius:.0485,cpr:1920,duty_cap:.25},build:'test',rate:1,running:false,message:'Ready'};
 async function dashboard(mode){
