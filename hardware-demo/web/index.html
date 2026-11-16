@@ -128,6 +128,85 @@ details p{font-size:12px}
 @media(max-width:640px){.shell{padding:0 12px 42px}.topbar{align-items:flex-start;flex-direction:column}.topbar-right{width:100%}.mode-control{width:100%}#sourceMode{width:100%;max-width:none}.navigation{margin:0 -12px;padding:7px 12px}.commandbar{align-items:stretch}.commandbar .row{width:100%}.commandbar button{flex:1}.sidebar{grid-template-columns:1fr}.panel{padding:15px}#metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.charts,#trajectoryComparison .trajectory-comparison{grid-template-columns:1fr}#scene{height:300px}#trajectoryComparison canvas{height:320px}.metric strong{font-size:20px}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
 
+
+/* Compact workstation pass: prioritize one-screen operation over decoration. */
+:root{--bg:#11171c;--panel:#1a2229;--panel2:#222d34;--panel3:#151d23;--line:#35434a;--accent:#a6d7cb;--shadow:none}
+body{background:var(--bg);font-size:13px}
+.shell{padding:0 18px 36px}
+.topbar{padding:10px 0 8px}
+.brand-mark{width:30px;height:30px;border-radius:7px;font-size:15px;box-shadow:none}
+h1{font-size:20px}
+.tagline{display:none}
+.navigation{padding:3px 0 5px}
+.navigation a{padding:5px 10px;font-size:11px}
+.commandbar{margin:9px 0 8px;padding:8px 12px;border-radius:9px}
+.commandbar button{min-height:34px;padding:5px 10px}
+.command-label{min-width:115px}
+#age{font-size:10px}
+.status-layout{display:grid;grid-template-columns:minmax(0,1fr) 210px;gap:8px;margin:0 0 9px}
+#message{min-height:35px;padding:8px 11px}
+.event-panel{padding:5px 9px}
+.event-list{max-height:22px;font-size:10px}
+.event-panel header h2{font-size:11px}
+.main-layout{grid-template-columns:minmax(0,1fr) minmax(380px,440px);gap:10px;align-items:start}
+.panel{border-radius:10px;padding:11px 13px}
+.panel-header{margin-bottom:8px}
+.panel-header h2,.panel section h2{font-size:13px}
+.panel-kicker{font-size:9px}
+.visual-panel .panel-header{padding:10px 13px 0}
+#scene{height:clamp(250px,38vh,360px)}
+.scene-footer{padding:6px 11px}
+#currentWarning{margin:6px 0;padding:7px 10px}
+#telemetry{margin-top:8px!important}
+#telemetry .panel-header{margin-bottom:5px}
+#telemetry>p.small{display:none}
+#metrics{grid-template-columns:repeat(6,minmax(0,1fr));gap:5px}
+.metric{padding:7px 8px;border-radius:7px}
+.metric label{min-height:0;font-size:10px}
+.metric strong{font-size:17px}
+.metric span{font-size:10px}
+.data-summary{margin-top:0}
+.data-summary>summary{font-size:12px;padding:0 0 7px}
+.data-summary>p.small{display:none}
+#analysis{margin-top:8px!important}
+#analysis .charts canvas{height:150px}
+.sidebar{gap:8px}
+.sidebar .panel{padding:11px 12px}
+.sidebar .panel-header{margin-bottom:6px}
+.sidebar .panel section+section{margin-top:9px;padding-top:9px}
+.sidebar .panel section h2{font-size:12px;margin-bottom:6px}
+.sidebar .row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;align-items:end}
+.sidebar .row>.field{min-width:0}
+.sidebar .row>button{width:100%;min-width:0;min-height:32px;padding:5px 7px;font-size:11px}
+.sidebar .field{font-size:11px;gap:3px}
+.sidebar input[type=number],.sidebar select{min-height:32px;padding:5px 8px;border-radius:7px;font-size:12px}
+.sidebar #trajectoryControls .row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.sidebar #trajectoryControls .row .check{grid-column:1/-1}
+.sidebar #trajectoryControls .field{width:auto}
+.sidebar #trajectoryControls #trajectoryApply{grid-column:1/-1}
+.sidebar #feedbackControls{display:flex;gap:5px}
+.sidebar #feedbackControls select{width:100%}
+.sidebar #headroomControls .row{display:block}
+.sidebar #headroomControls select{width:100%}
+.sidebar #commissioning .row{display:grid;grid-template-columns:1fr 1fr}
+.sidebar #trajectoryStatus,.sidebar #headroomStatus{font-size:10px;margin:4px 0}
+.sidebar #trajectoryControls>p.small:last-child,.sidebar #headroomExplanation,.sidebar #forceHelp,.sidebar #commissioning p.small,.sidebar #feedbackControls p.small,.sidebar #hardwareModeC,.sidebar .panel>section:first-of-type>p.small{display:none}
+.sidebar #trajectoryControls{margin:0}
+.sidebar #trajectoryControls h2{margin:0 0 5px}
+.sidebar #trajectoryControls .row{display:grid}
+.sidebar #trajectoryControls .check{font-size:11px!important}
+.sidebar #trajectoryControls input[type=checkbox]{width:15px;height:15px}
+.sidebar .panel:nth-child(3){margin-top:0}
+.sidebar .panel:nth-child(3) .panel-header{cursor:pointer}
+#force,#duration{width:100%}
+#push,#wind,#clear{white-space:normal;line-height:1.25;min-height:35px}
+#push{grid-column:1/-1}
+#wind,#clear{grid-column:auto}
+#analysis,.section-heading,#trajectoryComparison,#system{scroll-margin-top:65px}
+@media(min-width:1050px){.sidebar{max-height:calc(100vh - 170px);overflow-y:auto;scrollbar-width:thin}.main-layout{min-height:calc(100vh - 175px)}}
+@media(max-width:1049px){.main-layout{grid-template-columns:1fr}.sidebar{grid-template-columns:1fr 1fr}.sidebar .panel:last-child{grid-column:1/-1}.status-layout{grid-template-columns:1fr}#scene{height:300px}}
+@media(max-width:650px){.shell{padding:0 10px 30px}.topbar{flex-direction:column}.sidebar{grid-template-columns:1fr}.main-layout{grid-template-columns:1fr}.sidebar .panel:last-child{grid-column:auto}#metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.status-layout{grid-template-columns:1fr}.navigation{margin:0 -10px}.commandbar .row{width:100%}#scene{height:260px}}
+
 </style>
 </head>
 <body>
@@ -170,9 +249,9 @@ details p{font-size:12px}
         <p id="hardwareModeC" class="small" role="status">STM32 Mode C capability not yet checked. Connect the board to read its compiled firmware profile.</p>
       </div>
       <div class="panel">
-        <div class="panel-header"><div><span class="eyebrow">Step 02</span><h2>Motion &amp; disturbances</h2></div></div>
-        <section><h2>Disturbance</h2><div class="row"><label class="field">Horizontal force (N)<input id="force" type="number" value="1" min="-100" max="100" step=".25"></label><label class="field">Duration (s)<input id="duration" type="number" value=".2" min=".01" max="10" step=".1"></label><button id="push">Apply timed force</button><button id="wind">Start continuous wind</button><button id="clear">Clear force</button></div><p id="forceHelp" class="small">Positive force points right, applied at the virtual pendulum's center of mass. It does not physically push or load the bench motor.</p></section>
+        <div class="panel-header"><div><span class="eyebrow">Motion</span><h2>Trajectory &amp; disturbance</h2></div></div>
         <section id="trajectoryControls"><h2>Position trajectory · Simulation only</h2><div class="row"><label class="check"><input type="checkbox" id="trajectoryEnabled">Follow time-warped minimum-jerk trajectory</label><label class="field">Signed displacement (m)<input id="trajectoryDistance" type="number" value="5" min="-20" max="20" step=".5"></label><label class="field">Nominal duration (s)<input id="trajectoryDuration" type="number" value="8" min="1" max="120" step=".5"></label><button id="trajectoryApply">Apply trajectory &amp; reset</button></div><p id="trajectoryStatus" class="small" role="status">Trajectory disabled. Original stationary-position LQR reference.</p><p class="small">Experimental PC-only tracking. The virtual clock slows or freezes as lean, lean rate, motor saturation, or speed headroom becomes concerning. Balancing always continues at the normal sample rate. Duration is nominal and may be exceeded. The previewed acceleration is not feedforward and cannot certify real hardware safety; no STM32 commands are changed.</p></section>
+        <section><h2>Disturbance</h2><div class="row"><label class="field">Horizontal force (N)<input id="force" type="number" value="1" min="-100" max="100" step=".25"></label><label class="field">Duration (s)<input id="duration" type="number" value=".2" min=".01" max="10" step=".1"></label><button id="push">Apply timed force</button><button id="wind">Start continuous wind</button><button id="clear">Clear force</button></div><p id="forceHelp" class="small">Positive force points right, applied at the virtual pendulum's center of mass. It does not physically push or load the bench motor.</p></section>
       </div>
       <div class="panel">
         <div class="panel-header"><div><span class="eyebrow">Step 03</span><h2>Protection &amp; commissioning</h2></div></div>
