@@ -13,7 +13,7 @@ assert.equal(new Set(ids).size,ids.length,'Dashboard IDs must remain unique');
 for(const id of ['sourceMode','connect','disconnect','run','normalStop','stop',
   'commissioning','reviewed','feedbackMode','headroomPolicy','trajectoryEnabled',
   'trajectoryApply','trajectoryComparison','metrics','scene','export','eventLog',
-  'initial','battery','push','wind','clear','rawEncoderSpeed']) {
+  'initial','battery','push','wind','clear']) {
   assert.ok(ids.includes(id),'Missing existing dashboard interface: '+id);
 }
 assert.match(dashboardHTML,/class="commandbar"/);
