@@ -254,7 +254,7 @@ function telemetryExportData(){
 }
 $('export').onclick=()=>{
   const {headers,rows,filename}=telemetryExportData();
-  const blob=new Blob([headers.join(',')+'\\n'+rows.map(row=>row.join(',')).join('\\n')],{type:'text/csv'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+  const blob=new Blob([headers.join(',')+'\n'+rows.map(row=>row.join(',')).join('\n')],{type:'text/csv'}),url=URL.createObjectURL(blob),a=document.createElement('a');
   a.href=url;a.download=filename+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
 $('exportExcel').onclick=()=>{
