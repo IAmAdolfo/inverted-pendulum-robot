@@ -179,7 +179,7 @@ function sample(f){
     encoderDiagnostic.valid?encoderDiagnostic.residualMps:'',
     boardState&&boardState.seq===f.seq&&boardState.ms===f.ms?boardState.v[2]:'',
     encoderDiagnostic.reason);
-  row.push('2','hardware',feedback,alignedTrajectory?['balance','minimum_jerk','adaptive_time_warp'][alignedTrajectory.flags]:'',
+  row.push('','', '2','hardware',feedback,alignedTrajectory?['balance','minimum_jerk','adaptive_time_warp'][alignedTrajectory.flags]:'',
     alignedTrajectory?'stm32_onboard':'',
     f.v[5],
     alignedElectrical&&feedback==='emulation'?alignedElectrical.v[1]:'',
