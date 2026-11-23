@@ -219,7 +219,7 @@ int main(void) {
     assert(state.flags==7 && isfinite(state.v[7]) && isfinite(state.v[8]));
     /* Out-of-range virtual tracking target must fault within 250 ms,
        not silently pretend the physical motor followed it. */
-    s.dynamics.x[0]=1.0f;
+    s.target_dynamics.x[0]=1.0f; /* Mode 7 target is separate from measured state. */
     for(unsigned ms=40;ms<=350 && s.mode==7;ms+=10) {
         c=command(&t,7,.0174532925f);
         demo_core_receive(&s,&c,ms);
