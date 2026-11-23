@@ -272,7 +272,7 @@ diag.render();
 assert.equal(diag.element('encoderCountDelta').textContent,'1');
 assert.equal(diag.element('rawEncoderSpeed').textContent,oneCount.toFixed(4));
 const lastRow=Array.from(diag.api.history.at(-1));
-const diagnosticStart=lastRow.length-16-5;
+const diagnosticStart=lastRow.length-18-5;
 assert.equal(lastRow[diagnosticStart],1);
 assert.ok(Math.abs(lastRow[diagnosticStart+1]-oneCount)<1e-9);
 assert.equal(lastRow[diagnosticStart+3],.25);
