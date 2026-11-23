@@ -44,6 +44,7 @@ bool demo_decode(const uint8_t in[DEMO_FRAME_SIZE],DemoFrame *f);
 bool demo_core_init(DemoCore *s,uint32_t count,uint32_t ms);
 void demo_core_stop(DemoCore *s,unsigned fault);
 void demo_core_trajectory(const DemoCore *s,DemoFrame *out);
+void demo_core_electrical(const DemoCore *s,DemoFrame *out);
 void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now);
 void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out);
 void demo_core_config(DemoFrame *out);
