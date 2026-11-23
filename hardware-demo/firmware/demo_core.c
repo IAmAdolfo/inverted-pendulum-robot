@@ -79,7 +79,9 @@ static void trajectory_step(DemoCore *s,const RoverState *x,float dt,RoverState 
     s->trajectory_nominal_p=s->trajectory_distance_m*qn;
     s->trajectory_nominal_v=s->trajectory_distance_m/s->trajectory_duration_s*30*un*un*(1-un)*(1-un);
     s->trajectory_nominal_accel=s->trajectory_distance_m/(s->trajectory_duration_s*s->trajectory_duration_s)*60*un*(1-un)*(1-2*un);
-    s->trajectory_ref_accel=s->trajectory_mode==1?s->trajectory_nominal_accel:0.0f; /* overwritten by filtered derivative in warped mode */
+    if(s->trajectory_mode==1)s->trajectory_ref_accel=s->trajectory_nominal_accel;
+    /* Warped mode already set trajectory_ref_accel to the filtered
+       velocity derivative above. Do not overwrite it with zero. */
     ref->p+=s->trajectory_ref_p;ref->v+=s->trajectory_ref_v;
 }
 
@@ -118,7 +120,8 @@ void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
         s->trajectory_mode=(s->mode==3||s->mode==4||s->mode==7)?(unsigned)f->v[6]:0;
         s->trajectory_distance_m=f->v[7];s->trajectory_duration_s=f->v[8];
         s->trajectory_phase_s=s->trajectory_rate=s->trajectory_rate_dot=0;
-        s->trajectory_ref_p=s->trajectory_ref_v=0;
+        s->trajectory_ref_p=s->trajectory_ref_v=s->trajectory_ref_accel=0;
+        s->trajectory_nominal_p=s->trajectory_nominal_v=s->trajectory_nominal_accel=0;
         if(s->mode>=3) {
             s->reference=s->enc.position_m;
             demo_dynamics_reset(&s->dynamics,f->v[0],s->velocity);
