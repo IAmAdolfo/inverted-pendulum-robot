@@ -82,7 +82,9 @@ class TestLiveYaw(unittest.TestCase):
         x=[0.0,2.0,0.03,0.0]
         straight,_,normal=traction_forces(x,[8.0,8.0],CONFIG,0.0)
         turning,_,corner=traction_forces(x,[8.0,8.0],CONFIG,3.0)
-        self.assertGreater(sum(straight),sum(turning))
+        # The selected operating point is braking: reduced traction makes
+        # the negative force smaller in magnitude, not more negative.
+        self.assertLess(abs(sum(turning)),abs(sum(straight)))
         self.assertTrue(corner['traction_limited'])
         self.assertLess(corner['longitudinal_grip_per_side_N'],
                         normal['longitudinal_grip_per_side_N'])
