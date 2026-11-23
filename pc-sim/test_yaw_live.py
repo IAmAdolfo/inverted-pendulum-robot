@@ -2,7 +2,7 @@
 import math
 import unittest
 from yaw_live import LiveYaw, TRACK_WIDTH_M
-from plant import motor, rhs, advance
+from plant import motor, rhs, advance, traction_forces
 
 CONFIG=dict(radius=.0485,cpr=1920.,duty_cap=1.,R=2.181818182,
             current_cap=1.375,ke=.3346199795,kt=.2496238182,
@@ -77,6 +77,23 @@ class TestLiveYaw(unittest.TestCase):
                                7*snap['lateral_acceleration_m_s2'])
         self.assertEqual(snap['lateral_force_model'],
                          'diagnostic_only_not_applied_to_pendulum')
+
+    def test_traction_budget_reduces_forward_force_during_turn(self):
+        x=[0.0,2.0,0.03,0.0]
+        straight,_,normal=traction_forces(x,[8.0,8.0],CONFIG,0.0)
+        turning,_,corner=traction_forces(x,[8.0,8.0],CONFIG,3.0)
+        self.assertGreater(sum(straight),sum(turning))
+        self.assertTrue(corner['traction_limited'])
+        self.assertLess(corner['longitudinal_grip_per_side_N'],
+                        normal['longitudinal_grip_per_side_N'])
+        self.assertNotAlmostEqual(rhs(x,[8.0,8.0],CONFIG)[1],
+                                  rhs(x,[8.0,8.0],CONFIG,yaw_rate=3.0)[1])
+
+    def test_straight_traction_does_not_change_low_force(self):
+        x=[0.0,0.0,0.0,0.0]
+        actual,_,status=traction_forces(x,[1.0,1.0],CONFIG)
+        self.assertFalse(status['traction_limited'])
+        self.assertGreater(sum(actual),0)
 
     def test_configuration_validation(self):
         with self.assertRaises(ValueError):
