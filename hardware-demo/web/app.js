@@ -445,6 +445,11 @@ function drawYawRover(){
   ctx.fillText('Heading '+yaw.heading_deg.toFixed(1)+'°',8*dpr,16*dpr);
   ctx.fillText('Scale '+range.toFixed(1)+' m span',8*dpr,h-8*dpr);
   $('yawPhysics').textContent='Left '+(yaw.left_wheel_force_N??0).toFixed(1)+' N / '+simState.currents[0].toFixed(2)+' A · Right '+(yaw.right_wheel_force_N??0).toFixed(1)+' N / '+simState.currents[1].toFixed(2)+' A · scrub '+(yaw.modeled_scrub_resistance_Nm??0).toFixed(2)+' N·m · lateral '+(yaw.estimated_chassis_lateral_force_N??0).toFixed(1)+' N (diagnostic only)'+(yaw.turning_limited?' · YAW LIMITED':'');
+  const m=simState.yaw_balance_metrics;
+  if(m){
+    const ratio=m.total_control_samples?100*m.traction_limited_samples/m.total_control_samples:0;
+    $('yawBalanceMetrics').textContent='Peak lean '+m.max_abs_lean_deg.toFixed(2)+'° · Peak motor current '+m.peak_current_A.toFixed(2)+' A · Traction-limited '+m.traction_limited_samples+'/'+m.total_control_samples+' samples ('+ratio.toFixed(1)+'%) · Yaw-limited '+m.yaw_limited_samples+' samples · Peak lateral load '+m.max_abs_lateral_force_N.toFixed(1)+' N'+(m.current_limit_exceeded?' · CURRENT LIMIT EXCEEDED':'');
+  }
 }
 function drawYawCharts(){
   const renderOne=(id,xKey,yKeys)=>{
