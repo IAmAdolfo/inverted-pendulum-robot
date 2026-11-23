@@ -61,7 +61,7 @@ class LiveYaw:
         c=self.c
         if len(base_voltages)!=2 or not all(math.isfinite(z) for z in (*base_voltages,battery,speed,dt)) or dt<=0:
             raise ValueError('Invalid yaw mixer input')
-        ref=self.heading.evaluate(self.time)
+        ref=self.heading.evaluate(self.time if self.enabled else 0.0)
         self.ref_heading=ref.heading_rad;self.ref_rate=ref.yaw_rate_rad_s
         self.requested_moment=(self.controller.command(ref,self.odometry.yaw_rad,
                                  self.odometry.yaw_rate_rad_s)
@@ -91,10 +91,11 @@ class LiveYaw:
             self.voltages=[base_voltages[0]-delta,base_voltages[1]+delta]
             self.limited=abs(delta-desired_delta)>1e-6
         self.yaw_headroom_fraction=(abs(self.voltages[1]-self.voltages[0])/(2*vmax) if vmax>0 else 0.0)
+        self.limited=self.limited and self.enabled and allow_yaw
         self.applied_moment=0.0  # updated from actual modeled side forces in advance
         return self.voltages
 
-    def advance(self, old_position, new_position, dt):
+    def advance(self, old_position, new_position, dt, theta=0.0, theta_rate=0.0):
         c=self.c
         ds=new_position-old_position
         v=ds/dt
@@ -109,7 +110,10 @@ class LiveYaw:
         self.applied_moment=(forces[1]-forces[0])*TRACK_WIDTH_M/2
         self.scrub_resistance=(SCRUB_TORQUE_NM+SCRUB_SPEED_COEFFICIENT_NM_S_M*abs(v))*math.tanh(self.rate/.08)
         resist=YAW_DAMPING_NM_S*self.rate+self.scrub_resistance
-        acceleration=(self.applied_moment-resist)/YAW_INERTIA_KG_M2
+        J=5.0/3.0
+        inertia=YAW_INERTIA_KG_M2+J*math.sin(theta)**2
+        inertia_rate=2*J*math.sin(theta)*math.cos(theta)*theta_rate
+        acceleration=(self.applied_moment-resist-inertia_rate*self.rate)/inertia
         next_rate=self.rate+dt*acceleration
         dpsi=dt*(self.rate+next_rate)/2
         self.psi+=dpsi;self.rate=next_rate
@@ -123,7 +127,7 @@ class LiveYaw:
         self.left_counts=round(self.left_m/unit)
         self.right_counts=round(self.right_m/unit)
         self.odometry.update(self.left_counts,self.right_counts,dt)
-        self.time+=dt
+        if self.enabled:self.time+=dt
 
     def snapshot(self):
         return dict(**self.odometry.snapshot(),enabled=self.enabled,
@@ -136,7 +140,7 @@ class LiveYaw:
                     requested_yaw_moment_Nm=self.requested_moment,
                     applied_yaw_moment_Nm=self.applied_moment,
                     turning_limited=self.limited,
-                    model='provisional_decoupled_skid_steer',
+                    model='provisional_traction_inertia_coupled',
                     yaw_inertia_kg_m2=YAW_INERTIA_KG_M2,
                     scrub_torque_Nm=SCRUB_TORQUE_NM,
                     modeled_scrub_resistance_Nm=self.scrub_resistance,
