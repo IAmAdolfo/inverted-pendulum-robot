@@ -42,6 +42,10 @@ class Simulation:
         self.trajectory.reset()
         self.yaw=LiveYaw(self.controller.config)
         self.yaw.configure(getattr(self,'yaw_enabled',False),getattr(self,'yaw_target_deg',-90.0),getattr(self,'yaw_duration_s',6.0))
+        self.course_phase='stabilize' if getattr(self,'course_enabled',False) else 'off'
+        self.course_dwell=0.0
+        self.course_offset=0.0
+        if self.course_phase!='off':self.yaw.enabled=False
         self.push=0;self.push_until=0;self.peak_current=0
         self.interval_peak_current=0;self.current_limit_exceeded=False
         self.max_abs_lean_deg=abs(self.initial);self.traction_limit_count=0;self.traction_sample_count=0
@@ -106,11 +110,13 @@ class Simulation:
             # the current simulated state. This is diagnostic/kinematic data,
             # not a feedforward force or a new model of motor current.
             push=self.push if self.t<self.push_until else 0
-            base_acceleration=rhs(self.x,self.command[2:4],c,push)[1]
-            trajectory_ref=self.trajectory.step(
-                self.x,c['dt'],saturation=bool(self.command[8]),
-                headroom=self.controller.needs_early_stop(self.x[1],self.battery),
-                base_acceleration_m_s2=base_acceleration)
+            base_acceleration=rhs(self.x,self.applied_voltages,c,push,yaw_rate=self.yaw.rate)[1]
+            if self.course_phase=='off':
+                trajectory_ref=self.trajectory.step(
+                    self.x,c['dt'],saturation=bool(self.command[8]),
+                    headroom=headroom_shortage,base_acceleration_m_s2=base_acceleration)
+            else:
+                trajectory_ref=self.course_reference(c['dt'],headroom_shortage,base_acceleration)
             if self.headroom_policy=='balance_aware':
                 # Simulation-only experiment: shift the position reference to
                 # request speed-opposing force, retaining the compiled C LQR,
@@ -153,7 +159,7 @@ class Simulation:
         old_position=self.x[0]
         self.applied_voltages=list(yaw_voltages)
         self.x,self.fell,dt,peak=advance(self.x,yaw_voltages,c,push,yaw_rate=self.yaw.rate)
-        self.yaw.advance(old_position,self.x[0],dt)
+        self.yaw.advance(old_position,self.x[0],dt,self.x[2],self.x[3])
         from plant import traction_forces
         _,_,traction=traction_forces(self.x,self.applied_voltages,c,yaw_rate=self.yaw.rate)
         self.traction_sample_count+=1
@@ -166,6 +172,32 @@ class Simulation:
         if self.t>=self.trace_next or self.fell:
             self.trace.append([self.t,self.x[0],math.degrees(self.x[2])]);self.trace_next=self.t+0.05
         if self.fell:self.running=False;self.stopping=False;self.message='Balancing experiment ended at its angle boundary; state frozen. Reset before another run.'
+    def course_reference(self,dt,headroom,acceleration):
+        p,v,theta,omega=self.x
+        balanced=abs(theta)<math.radians(1) and abs(omega)<math.radians(3) and abs(v)<.03 and not headroom
+        phase=self.course_phase
+        target=0 if phase=='stabilize' else 10 if phase in ('leg2','hold') else 5
+        heading_ok=abs(self.yaw.odometry.yaw_rad+math.pi/2)<math.radians(2) and abs(self.yaw.rate)<math.radians(2)
+        if phase in ('leg1','leg2'):
+            local=[p-self.course_offset,v,theta,omega]
+            ref=self.trajectory.step(local,dt,saturation=bool(self.command[8]),headroom=headroom,base_acceleration_m_s2=acceleration)
+            ready=self.trajectory.snapshot().completed and balanced and abs(p-target)<.05
+            result=(ref[0]+self.course_offset,ref[1],0,0)
+        else:
+            ready=balanced and abs(p-target)<.05 and (phase!='turn' or (heading_ok and self.yaw.time>=self.yaw.duration_s))
+            result=(target,0,0,0)
+        self.course_dwell=self.course_dwell+dt if ready else 0.0
+        if self.course_dwell>=.5:
+            self.course_dwell=0.0
+            if phase=='stabilize':
+                self.course_phase='leg1';self.trajectory.reset()
+            elif phase=='leg1':
+                self.course_phase='turn';self.yaw.enabled=True;self.yaw.time=0.0
+            elif phase=='turn':
+                self.course_phase='leg2';self.course_offset=5.0;self.trajectory.reset()
+            elif phase=='leg2':self.course_phase='hold'
+        return result
+
     def worker(self):
         deadline=time.perf_counter();watch=0
         while not self.stop.is_set():
@@ -227,7 +259,7 @@ class Simulation:
                 headroom_warning_time=self.headroom_warning_time,headroom_warning_speed=self.headroom_warning_speed,
                 post_control=self.post_control,contact=self.contact,geometry=GEOMETRY,shutdown_sample=self.shutdown_sample,running=self.running,stopping=self.stopping,stop_complete=self.stop_complete,auto_stop=self.auto_stop,auto_stop_time=self.auto_stop_time,auto_stop_speed=self.auto_stop_speed,stale=self.stale,building=self.building,message=self.message,
                 t=self.t,x=self.x[:],command=self.command[:],status=self.status,fell=self.fell,
-                yaw_odometry=self.yaw.snapshot(),applied_voltages=self.applied_voltages[:],
+                course_phase=self.course_phase,yaw_odometry=self.yaw.snapshot(),applied_voltages=self.applied_voltages[:],
                 yaw_balance_metrics=dict(max_abs_lean_deg=self.max_abs_lean_deg,
                     traction_limited_samples=self.traction_limit_count,
                     total_control_samples=self.traction_sample_count,
@@ -248,6 +280,8 @@ class Simulation:
             # mutating the active controller or resetting its state.
             traj=data.get('trajectory',{})
             yaw=data.get('yaw',{})
+            course=data.get('course_enabled',False)
+            if type(course) is not bool:raise ValueError('Course enabled must be boolean')
             enabled=traj.get('enabled',False)
             warp=traj.get('time_warp_enabled',False)
             distance=float(traj.get('distance_m',5.0))
@@ -257,6 +291,7 @@ class Simulation:
             yaw_duration=float(yaw.get('duration_s',6.0))
             angle=float(data.get('initial',self.initial))
             battery=float(data.get('battery',self.battery))
+            if course:enabled=True;distance=5.0;warp=True;yaw_enabled=True;yaw_target=-90.0
             # Validate using detached generators to avoid partial updates.
             validated_trajectory=TimeWarpedTrajectory(enabled,distance,duration,warp)
             validated_yaw=LiveYaw(self.controller.config)
@@ -272,6 +307,7 @@ class Simulation:
                 if action=='configure_run':
                     if fingerprint()!=self.controller.stamp:self.stale=True
                     if self.stale:raise ValueError('Rebuild the changed C source before running')
+                self.course_enabled=course
                 self.trajectory=validated_trajectory
                 self.yaw_enabled=yaw_enabled
                 self.yaw_target_deg=yaw_target
