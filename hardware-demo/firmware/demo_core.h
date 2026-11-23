@@ -27,6 +27,7 @@ typedef struct {
     float balance_assist_force_N, balance_assist_reference_m;
 
     DemoDynamics dynamics;
+    DemoDynamics target_dynamics; /* Mode 7 loaded reference, never displayed as measured motion. */
     RoverNormalStop normal_stop;
     unsigned stopping_source;
     unsigned mode, fault;
