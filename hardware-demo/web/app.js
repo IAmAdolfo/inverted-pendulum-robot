@@ -342,6 +342,7 @@ function draw(){
   const rod=geometry?.rod_length_m??1;
   const tx=x+Math.sin(theta)*scale*rod,ty=py-Math.cos(theta)*scale*rod;
   line(x,py,tx,ty,{stroke:'var(--accent)','stroke-width':5,'stroke-linecap':'round'});node('circle',{cx:tx,cy:ty,r:8,fill:'var(--accent)'});
+  node('text',{x:tx+(theta>=0?14:-14),y:ty+4,'text-anchor':theta>=0?'start':'end',fill:'var(--fg)','font-size':11},(theta*180/Math.PI).toFixed(1)+'°');
   const f=controllerActive()&&pendulum.time<forceUntil?force:0;
   if(f){const dx=Math.sign(f)*Math.min(65,15+Math.abs(f)*6);line(tx-dx,ty,tx,ty,{stroke:'var(--danger)','stroke-width':2});node('text',{x:tx-dx,y:ty-12,class:'view-label'},f.toFixed(1)+' N');}
   node('text',{x:10,y:20,class:'view-label'},simulation?'Predicted travel + lean · no hardware output':last?(feedback==='ideal'?'Ideal state · physical motor output · encoder shown separately':feedback==='emulation'?'Virtual loaded rover · real encoder tracks wheel motion':'Travel follows encoder · virtual pendulum'):'Waiting for STM32 telemetry');
