@@ -66,6 +66,10 @@ class LiveYaw:
         self.requested_moment=(self.controller.command(ref,self.odometry.yaw_rad,
                                  self.odometry.yaw_rate_rad_s)
                                if self.enabled and allow_yaw else 0.0)
+        if self.enabled and allow_yaw:
+            resistance=YAW_DAMPING_NM_S*self.rate+(SCRUB_TORQUE_NM+SCRUB_SPEED_COEFFICIENT_NM_S_M*abs(speed))*math.tanh(self.rate/.08)
+            cap=self.controller.gains.max_yaw_moment_Nm
+            self.requested_moment=max(-cap,min(cap,self.requested_moment+resistance))
         # Convert requested yaw moment into per-side force difference, then
         # per-motor current and differential terminal voltage.
         per_side_force=self.requested_moment/TRACK_WIDTH_M
