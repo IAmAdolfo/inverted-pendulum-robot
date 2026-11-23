@@ -38,7 +38,11 @@ export function recordTrajectory(s) {
   const duration=s.trajectory.duration_s;
   const distance=s.trajectory_raw?.configured_distance_m;
   if(!(duration>0)||!Number.isFinite(distance))return;
-  const nominal=nominalQuintic(s.t,distance,duration);
+  const phase=s.course_phase||'off';
+  const nominal=phase==='off'?nominalQuintic(s.t,distance,duration):
+    phase==='leg1'||phase==='leg2'?nominalQuintic(s.course_phase_elapsed_s,distance,duration):
+    {position:phase==='stabilize'?0:phase==='turn'?distance:2*distance,velocity:0,acceleration:0};
+  if(phase==='leg2')nominal.position+=distance;
   const warped={
     position:s.trajectory.position_ref_m,
     velocity:s.trajectory.velocity_ref_m_s,
@@ -46,7 +50,7 @@ export function recordTrajectory(s) {
   };
   const actual={position:s.x[0],velocity:s.x[1],acceleration:s.acceleration};
   if(!Object.values(warped).every(Number.isFinite)||!Object.values(actual).every(Number.isFinite))return;
-  samples.push({t:s.t,warped,nominal,actual});
+  samples.push({t:s.t,warped,nominal,actual,phase});
   if(samples.length>MAX_SAMPLES)samples.shift();
 }
 function color(name){return getComputedStyle(document.documentElement).getPropertyValue(name).trim();}
@@ -76,6 +80,14 @@ function drawPanel(canvas,kind,field,min,max,start,end){
   }
   ctx.textAlign='left';ctx.fillText(start.toFixed(1)+' s',left,height-12);
   ctx.textAlign='right';ctx.fillText(end.toFixed(1)+' s',right,height-12);
+  let previousPhase=null;
+  for(const sample of samples){
+    if(sample.phase&&sample.phase!=='off'&&sample.phase!==previousPhase){
+      ctx.strokeStyle=muted;ctx.setLineDash([3,4]);ctx.beginPath();ctx.moveTo(X(sample.t),top);ctx.lineTo(X(sample.t),bottom);ctx.stroke();
+      ctx.fillStyle=muted;ctx.font='10px system-ui';ctx.textAlign='left';ctx.fillText(sample.phase,X(sample.t)+3,top+10);
+    }
+    previousPhase=sample.phase;
+  }
   for(const [key,stroke,dash] of [[kind,color('--accent')||'#2aa',''],['actual',color('--danger')||'#c65','actual']]){
     ctx.beginPath();ctx.strokeStyle=stroke;ctx.lineWidth=2;ctx.setLineDash(dash?[6,4]:[]);
     let started=false;
@@ -92,7 +104,7 @@ export function renderTrajectoryCharts() {
   if(!section||section.hidden)return;
   const status=document.getElementById('trajectoryComparisonStatus');
   if(!samples.length){status.textContent='Enable a trajectory and run the controller to record a comparison.';}
-  else{const latest=samples.at(-1);status.textContent=latest.hardware ? 'Solid teal = STM32 planned reference · dashed orange = '+(latest.ideal?'predicted rover model':'encoder-derived wheel motion')+' · x-axis = elapsed hardware time (s). Encoder acceleration is a differentiated speed estimate, not an accelerometer measurement.' : 'Solid teal = planned reference · dashed orange = actual simulated rover · x-axis = simulation time (s). The unwarped reference follows nominal elapsed time, not the slowed virtual clock.';}
+  else{const latest=samples.at(-1);status.textContent=latest.hardware ? 'Solid teal = STM32 planned reference · dashed orange = '+(latest.ideal?'predicted rover model':'encoder-derived wheel motion')+' · x-axis = elapsed hardware time (s). Encoder acceleration is a differentiated speed estimate, not an accelerometer measurement.' : 'Solid teal = planned reference · dashed orange = actual simulated rover · x-axis = simulation time (s). For a course, the unwarped reference restarts at each actual leg transition; it is not a separate unwarped course simulation.';}
   const start=samples.length?samples[0].t:0,end=samples.length?samples.at(-1).t:1;
   for(let i=0;i<dims.length;i++){
     const {planned,actual}=dims[i],values=samples.flatMap(s=>[s.warped[planned],s.nominal[planned],s.actual[actual]]);
