@@ -41,11 +41,11 @@ let rateN=0,rateAt=performance.now(),rate=0;
 const BASE_CSV_HEADER='source,time_s,board_ms,raw_count,selected_travel_m,selected_speed_m_s,virtual_lean_deg,virtual_rate_deg_s,applied_pwm_percent,requested_force_N,limited_force_N,estimated_current_A,virtual_force_N,fault,requested_pwm_left_percent,requested_pwm_right_percent,voltage_left_V,voltage_right_V,predicted_right_current_A,predicted_wheel_force_N,measured_encoder_travel_m,measured_encoder_speed_m_s,modeled_shaft_torque_Nm,command_current_left_A,command_current_right_A,interval_peak_current_A,run_peak_current_A,model_current_limit_A,run_current_limit_exceeded,brake_estimate_left_A,brake_estimate_right_A,current_sample_basis,measured_motor_current_A,automatic_slowdown,headroom_policy,headroom_warning,headroom_warning_time_s,headroom_warning_speed_m_s,balance_assist_force_N,balance_assist_active,trajectory_enabled,trajectory_nominal_duration_s,trajectory_configured_distance_m,trajectory_virtual_time_s,trajectory_clock_rate,quintic_position_m,quintic_velocity_m_per_virtual_s,quintic_acceleration_m_per_virtual_s2,effective_lqr_position_ref_m,effective_lqr_velocity_ref_m_s,effective_ref_acceleration_diagnostic_m_s2,trajectory_completed';
 const ENCODER_DIAGNOSTIC_HEADER='encoder_count_delta,encoder_raw_speed_m_s,encoder_raw_minus_filtered_m_s,board_base_acceleration_m_s2,encoder_diagnostic_reason';
 const STANDARD_CSV_EXTRA='headroom_warning_count,headroom_warning_active,balance_assist_phase,schema_version,environment,feedback_mode,trajectory_mode,trajectory_reference_kind,physical_motor_current_est_A,virtual_loaded_motor_current_pred_A,measured_motor_current_A_sensor,physical_pwm_fraction,virtual_loaded_pwm_fraction,trajectory_nominal_position_m,trajectory_nominal_velocity_m_s,trajectory_nominal_acceleration_m_s2,trajectory_effective_position_m,trajectory_effective_velocity_m_s,trajectory_effective_acceleration_m_s2';
-const YAW_CSV_EXTRA='course_phase,yaw_enabled,yaw_target_deg,yaw_duration_s,yaw_reference_deg,yaw_encoder_deg,yaw_true_deg,yaw_reference_rate_deg_s,yaw_encoder_rate_deg_s,yaw_true_rate_deg_s,yaw_requested_moment_Nm,yaw_applied_moment_Nm,yaw_x_m,yaw_y_m,yaw_left_force_N,yaw_right_force_N,actual_left_voltage_V,actual_right_voltage_V,yaw_lateral_acceleration_m_s2,yaw_lateral_force_N,yaw_scrub_Nm,yaw_traction_limited,yaw_lateral_grip_saturated,yaw_longitudinal_grip_per_side_N,yaw_limited,run_peak_lean_deg,run_traction_limited_samples,run_control_samples,run_yaw_limited_samples,run_peak_lateral_force_N';
+const YAW_CSV_EXTRA='course_offset_m,course_phase_elapsed_s,trajectory_local_position_ref_m,course_phase,yaw_enabled,yaw_target_deg,yaw_duration_s,yaw_reference_deg,yaw_encoder_deg,yaw_true_deg,yaw_reference_rate_deg_s,yaw_encoder_rate_deg_s,yaw_true_rate_deg_s,yaw_requested_moment_Nm,yaw_applied_moment_Nm,yaw_x_m,yaw_y_m,yaw_left_force_N,yaw_right_force_N,actual_left_voltage_V,actual_right_voltage_V,yaw_lateral_acceleration_m_s2,yaw_lateral_force_N,yaw_scrub_Nm,yaw_traction_limited,yaw_lateral_grip_saturated,yaw_longitudinal_grip_per_side_N,yaw_limited,run_peak_lean_deg,run_traction_limited_samples,run_control_samples,run_yaw_limited_samples,run_peak_lateral_force_N';
 function yawExportValues(s){
   const y=s.yaw_odometry,m=s.yaw_balance_metrics||{};
   if(!y)return Array(YAW_CSV_EXTRA.split(',').length).fill('');
-  return [s.course_phase==='off'?0:({stabilize:1,leg1:2,turn:3,leg2:4,hold:5}[s.course_phase]),Number(!!y.enabled),
+  return [s.course_offset_m,s.course_phase_elapsed_s,s.trajectory_local_position_ref_m,s.course_phase==='off'?0:({stabilize:1,leg1:2,turn:3,leg2:4,hold:5}[s.course_phase]),Number(!!y.enabled),
     y.target_heading_deg,
     y.duration_s,
     y.reference_heading_deg,
@@ -403,6 +403,7 @@ function render(){
     const yaw=simState.yaw_odometry;
     if(yaw){
       $('courseStatus').textContent='Course phase: '+(simState.course_phase||'off');
+      $('motionMode').disabled=!available||simState.running||simState.post_control||simState.building;
       $('courseEnabled').disabled=!available||simState.running||simState.post_control||simState.building;
       $('yawStatus').textContent=(yaw.enabled?'Yaw enabled':'Yaw disabled')+' · desired '+yaw.reference_heading_deg.toFixed(1)+'° · encoder '+yaw.heading_deg.toFixed(1)+'° · true model '+yaw.true_heading_deg.toFixed(1)+'° · yaw rate '+(yaw.yaw_rate_rad_s*180/Math.PI).toFixed(1)+'°/s'+(yaw.turning_limited?' · turning limited':'');
       for(const id of ['yawEnabled','yawTarget','yawDuration'])$(id).disabled=!available||simState.running||simState.post_control||simState.building;
@@ -585,13 +586,22 @@ $('hardwareModeC').hidden=simulation;
 // Adaptive time warping is meaningful only while following a quintic.
 function syncTrajectoryWarpAvailability(){
   const follow=$('trajectoryEnabled').checked;
-  if(!follow)$('trajectoryTimeWarp').checked=false;
+  if(!follow&&!simulation)$('trajectoryTimeWarp').checked=false;
   $('trajectoryTimeWarp').disabled=!follow || (simulation
     ? !!simState?.running || !!simState?.post_control || !!simState?.building || simBusy || switching
     : !!mode || connecting || disconnecting || switching);
 }
 function syncSimulationSetupVisibility(){
-  if(!simulation)return;
+  $('motionModeField').hidden=!simulation;
+  $('trajectoryEnabled').closest('label').hidden=simulation;
+  $('courseEnabled').closest('label').hidden=true;
+  $('yawEnabled').closest('label').hidden=true;
+  if(!simulation){for(const id of ['trajectoryTimeWarp','trajectoryDistance','trajectoryDuration'])$(id).closest('label').hidden=false;return;}
+  const motion=$('motionMode').value;
+  $('courseEnabled').checked=motion==='course';
+  $('trajectoryEnabled').checked=['forward','course','combined'].includes(motion);
+  $('yawEnabled').checked=['turn','course','combined'].includes(motion);
+  syncTrajectoryWarpAvailability();
   const trajectoryOn=$('trajectoryEnabled').checked,yawOn=$('yawEnabled').checked;
   for(const id of ['trajectoryTimeWarp','trajectoryDistance','trajectoryDuration'])
     $(id).closest('label').hidden=!trajectoryOn;
@@ -599,6 +609,7 @@ function syncSimulationSetupVisibility(){
     $(id).closest('label').hidden=!yawOn;
   $('yawStatus').hidden=!yawOn;
 }
+$('motionMode').onchange=syncSimulationSetupVisibility;
 $('yawEnabled').onchange=syncSimulationSetupVisibility;
 $('trajectoryEnabled').onchange=()=>{syncTrajectoryWarpAvailability();syncSimulationSetupVisibility();};
 syncSimulationSetupVisibility();
