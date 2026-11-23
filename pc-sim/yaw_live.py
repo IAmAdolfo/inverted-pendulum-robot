@@ -1,0 +1,122 @@
+"""Optional PC-only yaw dynamics attached to the existing longitudinal plant.
+
+This is a provisional decoupled skid-steer model, NOT a validated 4-wheel
+plant. Yaw is driven by left/right motor voltages, with independent wheel
+travel and quantized encoder odometry. No STM32 or hardware commands.
+"""
+import math
+from minimum_jerk import MinimumJerk
+from yaw_guidance import MinimumJerkHeading, YawController, YawGains
+from yaw_odometry import EncoderOdometry
+
+TRACK_WIDTH_M = 0.4064
+YAW_INERTIA_KG_M2 = 0.65  # unmeasured
+YAW_DAMPING_NM_S = 0.45   # unmeasured
+SCRUB_TORQUE_NM = 0.30   # unmeasured
+
+
+class LiveYaw:
+    def __init__(self, c):
+        self.c=c
+        self.odometry=EncoderOdometry(c['radius'],c['cpr'],TRACK_WIDTH_M)
+        self.enabled=False
+        self.target_deg=-90.0
+        self.duration_s=6.0
+        self.controller=YawController(YawGains(1.8,1.7,YAW_INERTIA_KG_M2,1.2))
+        self.reset()
+
+    def configure(self, enabled, target_deg=-90.0, duration_s=6.0):
+        if type(enabled) is not bool or not math.isfinite(target_deg) or abs(target_deg)>180:
+            raise ValueError('Yaw enabled must be boolean, target within +/-180 degrees')
+        if not math.isfinite(duration_s) or not 2<=duration_s<=60:
+            raise ValueError('Yaw duration must be 2-60 seconds')
+        self.enabled=enabled;self.target_deg=target_deg;self.duration_s=duration_s
+        self.reset()
+
+    def reset(self):
+        self.psi=0.0;self.rate=0.0;self.time=0.0
+        self.left_m=0.0;self.right_m=0.0
+        self.left_counts=0;self.right_counts=0
+        self.voltages=[0.0,0.0];self.requested_moment=0.0
+        self.applied_moment=0.0;self.limited=False
+        self.ref_heading=0.0;self.ref_rate=0.0
+        self.odometry.reset()
+        self.heading=MinimumJerkHeading(0,math.radians(self.target_deg),self.duration_s)
+
+    def mix(self, base_voltages, battery, speed, dt, allow_yaw=True):
+        """Preserve the LQR's common-mode voltage; spend only spare headroom.
+
+        The C balance allocator is unchanged. Side-specific voltage/current
+        feasibility is checked using predicted wheel speed and back EMF.
+        """
+        c=self.c
+        if len(base_voltages)!=2 or not all(math.isfinite(z) for z in (*base_voltages,battery,speed,dt)) or dt<=0:
+            raise ValueError('Invalid yaw mixer input')
+        ref=self.heading.evaluate(self.time)
+        self.ref_heading=ref.heading_rad;self.ref_rate=ref.yaw_rate_rad_s
+        self.requested_moment=(self.controller.command(ref,self.odometry.yaw_rad,
+                                 self.odometry.yaw_rate_rad_s)
+                               if self.enabled and allow_yaw else 0.0)
+        # Convert requested yaw moment into per-side force difference, then
+        # per-motor current and differential terminal voltage.
+        per_side_force=self.requested_moment/TRACK_WIDTH_M
+        desired_delta=per_side_force*c['radius']*c['R']/(c['motors']/2*c['kt'])
+        vmax=battery*c['duty_cap']
+        bounds=[]
+        for sign in (-1,1):
+            side_speed=speed+sign*self.rate*TRACK_WIDTH_M/2
+            emf=c['ke']*side_speed/c['radius']
+            lo=max(-vmax,emf-c['R']*c['current_cap'])
+            hi=min(vmax,emf+c['R']*c['current_cap'])
+            if lo>hi:raise ValueError('Yaw motor electrical headroom unavailable')
+            bounds.append((lo,hi))
+        # The base LQR command is sacrosanct: if its voltage is infeasible
+        # under side-speed back EMF, zero yaw and clamp for safe simulation.
+        if any(v<lo-1e-7 or v>hi+1e-7 for v,(lo,hi) in zip(base_voltages,bounds)):
+            self.voltages=[max(lo,min(hi,v)) for v,(lo,hi) in zip(base_voltages,bounds)]
+            self.limited=True
+        else:
+            lower=max(base_voltages[0]-bounds[0][1],bounds[1][0]-base_voltages[1])
+            upper=min(base_voltages[0]-bounds[0][0],bounds[1][1]-base_voltages[1])
+            delta=max(lower,min(upper,desired_delta))
+            self.voltages=[base_voltages[0]-delta,base_voltages[1]+delta]
+            self.limited=abs(delta-desired_delta)>1e-6
+        self.applied_moment=0.0  # updated from actual modeled side forces in advance
+        return self.voltages
+
+    def advance(self, old_position, new_position, dt):
+        c=self.c
+        ds=new_position-old_position
+        v=ds/dt
+        speeds=[v-self.rate*TRACK_WIDTH_M/2,v+self.rate*TRACK_WIDTH_M/2]
+        currents=[(vol-c['ke']*s/c['radius'])/c['R']
+                  for vol,s in zip(self.voltages,speeds)]
+        forces=[(c['motors']/2)*(c['kt']*i-c['b']*s/c['radius'])/c['radius']
+                for i,s in zip(currents,speeds)]
+        self.applied_moment=(forces[1]-forces[0])*TRACK_WIDTH_M/2
+        resist=YAW_DAMPING_NM_S*self.rate+SCRUB_TORQUE_NM*math.tanh(self.rate/.08)
+        acceleration=(self.applied_moment-resist)/YAW_INERTIA_KG_M2
+        next_rate=self.rate+dt*acceleration
+        dpsi=dt*(self.rate+next_rate)/2
+        self.psi+=dpsi;self.rate=next_rate
+        self.left_m+=ds-dpsi*TRACK_WIDTH_M/2
+        self.right_m+=ds+dpsi*TRACK_WIDTH_M/2
+        unit=2*math.pi*c['radius']/c['cpr']
+        self.left_counts=round(self.left_m/unit)
+        self.right_counts=round(self.right_m/unit)
+        self.odometry.update(self.left_counts,self.right_counts,dt)
+        self.time+=dt
+
+    def snapshot(self):
+        return dict(**self.odometry.snapshot(),enabled=self.enabled,
+                    true_heading_deg=math.degrees(self.psi),
+                    true_yaw_rate_deg_s=math.degrees(self.rate),
+                    target_heading_deg=self.target_deg,
+                    reference_heading_deg=math.degrees(self.ref_heading),
+                    reference_yaw_rate_deg_s=math.degrees(self.ref_rate),
+                    requested_yaw_moment_Nm=self.requested_moment,
+                    applied_yaw_moment_Nm=self.applied_moment,
+                    turning_limited=self.limited,
+                    model='provisional_decoupled_skid_steer',
+                    yaw_inertia_kg_m2=YAW_INERTIA_KG_M2,
+                    scrub_torque_Nm=SCRUB_TORQUE_NM)
