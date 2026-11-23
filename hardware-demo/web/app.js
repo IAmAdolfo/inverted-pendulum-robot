@@ -495,6 +495,13 @@ $('battery').min=simulation?'8':'10';
 $('battery').max='12.7';
 $('force').min=simulation?'-100':'-20';
 $('force').max=simulation?'100':'20';
+if(simulation){
+  // One obvious Reset action alongside Run and Stop; no Apply in setup.
+  $('reset').textContent='Reset';
+  $('run').textContent='Run';
+  $('stop').textContent='Stop / Pause';
+  $('run').parentElement.appendChild($('reset'));
+}
 $('headroomControls').hidden=!simulation;
  $('yawControls').hidden=!simulation;
  $('trajectoryControls').hidden=false;
@@ -509,7 +516,18 @@ function syncTrajectoryWarpAvailability(){
     ? !!simState?.running || !!simState?.post_control || !!simState?.building || simBusy || switching
     : !!mode || connecting || disconnecting || switching);
 }
-$('trajectoryEnabled').onchange=syncTrajectoryWarpAvailability;
+function syncSimulationSetupVisibility(){
+  if(!simulation)return;
+  const trajectoryOn=$('trajectoryEnabled').checked,yawOn=$('yawEnabled').checked;
+  for(const id of ['trajectoryTimeWarp','trajectoryDistance','trajectoryDuration'])
+    $(id).closest('label').hidden=!trajectoryOn;
+  for(const id of ['yawTarget','yawDuration'])
+    $(id).closest('label').hidden=!yawOn;
+  $('yawStatus').hidden=!yawOn;
+}
+$('yawEnabled').onchange=syncSimulationSetupVisibility;
+$('trajectoryEnabled').onchange=()=>{syncTrajectoryWarpAvailability();syncSimulationSetupVisibility();};
+syncSimulationSetupVisibility();
 syncTrajectoryWarpAvailability();
 $('trajectoryApply').onclick=guarded(async()=>{
   if(!simulation && (mode || (last && (last.flags&1))))throw Error('Stop controller before changing trajectory');
