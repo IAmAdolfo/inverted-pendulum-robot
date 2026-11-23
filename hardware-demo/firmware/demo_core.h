@@ -26,6 +26,10 @@ typedef struct {
     /* PC Mode C-style balance-aware speed bias, active in board modes 3/4. */
     float balance_assist_force_N, balance_assist_reference_m;
 
+    /* Trajectory configured at arm; 0 balance, 1 quintic, 2 warped. */
+    unsigned trajectory_mode;
+    float trajectory_distance_m, trajectory_duration_s, trajectory_phase_s;
+    float trajectory_rate, trajectory_rate_dot, trajectory_ref_p, trajectory_ref_v;
     DemoDynamics dynamics;
     DemoDynamics target_dynamics; /* Mode 7 loaded reference, never displayed as measured motion. */
     RoverNormalStop normal_stop;
