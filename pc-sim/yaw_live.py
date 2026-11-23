@@ -130,6 +130,7 @@ class LiveYaw:
                     true_heading_deg=math.degrees(self.psi),
                     true_yaw_rate_deg_s=math.degrees(self.rate),
                     target_heading_deg=self.target_deg,
+                    duration_s=self.duration_s,
                     reference_heading_deg=math.degrees(self.ref_heading),
                     reference_yaw_rate_deg_s=math.degrees(self.ref_rate),
                     requested_yaw_moment_Nm=self.requested_moment,
