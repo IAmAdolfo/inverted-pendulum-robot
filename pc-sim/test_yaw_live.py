@@ -65,6 +65,19 @@ class TestLiveYaw(unittest.TestCase):
         self.assertGreater(peak,0)
         self.assertAlmostEqual(dt,.01)
 
+    def test_scrub_and_lateral_diagnostics(self):
+        self.y.configure(True,-90,6)
+        self.y.rate=-0.4
+        self.y.mix([0,0],11.1,0.5,.01)
+        self.y.advance(0,0.005,.01)
+        snap=self.y.snapshot()
+        self.assertLess(snap['modeled_scrub_resistance_Nm'],0)
+        self.assertLess(snap['lateral_acceleration_m_s2'],0)
+        self.assertAlmostEqual(snap['estimated_chassis_lateral_force_N'],
+                               7*snap['lateral_acceleration_m_s2'])
+        self.assertEqual(snap['lateral_force_model'],
+                         'diagnostic_only_not_applied_to_pendulum')
+
     def test_configuration_validation(self):
         with self.assertRaises(ValueError):
             self.y.configure(True,-90,0)
