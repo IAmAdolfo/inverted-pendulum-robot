@@ -1,4 +1,4 @@
-// Simulation-only trajectory comparison. No motor or controller commands are changed.
+// Diagnostic trajectory comparison; no motor or controller commands are changed.
 const samples = [];
 const MAX_SAMPLES = 2400;
 const dims = [
@@ -13,6 +13,21 @@ function nominalQuintic(t,distance,duration) {
     velocity:distance/duration*30*u*u*q*q,
     acceleration:distance/(duration*duration)*60*u*q*(1-2*u)
   };
+}
+export function clearTrajectory(){samples.length=0;}
+export function recordHardwareTrajectory({t,reference,encoderPosition,encoderSpeed,encoderAcceleration,predictedPosition,predictedSpeed,predictedAcceleration,ideal}) {
+  if(!reference || reference.flags===0 || !Number.isFinite(t))return;
+  const previous=samples.at(-1);
+  if(previous && t<previous.t-1e-8)samples.length=0;
+  if(previous && Math.abs(t-previous.t)<1e-8)return;
+  const warped={position:reference.v[0],velocity:reference.v[1],acceleration:reference.v[2]};
+  const nominal={position:reference.v[3],velocity:reference.v[4],acceleration:reference.v[5]};
+  const actual=ideal
+    ?{position:predictedPosition,velocity:predictedSpeed,acceleration:predictedAcceleration}
+    :{position:encoderPosition,velocity:encoderSpeed,acceleration:encoderAcceleration};
+  if(![...Object.values(warped),...Object.values(nominal),...Object.values(actual)].every(Number.isFinite))return;
+  samples.push({t,warped,nominal,actual,hardware:true,ideal});
+  if(samples.length>MAX_SAMPLES)samples.shift();
 }
 export function recordTrajectory(s) {
   if(!s.trajectory?.enabled){samples.length=0;return;}
@@ -76,8 +91,8 @@ export function renderTrajectoryCharts() {
   const section=document.getElementById('trajectoryComparison');
   if(!section||section.hidden)return;
   const status=document.getElementById('trajectoryComparisonStatus');
-  if(!samples.length){status.textContent='Enable the trajectory and run the PC simulation to record the comparison.';}
-  else{status.textContent='Solid teal = planned reference · dashed orange = actual simulated rover · x-axis = simulation time (s). The unwarped reference follows nominal elapsed time, not the slowed virtual clock.';}
+  if(!samples.length){status.textContent='Enable a trajectory and run the controller to record a comparison.';}
+  else{const latest=samples.at(-1);status.textContent=latest.hardware ? 'Solid teal = STM32 planned reference · dashed orange = '+(latest.ideal?'predicted rover model':'encoder-derived wheel motion')+' · x-axis = elapsed hardware time (s). Encoder acceleration is a differentiated speed estimate, not an accelerometer measurement.' : 'Solid teal = planned reference · dashed orange = actual simulated rover · x-axis = simulation time (s). The unwarped reference follows nominal elapsed time, not the slowed virtual clock.';}
   const start=samples.length?samples[0].t:0,end=samples.length?samples.at(-1).t:1;
   for(let i=0;i<dims.length;i++){
     const {planned,actual}=dims[i],values=samples.flatMap(s=>[s.warped[planned],s.nominal[planned],s.actual[actual]]);
