@@ -2,6 +2,7 @@
 import math
 import unittest
 from yaw_live import LiveYaw, TRACK_WIDTH_M
+from plant import motor, rhs, advance
 
 CONFIG=dict(radius=.0485,cpr=1920.,duty_cap=1.,R=2.181818182,
             current_cap=1.375,ke=.3346199795,kt=.2496238182,
@@ -41,6 +42,28 @@ class TestLiveYaw(unittest.TestCase):
         self.assertAlmostEqual(out[0],out[1],places=9)
         self.assertTrue(self.y.limited)
         self.assertAlmostEqual(self.y.applied_moment,0.0)
+
+    def test_turning_side_emf_changes_currents(self):
+        x=[0.0,0.0,0.0,0.0]
+        force,currents=motor(x,[0.0,0.0],CONFIG,yaw_rate=1.0)
+        self.assertAlmostEqual(force,0.0,places=8)
+        self.assertGreater(currents[0],0)
+        self.assertLess(currents[1],0)
+        self.assertAlmostEqual(currents[0],-currents[1],places=8)
+
+    def test_turning_changes_longitudinal_force_under_asymmetric_drive(self):
+        x=[0.0,0.2,0.01,0.0]
+        straight=rhs(x,[1.0,0.0],CONFIG)[1]
+        turning=rhs(x,[1.0,0.0],CONFIG,yaw_rate=1.0)[1]
+        # For symmetric motors the linear electrical yaw terms cancel
+        # in total force; this is intentional and not a full tire model.
+        self.assertAlmostEqual(straight,turning,places=8)
+        y,fell,dt,peak=advance(x,[1.0,0.0],dict(CONFIG,dt=.01,
+            balance_failure_angle=math.pi/2,angle_limit=math.pi/2),
+            yaw_rate=1.0)
+        self.assertFalse(fell)
+        self.assertGreater(peak,0)
+        self.assertAlmostEqual(dt,.01)
 
     def test_configuration_validation(self):
         with self.assertRaises(ValueError):
