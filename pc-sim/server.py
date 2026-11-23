@@ -44,6 +44,8 @@ class Simulation:
         self.yaw.configure(getattr(self,'yaw_enabled',False),getattr(self,'yaw_target_deg',-90.0),getattr(self,'yaw_duration_s',6.0))
         self.push=0;self.push_until=0;self.peak_current=0
         self.interval_peak_current=0;self.current_limit_exceeded=False
+        self.max_abs_lean_deg=abs(self.initial);self.traction_limit_count=0;self.traction_sample_count=0
+        self.max_abs_lateral_force_N=0.0;self.yaw_limited_count=0
         self.trace=deque(maxlen=600);self.trace.append([0,0,self.initial])
         self.trace_next=0.05;self.wall_start=None;self.sim_start=0;self.rate=1.0
         self.message='Ready. Press Run.'
@@ -152,6 +154,13 @@ class Simulation:
         self.applied_voltages=list(yaw_voltages)
         self.x,self.fell,dt,peak=advance(self.x,yaw_voltages,c,push,yaw_rate=self.yaw.rate)
         self.yaw.advance(old_position,self.x[0],dt)
+        from plant import traction_forces
+        _,_,traction=traction_forces(self.x,self.applied_voltages,c,yaw_rate=self.yaw.rate)
+        self.traction_sample_count+=1
+        self.traction_limit_count+=int(traction['traction_limited'] or traction['lateral_grip_saturated'])
+        self.yaw_limited_count+=int(self.yaw.limited)
+        self.max_abs_lean_deg=max(self.max_abs_lean_deg,abs(math.degrees(self.x[2])))
+        self.max_abs_lateral_force_N=max(self.max_abs_lateral_force_N,abs(self.yaw.estimated_lateral_force))
         self.t+=dt;self.interval_peak_current=peak;self.peak_current=max(self.peak_current,peak)
         self.current_limit_exceeded |= peak>c['current_cap']+1e-5
         if self.t>=self.trace_next or self.fell:
@@ -219,6 +228,14 @@ class Simulation:
                 post_control=self.post_control,contact=self.contact,geometry=GEOMETRY,shutdown_sample=self.shutdown_sample,running=self.running,stopping=self.stopping,stop_complete=self.stop_complete,auto_stop=self.auto_stop,auto_stop_time=self.auto_stop_time,auto_stop_speed=self.auto_stop_speed,stale=self.stale,building=self.building,message=self.message,
                 t=self.t,x=self.x[:],command=self.command[:],status=self.status,fell=self.fell,
                 yaw_odometry=self.yaw.snapshot(),applied_voltages=self.applied_voltages[:],
+                yaw_balance_metrics=dict(max_abs_lean_deg=self.max_abs_lean_deg,
+                    traction_limited_samples=self.traction_limit_count,
+                    total_control_samples=self.traction_sample_count,
+                    yaw_limited_samples=self.yaw_limited_count,
+                    max_abs_lateral_force_N=self.max_abs_lateral_force_N,
+                    peak_current_A=self.peak_current,
+                    traction_limited_now=self.yaw.traction_limited,
+                    current_limit_exceeded=self.current_limit_exceeded),
                 force=force,currents=currents,current_diagnostics=diagnostics,acceleration=(force/7.0 if self.contact else rhs(self.x,self.applied_voltages,c,self.push if self.t<self.push_until else 0,yaw_rate=self.yaw.rate)[1]),peak_current=self.peak_current,trace=list(self.trace),
                 push=self.push if self.t<self.push_until else 0,
                 counts=round(self.x[0]/(2*math.pi*c['radius'])*c['cpr']),
