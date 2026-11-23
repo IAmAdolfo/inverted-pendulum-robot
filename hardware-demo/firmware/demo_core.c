@@ -233,9 +233,11 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
                 slowdown_output(s,dt);
             }
         }
-        bool ok=demo_dynamics_step(&s->dynamics,ideal,s->enc.position_m-s->reference,
+        bool ok=s->mode==5 ? true : demo_dynamics_step(&s->dynamics,ideal,s->enc.position_m-s->reference,
             s->velocity,ideal?s->virtual_applied:s->applied,s->battery,s->disturbance,dt);
-        if(!ok || (isfinite(s->dynamics.x[2]) &&
+        if(s->mode==5) {
+            /* Reference failed; stopping already initiated above. */
+        } else if(!ok || (isfinite(s->dynamics.x[2]) &&
                     fabsf(s->dynamics.x[2])>=DEMO_MODE_C_VIRTUAL_TILT_CUTOFF_RAD)) {
             if(isfinite(s->dynamics.x[2]) &&
                (fabsf(s->dynamics.x[2])>=ROVER_BALANCE_FAILED_RAD ||
