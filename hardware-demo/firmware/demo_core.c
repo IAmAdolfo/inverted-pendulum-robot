@@ -349,6 +349,20 @@ void demo_core_trajectory(const DemoCore *s,DemoFrame *out) {
     out->v[8]=s->trajectory_distance_m;
     out->v[9]=s->trajectory_duration_s;
 }
+/* Type 6: explicit modeled currents. No physical current sensor is present.
+   v0 = physical-output current estimate, v1 = virtual loaded current
+   estimate (Mode 7 only), v2 = configured modeled current envelope.
+   These estimates must never be presented as measured winding current. */
+void demo_core_electrical(const DemoCore *s,DemoFrame *out) {
+    memset(out,0,sizeof(*out));out->type=6;out->seq=s->seq;out->ms=s->tick;
+    out->flags=s->mode;
+    out->v[0]=s->cmd.current_A[0];
+    out->v[1]=s->mode==7?s->virtual_cmd.current_A[0]:0.0f;
+    out->v[2]=DEMO_CONFIG.model_current_limit_A;
+    out->v[3]=s->cmd.duty[0];
+    out->v[4]=s->mode==7?s->virtual_cmd.duty[0]:0.0f;
+    out->v[5]=s->cmd.saturated?1.0f:0.0f;
+}
 void demo_core_config(DemoFrame *out) {
     memset(out,0,sizeof(*out));out->type=3;
     out->flags=1u; /* capability: board state and selectable feedback */
