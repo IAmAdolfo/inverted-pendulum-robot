@@ -8,6 +8,7 @@ const faults={1:'PC state timed out',2:'STM32 control timing missed',3:'Encoder 
 const metrics=[['rawEncoderSpeed','Raw encoder speed (reconstructed)','m/s'],['encoderCountDelta','Encoder count change / sample','counts'],['encoderVelocityResidual','Raw − filtered encoder speed','m/s'],['position','Encoder travel','m'],['speed','Encoder speed','m/s'],['rpm','Wheel speed','RPM'],['count','Raw TIM2 counter','counts'],['theta','Virtual lean','°'],['omega','Virtual lean rate','°/s'],['duty','Applied PWM','%'],['forceValue','Requested / limited force','N'],['current','Controller model current','A'],['accel','Filtered base acceleration','m/s²'],['disturbance','Virtual disturbance','N'],['rate','Telemetry rate','Hz'],['voltage','Commanded motor voltage','V'],['requestedPWM','Requested PWM L / R','%'],['plantForce','Predicted wheel force','N'],['rightCurrent','Predicted right motor current','A'],['physicalPWM','Physical output',''],['torque','Modeled shaft torque','N·m'],['measuredPosition','Measured encoder travel','m'],['measuredSpeed','Measured encoder speed','m/s'],['availableForce','Calculated force range','N'],['commandCurrent','Command current L / R','A'],['peakCurrent','Predicted run peak current','A'],['brakeCurrent','Zero-PWM brake estimate L / R','A'],['measuredCurrent','Measured motor current','A']];
 for(const [id,label,unit] of metrics){const box=document.createElement('div');box.className='metric';const l=document.createElement('label');l.textContent=label;const strong=document.createElement('strong');strong.id=id;strong.textContent='—';const span=document.createElement('span');span.textContent=' '+unit;box.append(l,strong,span);$('metrics').append(box);}
 let port=null,reader=null,writer=null,reading=null,parser=new Parser(),last=null,config=null,lastAt=0;
+let hardwareTrajectory={mode:0,distance:5,duration:8};
 let feedback='encoder',boardState=null,viewState=null,encoderDiagnostic=null;
 // Pure diagnostic reconstruction from existing board telemetry; never feeds motor control.
 function reconstructEncoderSample(previous,current){
@@ -49,7 +50,7 @@ function logEvent(message){
 const say=text=>{const old=$('message').textContent;$('message').textContent=text;if(old!==text)logEvent(text);};
 $('clearLog').onclick=()=>{eventEntries.length=0;$('eventLog').textContent='Events cleared.';};
 function finiteInput(id,min,max){const v=$(id).valueAsNumber;if(!Number.isFinite(v)||v<min||v>max)throw Error(`${id}: enter a value from ${min} to ${max}`);return v;}
-function command(){return !simulation&&last?encode({type:1,seq:last.seq,ms:last.ms,flags:mode,v:[pendulum.theta,pendulum.omega,battery,origin,jog,controllerActive()&&pendulum.time<forceUntil?force:0]}):null;}
+function command(){return !simulation&&last?encode({type:1,seq:last.seq,ms:last.ms,flags:mode,v:[pendulum.theta,pendulum.omega,battery,origin,jog,controllerActive()&&pendulum.time<forceUntil?force:0,hardwareTrajectory.mode,hardwareTrajectory.distance,hardwareTrajectory.duration]}):null;}
 // At most one write in flight plus one newest packet. Never queue old states.
 async function send(){
   pending=command();if(writing||!writer||!pending)return;
@@ -81,6 +82,7 @@ function start(next,jogDuty=0){
   ready();
   if(next===1){
     if(!config || (config.flags&3)!==3)throw Error('Controller firmware required; this board is monitor-only or pulse-only');
+    if(hardwareTrajectory.mode && !(config.flags&128))throw Error('Trajectory-capable STM32 firmware required. Build and flash the updated controller.');
     if(feedback==='emulation' && !(config.flags&64))throw Error('Updated emulation firmware required: build and flash the new controller image.');
     next=feedback==='ideal'?3:feedback==='emulation'?7:4;
   }
@@ -255,6 +257,8 @@ function render(){
       'STM32 Mode C enabled in firmware; bias currently inactive. Existing encoder headroom stop remains active.';
   }
   $('feedbackMode').disabled=connecting||disconnecting||switching||!!mode;
+  if(!simulation){for(const id of ['trajectoryEnabled','trajectoryTimeWarp','trajectoryDistance','trajectoryDuration','trajectoryApply'])$(id).disabled=!!mode||connecting||disconnecting||switching;
+    $('trajectoryStatus').textContent=['Balance in place','Normal-time minimum jerk','Time-warped minimum jerk'][hardwareTrajectory.mode]+' · '+hardwareTrajectory.distance+' m / '+hardwareTrajectory.duration+' s';}
   for(const id of ['jogLeft','jogRight'])$(id).disabled=!canRun || !(config.count>0 && config.count<=2500);
   $('normalStop').disabled=!fresh||!controllerActive()||!config||(config.flags&4)!==4;
   $('push').disabled=$('wind').disabled=!controllerActive();
@@ -369,12 +373,17 @@ $('battery').max='12.7';
 $('force').min=simulation?'-100':'-20';
 $('force').max=simulation?'100':'20';
 $('headroomControls').hidden=!simulation;
-$('trajectoryControls').hidden=!simulation; /* Hardware requires STM32-side trajectory support before enabling controls. */
+$('trajectoryControls').hidden=false;
+$('trajectoryControls').querySelector('h2').textContent=simulation?'Position trajectory · Simulation':'Position trajectory · STM32';
 $('hardwareModeC').hidden=simulation;
 $('trajectoryApply').onclick=guarded(async()=>{
-  if(!simulation)throw Error('Trajectory is PC simulation only');
+  if(!simulation && (mode || (last && (last.flags&1))))throw Error('Stop controller before changing trajectory');
   const distance=finiteInput('trajectoryDistance',-20,20);
   const duration=finiteInput('trajectoryDuration',1,120);
+  if(!simulation){
+    hardwareTrajectory={mode:!$('trajectoryEnabled').checked?0:$('trajectoryTimeWarp').checked?2:1,distance,duration};
+    reset();say('STM32 trajectory configured. Press Run to start; firmware capability checked on Run.');return;
+  }
   await simAction({action:'set_trajectory',enabled:$('trajectoryEnabled').checked,time_warp_enabled:$('trajectoryTimeWarp').checked,distance_m:distance,duration_s:duration});
 });
 $('headroomPolicy').onchange=guarded(async()=>{
