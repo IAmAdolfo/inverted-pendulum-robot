@@ -9,7 +9,7 @@ const metrics=[['rawEncoderSpeed','Raw encoder speed (reconstructed)','m/s'],['e
 for(const [id,label,unit] of metrics){const box=document.createElement('div');box.className='metric';const l=document.createElement('label');l.textContent=label;const strong=document.createElement('strong');strong.id=id;strong.textContent='—';const span=document.createElement('span');span.textContent=' '+unit;box.append(l,strong,span);$('metrics').append(box);}
 let port=null,reader=null,writer=null,reading=null,parser=new Parser(),last=null,config=null,lastAt=0;
 let hardwareTrajectory={mode:0,distance:5,duration:8};
-let feedback='encoder',boardState=null,trajectoryFrame=null,viewState=null,encoderDiagnostic=null,priorHardwareSpeed=null;
+let feedback='encoder',boardState=null,trajectoryFrame=null,electricalFrame=null,viewState=null,encoderDiagnostic=null,priorHardwareSpeed=null;
 // Pure diagnostic reconstruction from existing board telemetry; never feeds motor control.
 function reconstructEncoderSample(previous,current){
   const invalid={valid:false,deltaCounts:null,rawSpeedMps:null,residualMps:null,reason:'gap'};
@@ -39,6 +39,10 @@ let history=[],elapsed=0,pending=null,writing=false,connecting=false,disconnecti
 let rateN=0,rateAt=performance.now(),rate=0;
 const BASE_CSV_HEADER='source,time_s,board_ms,raw_count,selected_travel_m,selected_speed_m_s,virtual_lean_deg,virtual_rate_deg_s,applied_pwm_percent,requested_force_N,limited_force_N,estimated_current_A,virtual_force_N,fault,requested_pwm_left_percent,requested_pwm_right_percent,voltage_left_V,voltage_right_V,predicted_right_current_A,predicted_wheel_force_N,measured_encoder_travel_m,measured_encoder_speed_m_s,modeled_shaft_torque_Nm,command_current_left_A,command_current_right_A,interval_peak_current_A,run_peak_current_A,model_current_limit_A,run_current_limit_exceeded,brake_estimate_left_A,brake_estimate_right_A,current_sample_basis,measured_motor_current_A,automatic_slowdown,headroom_policy,headroom_warning,headroom_warning_time_s,headroom_warning_speed_m_s,balance_assist_force_N,balance_assist_active,trajectory_enabled,trajectory_nominal_duration_s,trajectory_configured_distance_m,trajectory_virtual_time_s,trajectory_clock_rate,quintic_position_m,quintic_velocity_m_per_virtual_s,quintic_acceleration_m_per_virtual_s2,effective_lqr_position_ref_m,effective_lqr_velocity_ref_m_s,effective_ref_acceleration_diagnostic_m_s2,trajectory_completed';
 const ENCODER_DIAGNOSTIC_HEADER='encoder_count_delta,encoder_raw_speed_m_s,encoder_raw_minus_filtered_m_s,board_base_acceleration_m_s2,encoder_diagnostic_reason';
+const STANDARD_CSV_EXTRA='schema_version,environment,feedback_mode,trajectory_mode,trajectory_reference_kind,physical_motor_current_est_A,virtual_loaded_motor_current_pred_A,measured_motor_current_A_sensor,physical_pwm_fraction,virtual_loaded_pwm_fraction,trajectory_nominal_position_m,trajectory_nominal_velocity_m_s,trajectory_nominal_acceleration_m_s2,trajectory_effective_position_m,trajectory_effective_velocity_m_s,trajectory_effective_acceleration_m_s2';
+const csvBaseFields=BASE_CSV_HEADER.split(',');
+const csvExtraFields=STANDARD_CSV_EXTRA.split(',');
+const csvValue=(row,name)=>row[csvBaseFields.indexOf(name)];
 const eventEntries=[];
 function logEvent(message){
   const text=String(message||'').trim();
@@ -67,7 +71,7 @@ function reset(){
   if(simulation)return simAction({action:'reset',initial:finiteInput('initial',-Infinity,Infinity),battery:finiteInput('battery',8,12.7)});
   const lean=finiteInput('initial',-Infinity,Infinity);battery=finiteInput('battery',10,12.7);
   if(config&&config.v[6]>0&&Math.abs(lean/rad)>=config.v[6])throw Error('Initial lean exceeds the compiled tilt limit');
-  stop();viewState=null;boardState=null;origin=last?last.v[0]:0;pendulum.reset(lean);history=[];elapsed=0;clearTrajectory();priorHardwareSpeed=null;
+  stop();viewState=null;boardState=null;electricalFrame=null;origin=last?last.v[0]:0;pendulum.reset(lean);history=[];elapsed=0;clearTrajectory();priorHardwareSpeed=null;
   say('Reset. Travel origin is the current encoder position.');
 }
 function ready(){
@@ -98,6 +102,7 @@ function sample(f){
     $('jogRight').textContent=pulse ? `+${pulse}% pulse · 200 ms` : 'Update firmware for pulses';
     $('config').textContent=`K = [${f.v.slice(0,4).map(v=>v.toFixed(3)).join(', ')}] · ${(1/f.v[7]).toFixed(0)} Hz · ${(100*f.v[4]).toFixed(0)}% PWM cap · force range derived from voltage, speed and current · ${f.v[8].toFixed(3)} A/motor model cap · ${f.v[9]} modeled motors / 1 physical demo motor`;return;
   }
+  if(f.type===6){if(!f.v.every(Number.isFinite)){stop('Invalid electrical telemetry');return;}electricalFrame=f;return;}
   if(f.type===5){if(!f.v.every(Number.isFinite)){stop('Invalid trajectory telemetry');return;}trajectoryFrame=f;return;}
   if(f.type===4){if(!f.v.every(Number.isFinite)){stop('Invalid board state');return;}boardState=f;return;}
   if(f.type!==2)return;
@@ -148,6 +153,21 @@ function sample(f){
   const activeForce=controllerActive()&&pendulum.time<forceUntil?force:0;
   history.push([elapsed,f.ms,f.count,displayedPosition(),displayedSpeed(),pendulum.theta*rad,pendulum.omega*rad,f.v[4]*100,f.v[2],f.v[3],f.v[5],activeForce,fault,'','',f.v[4]*f.v[6],'','','',f.v[0]-origin,f.v[1],viewState?viewState.v[5]:'',...Array(10).fill(''),Number(!!(f.flags&16))]);
   const row=history[history.length-1];
+  const alignedTrajectory=trajectoryFrame?.seq===f.seq && trajectoryFrame?.ms===f.ms?trajectoryFrame:null;
+  const alignedElectrical=electricalFrame?.seq===f.seq && electricalFrame?.ms===f.ms?electricalFrame:null;
+  const setCsv=(name,value)=>{const i=csvBaseFields.indexOf(name);if(i>=0)row[i]=value;};
+  if(alignedTrajectory){
+    setCsv('trajectory_enabled',Number(alignedTrajectory.flags!==0));
+    setCsv('trajectory_nominal_duration_s',alignedTrajectory.v[9]);
+    setCsv('trajectory_configured_distance_m',alignedTrajectory.v[8]);
+    setCsv('trajectory_virtual_time_s',alignedTrajectory.v[6]);
+    setCsv('trajectory_clock_rate',alignedTrajectory.v[7]);
+    setCsv('effective_lqr_position_ref_m',alignedTrajectory.v[0]);
+    setCsv('effective_lqr_velocity_ref_m_s',alignedTrajectory.v[1]);
+    setCsv('effective_ref_acceleration_diagnostic_m_s2',alignedTrajectory.v[2]);
+    setCsv('trajectory_completed',Number(alignedTrajectory.flags!==0 && alignedTrajectory.v[6]>=alignedTrajectory.v[9]));
+  }
+  if(alignedElectrical){setCsv('model_current_limit_A',alignedElectrical.v[2]);setCsv('command_current_left_A',alignedElectrical.v[0]);}
   // Preserve all historical CSV indices and append diagnostics after them.
   while(row.length<BASE_CSV_HEADER.split(',').length-1)row.push('');
   row.push(encoderDiagnostic.valid?encoderDiagnostic.deltaCounts:'',
@@ -155,6 +175,15 @@ function sample(f){
     encoderDiagnostic.valid?encoderDiagnostic.residualMps:'',
     boardState&&boardState.seq===f.seq&&boardState.ms===f.ms?boardState.v[2]:'',
     encoderDiagnostic.reason);
+  row.push('2','hardware',feedback,alignedTrajectory?['balance','minimum_jerk','adaptive_time_warp'][alignedTrajectory.flags]:'',
+    alignedTrajectory?'stm32_onboard':'',
+    alignedElectrical?alignedElectrical.v[0]:'',
+    alignedElectrical&&feedback==='emulation'?alignedElectrical.v[1]:'',
+    '', /* No physical current sensor is connected. */
+    alignedElectrical?alignedElectrical.v[3]:'',
+    alignedElectrical&&feedback==='emulation'?alignedElectrical.v[4]:'',
+    ...(alignedTrajectory?alignedTrajectory.v.slice(3,6):['','','']),
+    ...(alignedTrajectory?alignedTrajectory.v.slice(0,3):['','','']));
 
   if(history.length>6000)history.shift();
 }
@@ -172,7 +201,7 @@ async function connect(){
   try{
     if(!navigator.serial)throw Error('Use desktop Chrome or Edge; this browser does not expose Web Serial');
     port=await navigator.serial.requestPort();await port.open({baudRate:230400,bufferSize:4096});
-    parser=new Parser();last=null;config=null;boardState=null;viewState=null;encoderDiagnostic=null;mode=0;history=[];lastAt=0;rate=0;rateN=0;rateAt=performance.now();
+    parser=new Parser();last=null;config=null;boardState=null;electricalFrame=null;viewState=null;encoderDiagnostic=null;mode=0;history=[];lastAt=0;rate=0;rateN=0;rateAt=performance.now();
     writer=port.writable.getWriter();reader=port.readable.getReader();reading=readLoop();
     say('Connected. Waiting for firmware telemetry…');
   }catch(e){say(e.message);if(port){try{await port.close();}catch{}port=null;}}
@@ -213,7 +242,7 @@ $('push').onclick=guarded(()=>disturb(false));$('wind').onclick=guarded(()=>dist
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stop('Tab hidden: motor stopped.');});
 window.addEventListener('pagehide',()=>stop());
 $('export').onclick=()=>{
-  const header=BASE_CSV_HEADER+','+ENCODER_DIAGNOSTIC_HEADER;
+  const header=BASE_CSV_HEADER+','+ENCODER_DIAGNOSTIC_HEADER+','+STANDARD_CSV_EXTRA;
   const blob=new Blob([header+'\n'+history.map(row=>[simulation?'pc_predicted':feedback==='ideal'?'board_ideal':feedback==='emulation'?'board_unloaded_emulation':'board_encoder',...Array.from({length:header.split(',').length-1},(_,i)=>row[i]??'')].join(',')).join('\n')],{type:'text/csv'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;const now=new Date(),pad=n=>String(n).padStart(2,'0');const timestamp=`${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;a.download=`rover-${simulation?'simulation':'hardware'}_${timestamp}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
 const ns='http://www.w3.org/2000/svg';
@@ -359,7 +388,11 @@ function acceptSimulation(s){
     s.trajectory?.position_ref_m??'',
     s.trajectory?.velocity_ref_m_s??'',
     s.trajectory?.acceleration_ref_m_s2??'',
-    Number(!!s.trajectory?.completed)]);
+    Number(!!s.trajectory?.completed),...Array(ENCODER_DIAGNOSTIC_HEADER.split(',').length).fill(''),
+    '2','simulation','ideal',s.trajectory?.enabled?(s.trajectory?.time_warp_enabled?'adaptive_time_warp':'minimum_jerk'):'balance',
+    'pc_model','','','',s.command[4], '',
+    ...(s.trajectory_raw?.configured_distance_m!=null?[s.trajectory_raw.position_m??'',s.trajectory_raw.velocity_m_per_virtual_s??'',s.trajectory_raw.acceleration_m_per_virtual_s2??'']:['','','']),
+    s.trajectory?.position_ref_m??'',s.trajectory?.velocity_ref_m_s??'',s.trajectory?.acceleration_ref_m_s2??'']);
   if(history.length>6000)history.shift();
   $('config').textContent='PC compiled C · K = ['+s.K.map(v=>v.toFixed(3)).join(', ')+'] · '+(1/s.config.dt).toFixed(0)+' Hz · '+(s.config.duty_cap*100).toFixed(0)+'% physical PWM cap · '+(s.config.current_cap??1.375).toFixed(3)+' A modeled command limit · '+(s.headroom_policy==='warn_only'?'warning-only diagnostic':s.headroom_policy==='balance_aware'?'balance-aware Mode C':'automatic slowdown')+' · build '+s.build+' · pacing '+s.rate.toFixed(2)+'×';
   say(s.message);
@@ -426,7 +459,7 @@ $('feedbackMode').onchange=guarded(()=>{
   const next=$('feedbackMode').value;
   if(next!=='ideal'&&next!=='encoder'&&next!=='emulation')throw Error('Unknown feedback source');
   stop('Feedback changed. Reset and re-enable before running.');
-  feedback=next;viewState=null;boardState=null;trajectoryFrame=null;history=[];elapsed=0;clearTrajectory();priorHardwareSpeed=null;
+  feedback=next;viewState=null;boardState=null;trajectoryFrame=null;electricalFrame=null;history=[];elapsed=0;clearTrajectory();priorHardwareSpeed=null;
   pendulum.reset(finiteInput('initial',-Infinity,Infinity));origin=last?last.v[0]:0;
   $('reviewed').checked=false;describeFeedback();
 });
