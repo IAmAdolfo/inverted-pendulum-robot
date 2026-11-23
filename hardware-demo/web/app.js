@@ -41,6 +41,40 @@ let rateN=0,rateAt=performance.now(),rate=0;
 const BASE_CSV_HEADER='source,time_s,board_ms,raw_count,selected_travel_m,selected_speed_m_s,virtual_lean_deg,virtual_rate_deg_s,applied_pwm_percent,requested_force_N,limited_force_N,estimated_current_A,virtual_force_N,fault,requested_pwm_left_percent,requested_pwm_right_percent,voltage_left_V,voltage_right_V,predicted_right_current_A,predicted_wheel_force_N,measured_encoder_travel_m,measured_encoder_speed_m_s,modeled_shaft_torque_Nm,command_current_left_A,command_current_right_A,interval_peak_current_A,run_peak_current_A,model_current_limit_A,run_current_limit_exceeded,brake_estimate_left_A,brake_estimate_right_A,current_sample_basis,measured_motor_current_A,automatic_slowdown,headroom_policy,headroom_warning,headroom_warning_time_s,headroom_warning_speed_m_s,balance_assist_force_N,balance_assist_active,trajectory_enabled,trajectory_nominal_duration_s,trajectory_configured_distance_m,trajectory_virtual_time_s,trajectory_clock_rate,quintic_position_m,quintic_velocity_m_per_virtual_s,quintic_acceleration_m_per_virtual_s2,effective_lqr_position_ref_m,effective_lqr_velocity_ref_m_s,effective_ref_acceleration_diagnostic_m_s2,trajectory_completed';
 const ENCODER_DIAGNOSTIC_HEADER='encoder_count_delta,encoder_raw_speed_m_s,encoder_raw_minus_filtered_m_s,board_base_acceleration_m_s2,encoder_diagnostic_reason';
 const STANDARD_CSV_EXTRA='headroom_warning_count,headroom_warning_active,balance_assist_phase,schema_version,environment,feedback_mode,trajectory_mode,trajectory_reference_kind,physical_motor_current_est_A,virtual_loaded_motor_current_pred_A,measured_motor_current_A_sensor,physical_pwm_fraction,virtual_loaded_pwm_fraction,trajectory_nominal_position_m,trajectory_nominal_velocity_m_s,trajectory_nominal_acceleration_m_s2,trajectory_effective_position_m,trajectory_effective_velocity_m_s,trajectory_effective_acceleration_m_s2';
+const YAW_CSV_EXTRA='yaw_enabled,yaw_target_deg,yaw_duration_s,yaw_reference_deg,yaw_encoder_deg,yaw_true_deg,yaw_reference_rate_deg_s,yaw_encoder_rate_deg_s,yaw_true_rate_deg_s,yaw_requested_moment_Nm,yaw_applied_moment_Nm,yaw_x_m,yaw_y_m,yaw_left_force_N,yaw_right_force_N,actual_left_voltage_V,actual_right_voltage_V,yaw_lateral_acceleration_m_s2,yaw_lateral_force_N,yaw_scrub_Nm,yaw_traction_limited,yaw_lateral_grip_saturated,yaw_longitudinal_grip_per_side_N,yaw_limited,run_peak_lean_deg,run_traction_limited_samples,run_control_samples,run_yaw_limited_samples,run_peak_lateral_force_N';
+function yawExportValues(s){
+  const y=s.yaw_odometry,m=s.yaw_balance_metrics||{};
+  if(!y)return Array(YAW_CSV_EXTRA.split(',').length).fill('');
+  return [Number(!!y.enabled),
+    y.target_heading_deg,
+    y.duration_s,
+    y.reference_heading_deg,
+    y.heading_deg,
+    y.true_heading_deg,
+    y.reference_yaw_rate_deg_s,
+    y.yaw_rate_rad_s*180/Math.PI,
+    y.true_yaw_rate_deg_s,
+    y.requested_yaw_moment_Nm,
+    y.applied_yaw_moment_Nm,
+    y.x_m,
+    y.y_m,
+    y.left_wheel_force_N,
+    y.right_wheel_force_N,
+    s.applied_voltages?.[0],
+    s.applied_voltages?.[1],
+    y.lateral_acceleration_m_s2,
+    y.estimated_chassis_lateral_force_N,
+    y.modeled_scrub_resistance_Nm,
+    Number(!!y.traction_limited),
+    Number(!!y.lateral_grip_saturated),
+    y.longitudinal_grip_per_side_N,
+    Number(!!y.turning_limited),
+    m.max_abs_lean_deg,
+    m.traction_limited_samples,
+    m.total_control_samples,
+    m.yaw_limited_samples,
+    m.max_abs_lateral_force_N].map(v=>v==null||!Number.isFinite(v)?'':v);
+}
 const csvBaseFields=BASE_CSV_HEADER.split(',');
 const csvExtraFields=STANDARD_CSV_EXTRA.split(',');
 const csvValue=(row,name)=>row[csvBaseFields.indexOf(name)];
@@ -248,7 +282,7 @@ $('push').onclick=guarded(()=>disturb(false));$('wind').onclick=guarded(()=>dist
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stop('Tab hidden: motor stopped.');});
 window.addEventListener('pagehide',()=>stop());
 function telemetryExportData(){
-  const headers=(BASE_CSV_HEADER+','+ENCODER_DIAGNOSTIC_HEADER+','+STANDARD_CSV_EXTRA).split(',');
+  const headers=(BASE_CSV_HEADER+','+ENCODER_DIAGNOSTIC_HEADER+','+STANDARD_CSV_EXTRA+','+YAW_CSV_EXTRA).split(',');
   const rows=history.map(row=>[simulation?'pc_predicted':feedback==='ideal'?'board_ideal':feedback==='emulation'?'board_unloaded_emulation':'board_encoder',...Array.from({length:headers.length-1},(_,i)=>row[i]??'')]);
   // Presentation-only ordering: never change the internal history schema.
   // Both CSV and XLSX call this function, so their columns always match.
@@ -267,6 +301,8 @@ function telemetryExportData(){
     'automatic_slowdown,headroom_policy,headroom_warning,headroom_warning_count,headroom_warning_active,headroom_warning_time_s,headroom_warning_speed_m_s,balance_assist_phase,balance_assist_active,balance_assist_force_N',
     // Encoder diagnostics
     'raw_count,encoder_count_delta,encoder_raw_speed_m_s,encoder_raw_minus_filtered_m_s,board_base_acceleration_m_s2,encoder_diagnostic_reason',
+    // PC yaw and traction (blank for hardware)
+    YAW_CSV_EXTRA,
     // Fault
     'fault'
   ];
@@ -504,10 +540,10 @@ function acceptSimulation(s){
     s.trajectory?.velocity_ref_m_s??'',
     s.trajectory?.acceleration_ref_m_s2??'',
     Number(!!s.trajectory?.completed),...Array(ENCODER_DIAGNOSTIC_HEADER.split(',').length).fill(''),
-    s.headroom_warning_count??0,Number(!!s.headroom_warning_active),s.balance_assist_phase??'off','2','simulation','ideal',s.trajectory?.enabled?(s.trajectory?.time_warp_enabled?'adaptive_time_warp':'minimum_jerk'):'balance',
+    s.headroom_warning_count??0,Number(!!s.headroom_warning_active),s.balance_assist_phase??'off','3','simulation','ideal',s.trajectory?.enabled?(s.trajectory?.time_warp_enabled?'adaptive_time_warp':'minimum_jerk'):'balance',
     'pc_model','','','',s.command[4], '',
     ...(s.trajectory_raw?.configured_distance_m!=null?[s.trajectory_raw.position_m??'',s.trajectory_raw.velocity_m_per_virtual_s??'',s.trajectory_raw.acceleration_m_per_virtual_s2??'']:['','','']),
-    s.trajectory?.position_ref_m??'',s.trajectory?.velocity_ref_m_s??'',s.trajectory?.acceleration_ref_m_s2??'']);
+    s.trajectory?.position_ref_m??'',s.trajectory?.velocity_ref_m_s??'',s.trajectory?.acceleration_ref_m_s2??'',...yawExportValues(s)]);
   if(history.length>6000)history.shift();
   $('config').textContent='PC compiled C · K = ['+s.K.map(v=>v.toFixed(3)).join(', ')+'] · '+(1/s.config.dt).toFixed(0)+' Hz · '+(s.config.duty_cap*100).toFixed(0)+'% physical PWM cap · '+(s.config.current_cap??1.375).toFixed(3)+' A modeled command limit · '+(s.headroom_policy==='warn_only'?'warning-only diagnostic':s.headroom_policy==='balance_aware'?'balance-aware Mode C':'automatic slowdown')+' · build '+s.build+' · pacing '+s.rate.toFixed(2)+'×';
   say(s.message);
