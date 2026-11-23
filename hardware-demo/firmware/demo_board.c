@@ -130,7 +130,11 @@ void demo_board_poll(void) {
         DemoFrame virtual_state;demo_core_state(&core,&virtual_state);
         DemoFrame trajectory;demo_core_trajectory(&core,&trajectory);
         DemoFrame electrical;demo_core_electrical(&core,&electrical);
-        if(!transmit(&virtual_state) || !transmit(&trajectory) || !transmit(&electrical) || !transmit(&state)) { demo_core_stop(&core,8);core.applied=output(0); }
+        /* 230400 baud cannot sustain four 64-byte frames at 100 Hz.
+           Keep state/trajectory at 100 Hz; send extra electrical
+           diagnostics at 20 Hz to preserve serial safety margin. */
+        if(!transmit(&virtual_state) || !transmit(&trajectory) ||
+           (core.seq%5u==0 && !transmit(&electrical)) || !transmit(&state)) { demo_core_stop(&core,8);core.applied=output(0); }
         if(core.seq%100u==0) { DemoFrame config;demo_core_config(&config);if(!transmit(&config)){demo_core_stop(&core,8);output(0);} }
     }
     IWDG->KR=0xaaaa;
