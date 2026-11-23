@@ -160,7 +160,7 @@ modes.api.sample(telemetry(3,30,3)); // recent model state remains valid
 assert.equal(modes.api.command()[12],3);
 modes.api.sample(telemetry(10,100,3)); // virtual state older than 60 ms => STOP
 assert.equal(modes.api.command()[12],0);
-assert.match(modes.element('message').textContent,/state telemetry stale/);
+assert.match(modes.element('message').textContent,/Telemetry gap/);
 console.log('Feedback selector, ideal/measured separation, board capability and stale-state STOP passed');
 
 // New firmware advertises zero for no angle cutoff. Older caps remain respected.
