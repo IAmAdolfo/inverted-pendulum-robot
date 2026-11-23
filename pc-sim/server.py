@@ -45,6 +45,7 @@ class Simulation:
         self.course_phase='stabilize' if getattr(self,'course_enabled',False) else 'off'
         self.course_dwell=0.0
         self.course_offset=0.0
+        self.course_phase_start=0.0
         if self.course_phase!='off':self.yaw.enabled=False
         self.push=0;self.push_until=0;self.peak_current=0
         self.interval_peak_current=0;self.current_limit_exceeded=False
@@ -176,8 +177,9 @@ class Simulation:
         p,v,theta,omega=self.x
         balanced=abs(theta)<math.radians(1) and abs(omega)<math.radians(3) and abs(v)<.03 and not headroom
         phase=self.course_phase
-        target=0 if phase=='stabilize' else 10 if phase in ('leg2','hold') else 5
-        heading_ok=abs(self.yaw.odometry.yaw_rad+math.pi/2)<math.radians(2) and abs(self.yaw.rate)<math.radians(2)
+        distance=self.trajectory.distance_m
+        target=0 if phase=='stabilize' else 2*distance if phase in ('leg2','hold') else distance
+        heading_ok=abs(self.yaw.odometry.yaw_rad-math.radians(self.yaw.target_deg))<math.radians(2) and abs(self.yaw.rate)<math.radians(2)
         if phase in ('leg1','leg2'):
             local=[p-self.course_offset,v,theta,omega]
             ref=self.trajectory.step(local,dt,saturation=bool(self.command[8]),headroom=headroom,base_acceleration_m_s2=acceleration)
@@ -194,8 +196,9 @@ class Simulation:
             elif phase=='leg1':
                 self.course_phase='turn';self.yaw.enabled=True;self.yaw.time=0.0
             elif phase=='turn':
-                self.course_phase='leg2';self.course_offset=5.0;self.trajectory.reset()
+                self.course_phase='leg2';self.course_offset=distance;self.trajectory.reset()
             elif phase=='leg2':self.course_phase='hold'
+            if self.course_phase!=phase:self.course_phase_start=self.t
         return result
 
     def worker(self):
@@ -248,12 +251,20 @@ class Simulation:
             # Raw quintic derivatives are per unit VIRTUAL time, not per
             # wall-clock second. Export separately from effective LQR refs.
             raw_ref=self.trajectory.profile.evaluate(self.trajectory.phase_s)
+            trajectory=self.trajectory.snapshot().__dict__
+            local_position=trajectory['position_ref_m']
+            offset=self.course_offset
+            trajectory['position_ref_m']+=offset
+            trajectory['raw_position_ref_m']+=offset
+            if self.course_phase in ('stabilize','turn','hold'):
+                target=0 if self.course_phase=='stabilize' else self.trajectory.distance_m if self.course_phase=='turn' else 2*self.trajectory.distance_m
+                trajectory.update(position_ref_m=target,velocity_ref_m_s=0.,acceleration_ref_m_s2=0.)
             return dict(trajectory_raw=dict(
-                position_m=raw_ref.position,
+                position_m=raw_ref.position+offset,local_position_m=raw_ref.position,
                 velocity_m_per_virtual_s=raw_ref.velocity,
                 acceleration_m_per_virtual_s2=raw_ref.acceleration,
                 configured_distance_m=self.trajectory.distance_m),
-                trajectory=self.trajectory.snapshot().__dict__,balance_assist_active=self.balance_assist_active,balance_assist_ever=self.balance_assist_ever,
+                trajectory=trajectory,course_offset_m=offset,course_phase_elapsed_s=max(0.,self.t-self.course_phase_start),trajectory_local_position_ref_m=local_position,balance_assist_active=self.balance_assist_active,balance_assist_ever=self.balance_assist_ever,
                 balance_assist_force_N=self.balance_assist_force_N,balance_assist_reference_m=self.balance_assist_reference_m,balance_assist_phase=self.balance_assist_phase,
                 headroom_policy=self.headroom_policy,headroom_warning=self.headroom_warning,headroom_warning_count=self.headroom_warning_count,headroom_warning_active=self.headroom_warning_active,
                 headroom_warning_time=self.headroom_warning_time,headroom_warning_speed=self.headroom_warning_speed,
@@ -291,7 +302,7 @@ class Simulation:
             yaw_duration=float(yaw.get('duration_s',6.0))
             angle=float(data.get('initial',self.initial))
             battery=float(data.get('battery',self.battery))
-            if course:enabled=True;distance=5.0;warp=True;yaw_enabled=True;yaw_target=-90.0
+            if course:enabled=True;yaw_enabled=True
             # Validate using detached generators to avoid partial updates.
             validated_trajectory=TimeWarpedTrajectory(enabled,distance,duration,warp)
             validated_yaw=LiveYaw(self.controller.config)
