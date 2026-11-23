@@ -39,10 +39,11 @@ let history=[],elapsed=0,pending=null,writing=false,connecting=false,disconnecti
 let rateN=0,rateAt=performance.now(),rate=0;
 const BASE_CSV_HEADER='source,time_s,board_ms,raw_count,selected_travel_m,selected_speed_m_s,virtual_lean_deg,virtual_rate_deg_s,applied_pwm_percent,requested_force_N,limited_force_N,estimated_current_A,virtual_force_N,fault,requested_pwm_left_percent,requested_pwm_right_percent,voltage_left_V,voltage_right_V,predicted_right_current_A,predicted_wheel_force_N,measured_encoder_travel_m,measured_encoder_speed_m_s,modeled_shaft_torque_Nm,command_current_left_A,command_current_right_A,interval_peak_current_A,run_peak_current_A,model_current_limit_A,run_current_limit_exceeded,brake_estimate_left_A,brake_estimate_right_A,current_sample_basis,measured_motor_current_A,automatic_slowdown,headroom_policy,headroom_warning,headroom_warning_time_s,headroom_warning_speed_m_s,balance_assist_force_N,balance_assist_active,trajectory_enabled,trajectory_nominal_duration_s,trajectory_configured_distance_m,trajectory_virtual_time_s,trajectory_clock_rate,quintic_position_m,quintic_velocity_m_per_virtual_s,quintic_acceleration_m_per_virtual_s2,effective_lqr_position_ref_m,effective_lqr_velocity_ref_m_s,effective_ref_acceleration_diagnostic_m_s2,trajectory_completed';
 const ENCODER_DIAGNOSTIC_HEADER='encoder_count_delta,encoder_raw_speed_m_s,encoder_raw_minus_filtered_m_s,board_base_acceleration_m_s2,encoder_diagnostic_reason';
-const STANDARD_CSV_EXTRA='schema_version,environment,feedback_mode,trajectory_mode,trajectory_reference_kind,physical_motor_current_est_A,virtual_loaded_motor_current_pred_A,measured_motor_current_A_sensor,physical_pwm_fraction,virtual_loaded_pwm_fraction,trajectory_nominal_position_m,trajectory_nominal_velocity_m_s,trajectory_nominal_acceleration_m_s2,trajectory_effective_position_m,trajectory_effective_velocity_m_s,trajectory_effective_acceleration_m_s2';
+const STANDARD_CSV_EXTRA='headroom_warning_count,headroom_warning_active,schema_version,environment,feedback_mode,trajectory_mode,trajectory_reference_kind,physical_motor_current_est_A,virtual_loaded_motor_current_pred_A,measured_motor_current_A_sensor,physical_pwm_fraction,virtual_loaded_pwm_fraction,trajectory_nominal_position_m,trajectory_nominal_velocity_m_s,trajectory_nominal_acceleration_m_s2,trajectory_effective_position_m,trajectory_effective_velocity_m_s,trajectory_effective_acceleration_m_s2';
 const csvBaseFields=BASE_CSV_HEADER.split(',');
 const csvExtraFields=STANDARD_CSV_EXTRA.split(',');
 const csvValue=(row,name)=>row[csvBaseFields.indexOf(name)];
+let lastWarningEvent=0;
 const eventEntries=[];
 function logEvent(message){
   const text=String(message||'').trim();
@@ -324,8 +325,8 @@ function render(){
       syncTrajectoryWarpAvailability();
     }
     $('headroomPolicy').disabled=!available||!!simState.running||!!simState.post_control;
-    $('headroomStatus').textContent=simState.headroom_warning?
-      'Threshold crossed at t='+simState.headroom_warning_time.toFixed(2)+' s, speed='+simState.headroom_warning_speed.toFixed(3)+' m/s. '+(simState.auto_stop?'Automatic stop engaged.':'LQR continued in diagnostic mode.'):
+    $('headroomStatus').textContent=simState.headroom_warning_count?
+      'Warning #'+simState.headroom_warning_count+' at t='+simState.headroom_warning_time.toFixed(2)+' s, speed='+simState.headroom_warning_speed.toFixed(3)+' m/s. '+(simState.headroom_warning_active?'Headroom warning active. ':'Headroom recovered. ')+(simState.auto_stop?'Automatic stop engaged.':'LQR continues.'):
       'Headroom threshold not crossed in this run.';
     if(simState.headroom_policy==='balance_aware')$('headroomStatus').textContent+=' Mode C bias: '+(simState.balance_assist_force_N??0).toFixed(2)+' N; '+(simState.balance_assist_active?'active':'inactive')+'.';
     $('status').textContent=!simState?'Simulation unavailable':age>=1000?'Simulation telemetry stale':simState.running?(simState.post_control?'Post-control motion':simState.stopping?'Simulation slowing':'Simulation running'):'Simulation paused';
@@ -370,18 +371,19 @@ function render(){
 }
 function acceptSimulation(s){
   if(switching)return;
-  const previous=elapsed,previousStatus=simState?.status,priorWarning=!!simState?.headroom_warning,priorAuto=!!simState?.auto_stop,priorAssist=!!simState?.balance_assist_active;
+  const previous=elapsed,previousStatus=simState?.status,priorWarning=!!simState?.headroom_warning_active,priorAuto=!!simState?.auto_stop,priorAssist=!!simState?.balance_assist_active;
   simState=s;last=simulationFrame(s);lastAt=performance.now();
+  if(s.t<previous||s.t===0)lastWarningEvent=0;
   recordTrajectory(s);
   if(s.balance_assist_active&&!priorAssist)logEvent('Mode C speed-reduction bias active: '+s.balance_assist_force_N.toFixed(2)+' N');
-  if(s.headroom_warning&&!priorWarning)logEvent('Voltage-headroom warning at '+s.headroom_warning_time.toFixed(2)+' s; '+(s.auto_stop?'automatic slowdown engaged':'diagnostic LQR continues'));
+  if(s.headroom_warning_count>lastWarningEvent){logEvent('Voltage-headroom warning #'+s.headroom_warning_count+' at '+s.headroom_warning_time.toFixed(2)+' s');lastWarningEvent=s.headroom_warning_count;}
   if(s.auto_stop&&!priorAuto&&!s.headroom_warning)logEvent('Automatic slowdown engaged');
   elapsed=s.t;mode=s.running?(s.stopping?5:1):0;origin=0;rate=1/s.config.dt;
   $('headroomPolicy').value=s.headroom_policy||'auto_stop';
   pendulum.theta=s.x[2];pendulum.omega=s.x[3];pendulum.accel=s.acceleration;pendulum.time=s.t;
   force=s.push;forceUntil=force?Infinity:0;
   if(s.t<previous||s.t===0)history=[];
-  if(!history.length||s.t!==previous||s.status!==previousStatus)history.push([s.t,s.t*1000,s.counts,s.x[0],s.x[1],s.x[2]*rad,s.x[3]*rad,s.command[4]*100,s.command[0],s.command[1],s.currents[0],s.push,s.status,s.command[4]*100,s.command[5]*100,s.command[2],s.command[3],s.currents[1],s.force,'','','',...(s.current_diagnostics?[...s.current_diagnostics.command_A,s.current_diagnostics.interval_peak_A,s.current_diagnostics.run_peak_A,s.current_diagnostics.limit_A,Number(s.current_diagnostics.run_over_limit),...s.current_diagnostics.brake_estimate_A,s.current_diagnostics.output_state,'']:Array(10).fill('')),Number(!!s.auto_stop),s.headroom_policy||'auto_stop',Number(!!s.headroom_warning),s.headroom_warning_time??'',s.headroom_warning_speed??'',s.balance_assist_force_N??0,Number(!!s.balance_assist_active),
+  if(!history.length||s.t!==previous||s.status!==previousStatus)history.push([s.t,s.t*1000,s.counts,s.x[0],s.x[1],s.x[2]*rad,s.x[3]*rad,s.command[4]*100,s.command[0],s.command[1],s.currents[0],s.push,s.status,s.command[4]*100,s.command[5]*100,s.command[2],s.command[3],s.currents[1],s.force,'','','',...(s.current_diagnostics?[...s.current_diagnostics.command_A,s.current_diagnostics.interval_peak_A,s.current_diagnostics.run_peak_A,s.current_diagnostics.limit_A,Number(s.current_diagnostics.run_over_limit),...s.current_diagnostics.brake_estimate_A,s.current_diagnostics.output_state,'']:Array(10).fill('')),Number(!!s.auto_stop),s.headroom_policy||'auto_stop',s.headroom_warning??0,s.headroom_warning_time??'',s.headroom_warning_speed??'',s.balance_assist_force_N??0,Number(!!s.balance_assist_active),
     Number(!!s.trajectory?.enabled),s.trajectory?.duration_s??'',
     s.trajectory_raw?.configured_distance_m??'',
     s.trajectory?.phase_s??'',s.trajectory?.rate??'',
@@ -392,7 +394,7 @@ function acceptSimulation(s){
     s.trajectory?.velocity_ref_m_s??'',
     s.trajectory?.acceleration_ref_m_s2??'',
     Number(!!s.trajectory?.completed),...Array(ENCODER_DIAGNOSTIC_HEADER.split(',').length).fill(''),
-    '2','simulation','ideal',s.trajectory?.enabled?(s.trajectory?.time_warp_enabled?'adaptive_time_warp':'minimum_jerk'):'balance',
+    s.headroom_warning_count??0,Number(!!s.headroom_warning_active),'2','simulation','ideal',s.trajectory?.enabled?(s.trajectory?.time_warp_enabled?'adaptive_time_warp':'minimum_jerk'):'balance',
     'pc_model','','','',s.command[4], '',
     ...(s.trajectory_raw?.configured_distance_m!=null?[s.trajectory_raw.position_m??'',s.trajectory_raw.velocity_m_per_virtual_s??'',s.trajectory_raw.acceleration_m_per_virtual_s2??'']:['','','']),
     s.trajectory?.position_ref_m??'',s.trajectory?.velocity_ref_m_s??'',s.trajectory?.acceleration_ref_m_s2??'']);
