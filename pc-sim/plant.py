@@ -10,6 +10,36 @@ import math
 # MDD20A PWM-low shorts both outputs low: 0 V means BRAKE, not coast.
 # This algebraic average-voltage model omits inductance, PWM ripple, driver
 # resistance and thermal effects; its brake value is not a measured transient.
+# Experimental traction-circle assumptions; not calibrated tire data.
+TIRE_FRICTION_MU = 0.65
+EFFECTIVE_MASS_KG = 7.0
+GRAVITY_M_S2 = 9.81
+
+def traction_forces(x,voltages,c,yaw_rate=0.0,track_width=0.4064):
+    """Per-side drive forces limited by a shared lateral/longitudinal budget.
+
+    A quasi-steady lateral demand m*v*r is split equally between sides.
+    It reduces available longitudinal grip via a friction circle. No tire
+    relaxation, load transfer, lateral chassis DOF, or suspension compliance.
+    """
+    if not all(math.isfinite(v) for v in (*voltages,yaw_rate,track_width)):
+        raise ValueError('Nonfinite traction inputs')
+    speeds=[x[1]-yaw_rate*track_width/2,x[1]+yaw_rate*track_width/2]
+    omega=[v/c['radius'] for v in speeds]
+    currents=[(v-c['ke']*w)/c['R'] for v,w in zip(voltages,omega)]
+    requested=[(c['motors']/2)*(c['kt']*i-c['b']*w)/c['radius']
+               for i,w in zip(currents,omega)]
+    per_side_grip=TIRE_FRICTION_MU*EFFECTIVE_MASS_KG*GRAVITY_M_S2/2
+    lateral_per_side=EFFECTIVE_MASS_KG*x[1]*yaw_rate/2
+    lateral_used=min(abs(lateral_per_side),per_side_grip)
+    available=math.sqrt(max(0.0,per_side_grip**2-lateral_used**2))
+    actual=[max(-available,min(available,f)) for f in requested]
+    return actual,currents,dict(requested_forces_N=requested,
+        lateral_demand_N=2*lateral_per_side,
+        lateral_grip_saturated=abs(lateral_per_side)>per_side_grip,
+        longitudinal_grip_per_side_N=available,
+        traction_limited=any(abs(a-b)>1e-9 for a,b in zip(actual,requested)))
+
 def motor(x,voltages,c,yaw_rate=0.0,track_width=0.4064):
     """Two side-specific wheel speeds and currents (one motor equivalent per side).
 
@@ -17,13 +47,7 @@ def motor(x,voltages,c,yaw_rate=0.0,track_width=0.4064):
     its own rate each control sample. This is a quasi-static coupled motor
     approximation, not a full lateral tire/contact dynamics model.
     """
-    if not all(math.isfinite(v) for v in (*voltages,yaw_rate,track_width)):
-        raise ValueError('Nonfinite motor/yaw input')
-    speeds=[x[1]-yaw_rate*track_width/2,x[1]+yaw_rate*track_width/2]
-    omega=[v/c['radius'] for v in speeds]
-    currents=[(v-c['ke']*w)/c['R'] for v,w in zip(voltages,omega)]
-    forces=[(c['motors']/2)*(c['kt']*i-c['b']*w)/c['radius']
-            for i,w in zip(currents,omega)]
+    forces,currents,_=traction_forces(x,voltages,c,yaw_rate,track_width)
     return sum(forces),currents
 
 def rhs(x,voltages,c,push=0,yaw_rate=0.0):
@@ -65,7 +89,7 @@ def advance(x,voltages,c,push=0,yaw_rate=0.0):
             y=rk4(x,voltages,c,hi,push)
             return y,True,j*h+hi,max(peak,*map(abs,motor(y,voltages,c,yaw_rate)[1]))
         x=y
-    return x,False,c['dt'],max(peak,*map(abs,motor(x,voltages,c)[1]))
+    return x,False,c['dt'],max(peak,*map(abs,motor(x,voltages,c,yaw_rate)[1]))
 
 
 # PC fall/contact geometry. Rod length matches matlab/model/rover_setup.m.
