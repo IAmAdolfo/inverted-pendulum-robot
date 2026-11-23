@@ -383,7 +383,7 @@ $('force').min=simulation?'-100':'-20';
 $('force').max=simulation?'100':'20';
 $('headroomControls').hidden=!simulation;
 $('trajectoryControls').hidden=false;
-$('trajectoryControls').querySelector('h2').textContent=simulation?'Position trajectory · Simulation':'Position trajectory · STM32';
+$('trajectoryHeading').textContent=simulation?'Position trajectory · Simulation':'Position trajectory · STM32';
 $('hardwareModeC').hidden=simulation;
 // Adaptive time warping is meaningful only while following a quintic.
 function syncTrajectoryWarpAvailability(){
