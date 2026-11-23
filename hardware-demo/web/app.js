@@ -339,7 +339,7 @@ function render(){
     }
     $('headroomPolicy').disabled=!available||!!simState.running||!!simState.post_control;
     $('headroomStatus').textContent=simState.headroom_warning_count?
-      'Warning #'+simState.headroom_warning_count+' at t='+simState.headroom_warning_time.toFixed(2)+' s, speed='+simState.headroom_warning_speed.toFixed(3)+' m/s. '+(simState.headroom_warning_active?'Headroom warning active. ':'Headroom recovered. ')+(simState.auto_stop?'Automatic stop engaged.':'LQR continues.'):
+      'Warning #'+simState.headroom_warning_count+(simState.headroom_warning_active&&Number.isFinite(simState.headroom_warning_time)&&Number.isFinite(simState.headroom_warning_speed)?' at t='+simState.headroom_warning_time.toFixed(2)+' s, speed='+simState.headroom_warning_speed.toFixed(3)+' m/s. ':' — ')+(simState.headroom_warning_active?'Headroom warning active. ':'Headroom recovered. ')+(simState.auto_stop?'Automatic stop engaged.':'LQR continues.'):
       'Headroom threshold not crossed in this run.';
     if(simState.headroom_policy==='balance_aware')$('headroomStatus').textContent+=' Mode C bias: '+(simState.balance_assist_force_N??0).toFixed(2)+' N; '+(simState.balance_assist_active?'active':'inactive')+'.';
     $('status').textContent=!simState?'Simulation unavailable':age>=1000?'Simulation telemetry stale':simState.running?(simState.post_control?'Post-control motion':simState.stopping?'Simulation slowing':'Simulation running'):'Simulation paused';
