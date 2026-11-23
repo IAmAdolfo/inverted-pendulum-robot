@@ -135,16 +135,22 @@ void demo_board_poll(void) {
            State: 100 Hz. Virtual state: 60 Hz. Trajectory and
            electrical diagnostics: 20 Hz each. Config once/second
            replaces an auxiliary packet; never adds a third frame. */
-        bool sent=transmit(&state);
+        /* Send the auxiliary frame FIRST. The dashboard consumes
+           the state frame as the commit marker for a sample, so the
+           virtual/trajectory/electrical frame must already be available.
+           Start with virtual state on seq=1 to avoid an uninitialized
+           state during the first controller cycle. */
+        bool sent;
         if(core.seq%100u==0) {
             DemoFrame config;demo_core_config(&config);
-            sent=sent && transmit(&config);
+            sent=transmit(&config);
         } else {
             unsigned slot=core.seq%5u;
-            if(slot==0u)sent=sent && transmit(&trajectory);
-            else if(slot==1u)sent=sent && transmit(&electrical);
-            else sent=sent && transmit(&virtual_state);
+            if(slot==0u)sent=transmit(&trajectory);
+            else if(slot==4u)sent=transmit(&electrical);
+            else sent=transmit(&virtual_state);
         }
+        sent=sent && transmit(&state);
         if(!sent) { demo_core_stop(&core,8);core.applied=output(0); }
     }
     IWDG->KR=0xaaaa;
