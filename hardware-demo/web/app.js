@@ -393,7 +393,7 @@ function syncTrajectoryWarpAvailability(){
     ? !!simState?.running || !!simState?.post_control || !!simState?.building || simBusy || switching
     : !!mode || connecting || disconnecting || switching);
 }
-$('trajectoryEnabled').addEventListener('change',syncTrajectoryWarpAvailability);
+$('trajectoryEnabled').onchange=syncTrajectoryWarpAvailability;
 syncTrajectoryWarpAvailability();
 $('trajectoryApply').onclick=guarded(async()=>{
   if(!simulation && (mode || (last && (last.flags&1))))throw Error('Stop controller before changing trajectory');
