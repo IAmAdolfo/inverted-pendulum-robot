@@ -167,7 +167,8 @@ function sample(f){
     setCsv('effective_ref_acceleration_diagnostic_m_s2',alignedTrajectory.v[2]);
     setCsv('trajectory_completed',Number(alignedTrajectory.flags!==0 && alignedTrajectory.v[6]>=alignedTrajectory.v[9]));
   }
-  if(alignedElectrical){setCsv('model_current_limit_A',alignedElectrical.v[2]);setCsv('command_current_left_A',alignedElectrical.v[0]);}
+  if(config?.v[8]!=null)setCsv('model_current_limit_A',config.v[8]);
+  setCsv('command_current_left_A',f.v[5]);
   // Preserve all historical CSV indices and append diagnostics after them.
   while(row.length<BASE_CSV_HEADER.split(',').length-1)row.push('');
   row.push(encoderDiagnostic.valid?encoderDiagnostic.deltaCounts:'',
@@ -177,10 +178,10 @@ function sample(f){
     encoderDiagnostic.reason);
   row.push('2','hardware',feedback,alignedTrajectory?['balance','minimum_jerk','adaptive_time_warp'][alignedTrajectory.flags]:'',
     alignedTrajectory?'stm32_onboard':'',
-    alignedElectrical?alignedElectrical.v[0]:'',
+    f.v[5],
     alignedElectrical&&feedback==='emulation'?alignedElectrical.v[1]:'',
     '', /* No physical current sensor is connected. */
-    alignedElectrical?alignedElectrical.v[3]:'',
+    f.v[4],
     alignedElectrical&&feedback==='emulation'?alignedElectrical.v[4]:'',
     ...(alignedTrajectory?alignedTrajectory.v.slice(3,6):['','','']),
     ...(alignedTrajectory?alignedTrajectory.v.slice(0,3):['','','']));
