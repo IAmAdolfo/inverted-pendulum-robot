@@ -41,6 +41,7 @@ class WarpSnapshot:
     raw_velocity_ref_m_s: float = 0.0
     raw_acceleration_ref_m_s2: float = 0.0
     tracking_weight: float = 0.0
+    time_warp_enabled: bool = True
 
 
 class TimeWarpedTrajectory:
@@ -57,10 +58,13 @@ class TimeWarpedTrajectory:
     VELOCITY_RESPONSE_S = 0.4
     TRACKING_WEIGHT_TAU_S = 0.35
 
-    def __init__(self, enabled=False, distance_m=5.0, duration_s=8.0):
-        self.configure(enabled, distance_m, duration_s)
+    def __init__(self, enabled=False, distance_m=5.0, duration_s=8.0, time_warp_enabled=True):
+        self.configure(enabled, distance_m, duration_s, time_warp_enabled)
 
-    def configure(self, enabled, distance_m, duration_s):
+    def configure(self, enabled, distance_m, duration_s, time_warp_enabled=True):
+        if type(time_warp_enabled) is not bool:
+            raise ValueError('time_warp_enabled must be boolean')
+        self.time_warp_enabled = time_warp_enabled
         if type(enabled) is not bool:
             raise ValueError("enabled must be true or false")
         if (not math.isfinite(distance_m) or abs(distance_m) > 20
@@ -100,7 +104,8 @@ class TimeWarpedTrajectory:
             raw_position_ref_m=self.raw_position_ref_m,
             raw_velocity_ref_m_s=self.raw_velocity_ref_m_s,
             raw_acceleration_ref_m_s2=self.raw_acceleration_ref_m_s2,
-            tracking_weight=self.tracking_weight)
+            tracking_weight=self.tracking_weight,
+            time_warp_enabled=self.time_warp_enabled)
 
     @staticmethod
     def _clip(value, lower, upper):
@@ -124,6 +129,20 @@ class TimeWarpedTrajectory:
             raise ValueError("Invalid simulated base acceleration")
         if not self.enabled:
             return (0.0, 0.0, 0.0, 0.0)
+
+        if not self.time_warp_enabled:
+            # Unwarped baseline: evaluate the same quintic at real simulation
+            # time; do not gate or blend its reference by pendulum conditions.
+            self.phase_s = min(self.duration_s, self.phase_s + dt)
+            raw = self.profile.evaluate(self.phase_s)
+            self.rate = 0.0 if self.phase_s >= self.duration_s else 1.0
+            self.rate_dot = self.rate_ddot = 0.0
+            self.raw_position_ref_m = self.position_ref_m = raw.position
+            self.raw_velocity_ref_m_s = self.velocity_ref_m_s = raw.velocity
+            self.raw_acceleration_ref_m_s2 = self.acceleration_ref_m_s2 = raw.acceleration
+            self.tracking_weight = 1.0
+            self.frozen_for_balance = False
+            return (raw.position, raw.velocity, 0.0, 0.0)
 
         lean = abs(math.degrees(x[2]))
         lean_rate = abs(math.degrees(x[3]))
