@@ -36,8 +36,11 @@ class TestLiveYaw(unittest.TestCase):
         self.y.configure(True,-90,6)
         self.y.time=3
         out=self.y.mix([10,10],11.1,0,.01)
-        self.assertEqual(out,[10,10])
+        self.assertAlmostEqual(out[0],3.0,places=5)
+        self.assertAlmostEqual(out[1],3.0,places=5)
+        self.assertAlmostEqual(out[0],out[1],places=9)
         self.assertTrue(self.y.limited)
+        self.assertAlmostEqual(self.y.applied_moment,0.0)
 
     def test_configuration_validation(self):
         with self.assertRaises(ValueError):
