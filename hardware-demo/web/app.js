@@ -369,7 +369,7 @@ $('battery').max='12.7';
 $('force').min=simulation?'-100':'-20';
 $('force').max=simulation?'100':'20';
 $('headroomControls').hidden=!simulation;
-$('trajectoryControls').hidden=!simulation;
+$('trajectoryControls').hidden=!simulation; /* Hardware requires STM32-side trajectory support before enabling controls. */
 $('hardwareModeC').hidden=simulation;
 $('trajectoryApply').onclick=guarded(async()=>{
   if(!simulation)throw Error('Trajectory is PC simulation only');
