@@ -41,6 +41,7 @@ class Simulation:
         self.balance_assist_force_N=0.0;self.balance_assist_reference_m=0.0
         self.trajectory.reset()
         self.yaw=LiveYaw(self.controller.config)
+        self.yaw.configure_plant(*getattr(self,'yaw_plant_scales',(1.,1.,1.)))
         self.yaw.configure(getattr(self,'yaw_enabled',False),getattr(self,'yaw_target_deg',-90.0),getattr(self,'yaw_duration_s',6.0))
         self.course_phase='stabilize' if getattr(self,'course_enabled',False) else 'off'
         self.course_dwell=0.0
@@ -307,6 +308,8 @@ class Simulation:
             validated_trajectory=TimeWarpedTrajectory(enabled,distance,duration,warp)
             validated_yaw=LiveYaw(self.controller.config)
             validated_yaw.configure(yaw_enabled,yaw_target,yaw_duration)
+            scales=tuple(float(yaw.get(k,1.0)) for k in ('inertia_scale','damping_scale','scrub_scale'))
+            validated_yaw.configure_plant(*scales)
             c=self.controller.config
             if not math.isfinite(angle) or abs(math.radians(angle))>=c['balance_failure_angle'] or (c['angle_limit']>0 and abs(math.radians(angle))>=c['angle_limit']):
                 raise ValueError('Initial lean must be inside the compiled tilt limit')
@@ -320,6 +323,7 @@ class Simulation:
                     if self.stale:raise ValueError('Rebuild the changed C source before running')
                 self.course_enabled=course
                 self.trajectory=validated_trajectory
+                self.yaw_plant_scales=scales
                 self.yaw_enabled=yaw_enabled
                 self.yaw_target_deg=yaw_target
                 self.yaw_duration_s=yaw_duration
