@@ -156,10 +156,12 @@ assert.equal(modes.element('torque').textContent,'0.100');
 assert.equal(modes.element('feedbackMode').disabled,true);
 modes.element('feedbackMode').value='encoder';modes.element('feedbackMode').onchange();
 assert.equal(modes.api.command()[12],3); // no hot swap
-modes.api.sample(telemetry(3,30,3)); // missing paired model state => STOP
+modes.api.sample(telemetry(3,30,3)); // recent model state remains valid
+assert.equal(modes.api.command()[12],3);
+modes.api.sample(telemetry(10,100,3)); // virtual state older than 60 ms => STOP
 assert.equal(modes.api.command()[12],0);
-assert.match(modes.element('message').textContent,/packet missing/);
-console.log('Feedback selector, ideal/measured separation, board capability and missing-state STOP passed');
+assert.match(modes.element('message').textContent,/state telemetry stale/);
+console.log('Feedback selector, ideal/measured separation, board capability and stale-state STOP passed');
 
 // New firmware advertises zero for no angle cutoff. Older caps remain respected.
 const uncapped=await dashboard('hardware');
