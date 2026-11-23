@@ -12,11 +12,12 @@ const ids=[...dashboardHTML.matchAll(/id="([^"]+)"/g)].map(m=>m[1]);
 assert.equal(new Set(ids).size,ids.length,'Dashboard IDs must remain unique');
 for(const id of ['sourceMode','connect','disconnect','run','normalStop','stop',
   'commissioning','reviewed','feedbackMode','headroomPolicy','trajectoryEnabled',
-  'trajectoryApply','trajectoryComparison','metrics','scene','export','eventLog',
+  'trajectoryApply','trajectoryComparison','metrics','scene','export','exportExcel','eventLog',
   'initial','battery','push','wind','clear']) {
   assert.ok(ids.includes(id),'Missing existing dashboard interface: '+id);
 }
 assert.match(dashboardHTML,/class="commandbar"/);
+assert.match(dashboardHTML,/xlsx-export\\.js/);
 assert.match(dashboardHTML,/id="configure"/);
 assert.match(dashboardHTML,/id="analysis"/);
 assert.match(dashboardHTML,/id="system"/);
