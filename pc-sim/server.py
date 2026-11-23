@@ -34,7 +34,8 @@ class Simulation:
         self.post_control=False;self.contact=False;self.shutdown_sample=None
         self.stopping=False;self.stop_state=[0,0];self.stop_complete=False
         self.auto_stop=False;self.auto_stop_time=None;self.auto_stop_speed=None
-        self.headroom_warning=False;self.headroom_warning_time=None;self.headroom_warning_speed=None
+        self.headroom_warning=0;self.headroom_warning_count=0;self.headroom_warning_active=False
+        self.headroom_warning_time=None;self.headroom_warning_speed=None
         self.balance_assist_active=False;self.balance_assist_ever=False
         self.balance_assist_force_N=0.0;self.balance_assist_reference_m=0.0
         self.trajectory.reset()
@@ -63,17 +64,27 @@ class Simulation:
     def control_tick(self):
         c=self.controller.config
         if self.status or self.stop_complete or self.fell:return  # Fault/completed stop freezes until Run/Reset.
-        if not self.stopping and self.controller.needs_early_stop(self.x[1],self.battery):
-            if not self.headroom_warning:
-                self.headroom_warning=True;self.headroom_warning_time=self.t
-                self.headroom_warning_speed=self.x[1]
+        # Count separate voltage-headroom episodes. A warning clears only after
+        # speed falls below 95% of the onset threshold (5% hysteresis).
+        headroom_shortage=self.controller.needs_early_stop(self.x[1],self.battery)
+        voltage_speed_limit=(self.battery*c['duty_cap']-c['R']*c['current_cap'])/c['ke']*c['radius']
+        release_speed=max(0.0,0.95*voltage_speed_limit)
+        if self.headroom_warning_active:
+            if abs(self.x[1])<release_speed:
+                self.headroom_warning_active=False
+                self.headroom_warning=0
+        elif headroom_shortage and not self.stopping:
+            self.headroom_warning_count+=1
+            self.headroom_warning=self.headroom_warning_count
+            self.headroom_warning_active=True
+            self.headroom_warning_time=self.t
+            self.headroom_warning_speed=self.x[1]
             if self.headroom_policy=='auto_stop':
                 self.stopping=True;self.stop_state=[0,0];self.auto_stop=True
                 self.auto_stop_time=self.t;self.auto_stop_speed=self.x[1]
                 self.push=0;self.push_until=0
                 self.message='Automatic slowdown: motor voltage headroom is low. Balancing disengaged; reset before another experiment.'
-            # Diagnostic mode only: continue using the unchanged C current/voltage
-            # allocator. It can still report NO_FEASIBLE_FORCE at high speed.
+        # The C motor allocator still enforces current and voltage limits.
         if self.stopping:
             self.status,next_command,done,self.stop_state=self.controller.normal_stop(self.x[1],self.battery,self.stop_state)
             if not self.status and done:
@@ -188,7 +199,7 @@ class Simulation:
                 configured_distance_m=self.trajectory.distance_m),
                 trajectory=self.trajectory.snapshot().__dict__,balance_assist_active=self.balance_assist_active,balance_assist_ever=self.balance_assist_ever,
                 balance_assist_force_N=self.balance_assist_force_N,balance_assist_reference_m=self.balance_assist_reference_m,
-                headroom_policy=self.headroom_policy,headroom_warning=self.headroom_warning,
+                headroom_policy=self.headroom_policy,headroom_warning=self.headroom_warning,headroom_warning_count=self.headroom_warning_count,headroom_warning_active=self.headroom_warning_active,
                 headroom_warning_time=self.headroom_warning_time,headroom_warning_speed=self.headroom_warning_speed,
                 post_control=self.post_control,contact=self.contact,geometry=GEOMETRY,shutdown_sample=self.shutdown_sample,running=self.running,stopping=self.stopping,stop_complete=self.stop_complete,auto_stop=self.auto_stop,auto_stop_time=self.auto_stop_time,auto_stop_speed=self.auto_stop_speed,stale=self.stale,building=self.building,message=self.message,
                 t=self.t,x=self.x[:],command=self.command[:],status=self.status,fell=self.fell,
