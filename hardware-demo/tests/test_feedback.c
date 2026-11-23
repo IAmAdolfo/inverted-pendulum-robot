@@ -226,5 +226,22 @@ int main(void) {
         demo_core_tick(&s,0,ms,&t);
     }
     assert(s.mode==0 && s.applied==0);
+    /* Mode 7 regression: with disconnected motor power, stationary encoder
+       feedback must NOT let the observed virtual pendulum balance itself.
+       Loaded target may move independently, but observed position remains zero. */
+    arm(&s,&t,7);
+    s.dynamics.x[2]=.0872664626f; /* five degrees */
+    s.target_dynamics.x[2]=.0872664626f;
+    float initial_lean=fabsf(s.dynamics.x[2]);
+    bool observed_fell=false;
+    for(unsigned ms=30;ms<=2000 && s.mode==7;ms+=10) {
+        c=command(&t,7,.0872664626f);
+        demo_core_receive(&s,&c,ms);
+        demo_core_tick(&s,0,ms,&t);
+        assert(fabsf(s.dynamics.x[0])<1e-6f);
+        assert(fabsf(s.dynamics.x[1])<1e-6f);
+        if(fabsf(s.dynamics.x[2])>initial_lean+.005f) observed_fell=true;
+    }
+    assert(observed_fell);
     puts("Derived force, ideal and encoder modes, and unloaded motor emulation safety passed");
 }
