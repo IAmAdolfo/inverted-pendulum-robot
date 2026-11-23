@@ -51,13 +51,22 @@ class TestLiveYaw(unittest.TestCase):
         self.assertLess(currents[1],0)
         self.assertAlmostEqual(currents[0],-currents[1],places=8)
 
-    def test_turning_changes_longitudinal_force_under_asymmetric_drive(self):
+    def test_yaw_inertial_coupling_under_asymmetric_drive(self):
         x=[0.0,0.2,0.01,0.0]
         straight=rhs(x,[1.0,0.0],CONFIG)[1]
         turning=rhs(x,[1.0,0.0],CONFIG,yaw_rate=1.0)[1]
-        # For symmetric motors the linear electrical yaw terms cancel
-        # in total force; this is intentional and not a full tire model.
-        self.assertAlmostEqual(straight,turning,places=8)
+        # Electrical force cancels at this unsaturated operating point,
+        # but yaw-induced pitch torque changes longitudinal acceleration.
+        self.assertAlmostEqual(motor(x,[1.,0.],CONFIG)[0],
+                               motor(x,[1.,0.],CONFIG,yaw_rate=1.)[0],places=8)
+        m,L,J,M=2.,.875,5./3.,5.
+        sn,cs=math.sin(x[2]),math.cos(x[2])
+        expected=-m*L*cs*J*sn*cs/(J*(M+m)-m*m*L*L*cs*cs)
+        self.assertAlmostEqual(turning-straight,expected,places=8)
+        self.assertAlmostEqual(rhs(x,[1.,0.],CONFIG,yaw_rate=-1.)[1],turning,places=8)
+        upright=[0.,.2,0.,0.]
+        self.assertAlmostEqual(rhs(upright,[1.,0.],CONFIG)[1],
+                               rhs(upright,[1.,0.],CONFIG,yaw_rate=1.)[1],places=8)
         y,fell,dt,peak=advance(x,[1.0,0.0],dict(CONFIG,dt=.01,
             balance_failure_angle=math.pi/2,angle_limit=math.pi/2),
             yaw_rate=1.0)
