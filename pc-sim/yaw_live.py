@@ -43,6 +43,8 @@ class LiveYaw:
         self.voltages=[0.0,0.0];self.requested_moment=0.0
         self.applied_moment=0.0;self.limited=False
         self.scrub_resistance=0.0;self.lateral_acceleration=0.0
+        self.left_force_N=0.0;self.right_force_N=0.0
+        self.longitudinal_force_N=0.0;self.yaw_headroom_fraction=0.0
         self.estimated_lateral_force=0.0;self.pivot_lateral_force=0.0
         self.ref_heading=0.0;self.ref_rate=0.0
         self.odometry.reset()
@@ -86,6 +88,7 @@ class LiveYaw:
             delta=max(lower,min(upper,desired_delta))
             self.voltages=[base_voltages[0]-delta,base_voltages[1]+delta]
             self.limited=abs(delta-desired_delta)>1e-6
+        self.yaw_headroom_fraction=(abs(self.voltages[1]-self.voltages[0])/(2*vmax) if vmax>0 else 0.0)
         self.applied_moment=0.0  # updated from actual modeled side forces in advance
         return self.voltages
 
@@ -98,6 +101,8 @@ class LiveYaw:
                          yaw_rate=self.rate,track_width=TRACK_WIDTH_M)
         forces=[(c['motors']/2)*(c['kt']*i-c['b']*s/c['radius'])/c['radius']
                 for i,s in zip(currents,speeds)]
+        self.left_force_N,self.right_force_N=forces
+        self.longitudinal_force_N=sum(forces)
         self.applied_moment=(forces[1]-forces[0])*TRACK_WIDTH_M/2
         self.scrub_resistance=(SCRUB_TORQUE_NM+SCRUB_SPEED_COEFFICIENT_NM_S_M*abs(v))*math.tanh(self.rate/.08)
         resist=YAW_DAMPING_NM_S*self.rate+self.scrub_resistance
@@ -131,6 +136,9 @@ class LiveYaw:
                     yaw_inertia_kg_m2=YAW_INERTIA_KG_M2,
                     scrub_torque_Nm=SCRUB_TORQUE_NM,
                     modeled_scrub_resistance_Nm=self.scrub_resistance,
+                    left_wheel_force_N=self.left_force_N,right_wheel_force_N=self.right_force_N,
+                    total_longitudinal_force_N=self.longitudinal_force_N,
+                    yaw_voltage_headroom_fraction=self.yaw_headroom_fraction,
                     lateral_acceleration_m_s2=self.lateral_acceleration,
                     estimated_chassis_lateral_force_N=self.estimated_lateral_force,
                     lateral_force_model='diagnostic_only_not_applied_to_pendulum',
