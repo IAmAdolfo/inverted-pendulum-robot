@@ -8,6 +8,7 @@ import math
 from minimum_jerk import MinimumJerk
 from yaw_guidance import MinimumJerkHeading, YawController, YawGains
 from yaw_odometry import EncoderOdometry
+from plant import motor
 
 TRACK_WIDTH_M = 0.4064
 YAW_INERTIA_KG_M2 = 0.65  # unmeasured
@@ -89,8 +90,8 @@ class LiveYaw:
         ds=new_position-old_position
         v=ds/dt
         speeds=[v-self.rate*TRACK_WIDTH_M/2,v+self.rate*TRACK_WIDTH_M/2]
-        currents=[(vol-c['ke']*s/c['radius'])/c['R']
-                  for vol,s in zip(self.voltages,speeds)]
+        _,currents=motor([0.0,v,0.0,0.0],self.voltages,c,
+                         yaw_rate=self.rate,track_width=TRACK_WIDTH_M)
         forces=[(c['motors']/2)*(c['kt']*i-c['b']*s/c['radius'])/c['radius']
                 for i,s in zip(currents,speeds)]
         self.applied_moment=(forces[1]-forces[0])*TRACK_WIDTH_M/2
