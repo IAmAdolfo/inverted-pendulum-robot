@@ -3,6 +3,7 @@ import {simulationFrame,simulationRequest} from './simulation.js';
 import {recordTrajectory,recordHardwareTrajectory,clearTrajectory,renderTrajectoryCharts} from './trajectory_charts.js';
 const simulation=new URLSearchParams(location.search).get('mode')!=='hardware';
 let simState=null,simBusy=false,simPolling=false,switching=false,retryAt=0;
+const yawSamples=[];
 const $=id=>document.getElementById(id),rad=180/Math.PI;
 const faults={1:'PC state timed out',2:'STM32 control timing missed',3:'Encoder speed/count invalid',4:'Invalid virtual state',7:'Firmware is monitor-only',8:'UART error',9:'Board STOP latched; reset board',11:'Invalid C configuration',12:'Invalid C input',13:'C timing check',14:'Tilt limit',15:'No feasible modeled force; output is zero-PWM brake, not coast',16:'Normal stop timed out; output is zero-PWM brake'};
 const metrics=[['rawEncoderSpeed','Raw encoder speed (reconstructed)','m/s'],['encoderCountDelta','Encoder count change / sample','counts'],['encoderVelocityResidual','Raw − filtered encoder speed','m/s'],['position','Encoder travel','m'],['speed','Encoder speed','m/s'],['rpm','Wheel speed','RPM'],['count','Raw TIM2 counter','counts'],['theta','Virtual lean','°'],['omega','Virtual lean rate','°/s'],['duty','Applied PWM','%'],['forceValue','Requested / limited force','N'],['current','Controller model current','A'],['accel','Filtered base acceleration','m/s²'],['disturbance','Virtual disturbance','N'],['rate','Telemetry rate','Hz'],['voltage','Commanded motor voltage','V'],['requestedPWM','Requested PWM L / R','%'],['plantForce','Predicted wheel force','N'],['rightCurrent','Predicted right motor current','A'],['physicalPWM','Physical output',''],['torque','Modeled shaft torque','N·m'],['measuredPosition','Measured encoder travel','m'],['measuredSpeed','Measured encoder speed','m/s'],['availableForce','Calculated force range','N'],['commandCurrent','Command current L / R','A'],['peakCurrent','Predicted run peak current','A'],['brakeCurrent','Zero-PWM brake estimate L / R','A'],['measuredCurrent','Measured motor current','A']];
@@ -362,6 +363,11 @@ function render(){
         $(id).disabled=!editable;
       syncTrajectoryWarpAvailability();
     }
+    const yaw=simState.yaw_odometry;
+    if(yaw){
+      $('yawStatus').textContent=(yaw.enabled?'Yaw enabled':'Yaw disabled')+' · desired '+yaw.reference_heading_deg.toFixed(1)+'° · encoder '+yaw.heading_deg.toFixed(1)+'° · true model '+yaw.true_heading_deg.toFixed(1)+'° · yaw rate '+(yaw.yaw_rate_rad_s*180/Math.PI).toFixed(1)+'°/s'+(yaw.turning_limited?' · turning limited':'');
+      for(const id of ['yawEnabled','yawTarget','yawDuration','yawApply'])$(id).disabled=!available||simState.running||simState.post_control||simState.building;
+    }
     $('headroomPolicy').disabled=!available||!!simState.running||!!simState.post_control;
     $('headroomStatus').textContent=simState.headroom_warning_count?
       'Warning #'+simState.headroom_warning_count+(simState.headroom_warning_active&&Number.isFinite(simState.headroom_warning_time)&&Number.isFinite(simState.headroom_warning_speed)?' at t='+simState.headroom_warning_time.toFixed(2)+' s, speed='+simState.headroom_warning_speed.toFixed(3)+' m/s. ':' — ')+(simState.headroom_warning_active?'Headroom warning active. ':'Headroom recovered. ')+(simState.auto_stop?'Automatic stop engaged.':'LQR continues.'):
@@ -405,12 +411,41 @@ function render(){
     for(const [id,value] of Object.entries(values))$(id).textContent=value;
   }
   if(!last)for(const [id] of metrics)$(id).textContent='—';
+  if(simulation)drawYawCharts();
   draw();plot('angle',5,simulation?'Predicted lean (°)':'Virtual lean (°)');plot('travel',3,simulation||feedback==='ideal'||feedback==='emulation'?'Predicted travel (m)':'Encoder travel (m)');renderTrajectoryCharts();
+}
+function drawYawCharts(){
+  const renderOne=(id,xKey,yKeys)=>{
+    const canvas=$(id),rect=canvas.getBoundingClientRect();
+    if(!rect.width||!rect.height)return;
+    const dpr=Math.min(2,window.devicePixelRatio||1),w=Math.max(1,Math.round(rect.width*dpr)),h=Math.max(1,Math.round(rect.height*dpr));
+    if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
+    const ctx=canvas.getContext('2d');ctx.clearRect(0,0,w,h);
+    if(yawSamples.length<2)return;
+    const margin=28*dpr,values=yawSamples.flatMap(p=>yKeys.map(k=>p[k])),xs=yawSamples.map(p=>p[xKey]);
+    let xmin=Math.min(...xs),xmax=Math.max(...xs),ymin=Math.min(...values),ymax=Math.max(...values);
+    if(xmax-xmin<1e-6){xmin-=.5;xmax+=.5;}
+    if(ymax-ymin<1e-6){ymin-=.5;ymax+=.5;}
+    const px=x=>margin+(x-xmin)/(xmax-xmin)*(w-2*margin),py=y=>h-margin-(y-ymin)/(ymax-ymin)*(h-2*margin);
+    ctx.strokeStyle='#8894a5';ctx.lineWidth=dpr;ctx.beginPath();ctx.moveTo(margin,margin);ctx.lineTo(margin,h-margin);ctx.lineTo(w-margin,h-margin);ctx.stroke();
+    const colors=['#3b82f6','#e87945'];
+    yKeys.forEach((key,j)=>{ctx.beginPath();ctx.strokeStyle=colors[j];ctx.lineWidth=2*dpr;
+      yawSamples.forEach((p,i)=>{if(i===0)ctx.moveTo(px(p[xKey]),py(p[key]));else ctx.lineTo(px(p[xKey]),py(p[key]));});ctx.stroke();});
+    ctx.fillStyle='#8894a5';ctx.font=(10*dpr)+'px sans-serif';ctx.fillText(ymax.toFixed(1),2,margin);ctx.fillText(ymin.toFixed(1),2,h-margin);
+  };
+  renderOne('yawHeadingChart','t',['ref','heading']);
+  renderOne('yawPathChart','x',['y']);
 }
 function acceptSimulation(s){
   if(switching)return;
   const previous=elapsed,previousStatus=simState?.status,priorWarning=!!simState?.headroom_warning_active,priorAuto=!!simState?.auto_stop,priorAssist=!!simState?.balance_assist_active;
+  if(s.t<(simState?.t??-1)||s.t===0&&simState?.t>0)yawSamples.length=0;
   simState=s;last=simulationFrame(s);lastAt=performance.now();
+  const y=s.yaw_odometry;
+  if(y&&(!yawSamples.length||s.t>yawSamples[yawSamples.length-1].t)){
+    yawSamples.push({t:s.t,ref:y.reference_heading_deg,heading:y.heading_deg,x:y.x_m,y:y.y_m});
+    if(yawSamples.length>1500)yawSamples.shift();
+  }
   if(s.t<previous||s.t===0)lastWarningEvent=0;
   recordTrajectory(s);
   if(s.balance_assist_active&&!priorAssist)logEvent('Mode C speed-reduction bias active: '+s.balance_assist_force_N.toFixed(2)+' N');
@@ -460,6 +495,12 @@ $('battery').max='12.7';
 $('force').min=simulation?'-100':'-20';
 $('force').max=simulation?'100':'20';
 $('headroomControls').hidden=!simulation;
+ $('yawControls').hidden=!simulation;
+ $('yawApply').onclick=guarded(async()=>{
+   if(!simulation)throw Error('Yaw control is PC simulation only');
+   await simAction({action:'set_yaw',enabled:$('yawEnabled').checked,target_deg:finiteInput('yawTarget',-180,180),duration_s:finiteInput('yawDuration',2,60)});
+   yawSamples.length=0;
+ });
 $('trajectoryControls').hidden=false;
 $('trajectoryHeading').textContent=simulation?'Position trajectory · Simulation':'Position trajectory · STM32';
 $('hardwareModeC').hidden=simulation;
