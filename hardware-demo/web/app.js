@@ -136,8 +136,10 @@ function sample(f){
       if(config.v[6]>0&&Math.abs(pendulum.theta)>=config.v[6])stop('Virtual tilt limit reached. Reset before another run.');
     }catch(e){stop(e.message);}
   }
-  if(dt>0&&dt<=.05)elapsed+=dt;
-  if(trajectoryFrame && trajectoryFrame.seq===f.seq && trajectoryFrame.ms===f.ms && dt>0 && dt<=.05){
+  // Keep telemetry live after STOP, but freeze trajectory experiment time and charts.
+  const trajectoryRunning=controllerActive() && !!(f.flags&1);
+  if(trajectoryRunning && dt>0 && dt<=.05)elapsed+=dt;
+  if(trajectoryRunning && trajectoryFrame && trajectoryFrame.seq===f.seq && trajectoryFrame.ms===f.ms && dt>0 && dt<=.05){
     const encoderSpeed=f.v[1],encoderAcceleration=priorHardwareSpeed===null?0:(encoderSpeed-priorHardwareSpeed)/dt;
     recordHardwareTrajectory({t:elapsed,reference:trajectoryFrame,encoderPosition:f.v[0]-origin,encoderSpeed,encoderAcceleration,
       predictedPosition:viewState?.v[3],predictedSpeed:viewState?.v[4],predictedAcceleration:viewState?.v[2],ideal:feedback==='ideal'});
