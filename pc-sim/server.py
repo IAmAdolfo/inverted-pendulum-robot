@@ -225,6 +225,50 @@ class Simulation:
                 sources=[str(p) for p in SOURCES],initial=self.initial,battery=self.battery)
     def action(self,data):
         action=data.get('action')
+        if action in ('configure_run','configure_reset'):
+            # One atomic PC-only transaction: validate all settings before
+            # mutating the active controller or resetting its state.
+            traj=data.get('trajectory',{})
+            yaw=data.get('yaw',{})
+            enabled=traj.get('enabled',False)
+            warp=traj.get('time_warp_enabled',False)
+            distance=float(traj.get('distance_m',5.0))
+            duration=float(traj.get('duration_s',8.0))
+            yaw_enabled=yaw.get('enabled',False)
+            yaw_target=float(yaw.get('target_deg',-90.0))
+            yaw_duration=float(yaw.get('duration_s',6.0))
+            angle=float(data.get('initial',self.initial))
+            battery=float(data.get('battery',self.battery))
+            # Validate using detached generators to avoid partial updates.
+            validated_trajectory=TimeWarpedTrajectory(enabled,distance,duration,warp)
+            validated_yaw=LiveYaw(self.controller.config)
+            validated_yaw.configure(yaw_enabled,yaw_target,yaw_duration)
+            c=self.controller.config
+            if not math.isfinite(angle) or abs(math.radians(angle))>=c['balance_failure_angle'] or (c['angle_limit']>0 and abs(math.radians(angle))>=c['angle_limit']):
+                raise ValueError('Initial lean must be inside the compiled tilt limit')
+            if not math.isfinite(battery) or not c['battery_min']<=battery<=c['battery_max']:
+                raise ValueError('Battery is outside the compiled voltage limits')
+            with self.lock:
+                if self.running or self.building or self.stopping:
+                    raise ValueError('Pause before configuring a new simulation run')
+                if action=='configure_run':
+                    if fingerprint()!=self.controller.stamp:self.stale=True
+                    if self.stale:raise ValueError('Rebuild the changed C source before running')
+                self.trajectory=validated_trajectory
+                self.yaw_enabled=yaw_enabled
+                self.yaw_target_deg=yaw_target
+                self.yaw_duration_s=yaw_duration
+                self.initial=angle;self.battery=battery
+                self.reset()
+                if action=='configure_run':
+                    self.running=True
+                    self.wall_start=time.perf_counter()
+                    self.sim_start=self.t
+                    self.viewer=time.monotonic()
+                    self.message='Running fresh PC simulation with configured trajectory and yaw.'
+                else:
+                    self.message='Simulation reset with configured trajectory and yaw. Ready to run.'
+            return
         if action=='set_yaw':
             enabled=data.get('enabled',False)
             target=float(data.get('target_deg',-90))
