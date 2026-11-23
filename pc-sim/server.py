@@ -31,7 +31,7 @@ class Simulation:
         self.reset()
     def reset(self):
         self.running=False;self.x=[0,0,math.radians(self.initial),0];self.t=0
-        self.command=[0.0]*9;self.status=0;self.fell=False
+        self.command=[0.0]*9;self.applied_voltages=[0.0,0.0];self.status=0;self.fell=False
         self.post_control=False;self.contact=False;self.shutdown_sample=None
         self.stopping=False;self.stop_state=[0,0];self.stop_complete=False
         self.auto_stop=False;self.auto_stop_time=None;self.auto_stop_speed=None
@@ -149,7 +149,8 @@ class Simulation:
         push=self.push if self.t<self.push_until else 0
         yaw_voltages=self.yaw.mix(self.command[2:4],self.battery,self.x[1],c['dt'],allow_yaw=not self.stopping)
         old_position=self.x[0]
-        self.x,self.fell,dt,peak=advance(self.x,yaw_voltages,c,push)
+        self.applied_voltages=list(yaw_voltages)
+        self.x,self.fell,dt,peak=advance(self.x,yaw_voltages,c,push,yaw_rate=self.yaw.rate)
         self.yaw.advance(old_position,self.x[0],dt)
         self.t+=dt;self.interval_peak_current=peak;self.peak_current=max(self.peak_current,peak)
         self.current_limit_exceeded |= peak>c['current_cap']+1e-5
@@ -190,7 +191,7 @@ class Simulation:
         with self.lock:
             self.viewer=time.monotonic()
             c=self.controller.config
-            force,currents=motor(self.x,self.command[2:4],c)
+            force,currents=motor(self.x,self.applied_voltages,c,yaw_rate=self.yaw.rate)
             _,brake=motor(self.x,[0,0],c)
             diagnostics=dict(command_A=self.command[6:8],predicted_A=currents,
                 interval_peak_A=self.interval_peak_current,run_peak_A=self.peak_current,
@@ -217,8 +218,8 @@ class Simulation:
                 headroom_warning_time=self.headroom_warning_time,headroom_warning_speed=self.headroom_warning_speed,
                 post_control=self.post_control,contact=self.contact,geometry=GEOMETRY,shutdown_sample=self.shutdown_sample,running=self.running,stopping=self.stopping,stop_complete=self.stop_complete,auto_stop=self.auto_stop,auto_stop_time=self.auto_stop_time,auto_stop_speed=self.auto_stop_speed,stale=self.stale,building=self.building,message=self.message,
                 t=self.t,x=self.x[:],command=self.command[:],status=self.status,fell=self.fell,
-                yaw_odometry=self.yaw.snapshot(),
-                force=force,currents=currents,current_diagnostics=diagnostics,acceleration=(force/7.0 if self.contact else rhs(self.x,self.command[2:4],c,self.push if self.t<self.push_until else 0)[1]),peak_current=self.peak_current,trace=list(self.trace),
+                yaw_odometry=self.yaw.snapshot(),applied_voltages=self.applied_voltages[:],
+                force=force,currents=currents,current_diagnostics=diagnostics,acceleration=(force/7.0 if self.contact else rhs(self.x,self.applied_voltages,c,self.push if self.t<self.push_until else 0,yaw_rate=self.yaw.rate)[1]),peak_current=self.peak_current,trace=list(self.trace),
                 push=self.push if self.t<self.push_until else 0,
                 counts=round(self.x[0]/(2*math.pi*c['radius'])*c['cpr']),
                 rate=self.rate,config=c,K=self.controller.K,build=self.controller.stamp[:12],
