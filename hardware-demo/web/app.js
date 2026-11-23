@@ -248,16 +248,30 @@ window.addEventListener('pagehide',()=>stop());
 function telemetryExportData(){
   const headers=(BASE_CSV_HEADER+','+ENCODER_DIAGNOSTIC_HEADER+','+STANDARD_CSV_EXTRA).split(',');
   const rows=history.map(row=>[simulation?'pc_predicted':feedback==='ideal'?'board_ideal':feedback==='emulation'?'board_unloaded_emulation':'board_encoder',...Array.from({length:headers.length-1},(_,i)=>row[i]??'')]);
-  // Reorder exported columns by name only. Internal telemetry arrays and
-  // setCsv offsets remain unchanged for both simulation and STM32 hardware.
-  const protection=['automatic_slowdown','headroom_policy','headroom_warning','headroom_warning_count',
-    'headroom_warning_active','headroom_warning_time_s','headroom_warning_speed_m_s',
-    'balance_assist_phase','balance_assist_active','balance_assist_force_N'];
-  const originalHeaders=headers.slice();
-  const orderedHeaders=originalHeaders.filter(h=>!protection.includes(h));
-  const position=orderedHeaders.indexOf('measured_motor_current_A')+1;
-  orderedHeaders.splice(position,0,...protection);
-  const indices=orderedHeaders.map(h=>originalHeaders.indexOf(h));
+  // Presentation-only ordering: never change the internal history schema.
+  // Both CSV and XLSX call this function, so their columns always match.
+  const exportGroups=[
+    // Experiment
+    'source,schema_version,environment,feedback_mode,trajectory_mode,trajectory_reference_kind,time_s,board_ms',
+    // Rover state
+    'selected_travel_m,selected_speed_m_s,virtual_lean_deg,virtual_rate_deg_s,measured_encoder_travel_m,measured_encoder_speed_m_s',
+    // Trajectory
+    'trajectory_enabled,trajectory_completed,trajectory_nominal_duration_s,trajectory_configured_distance_m,trajectory_virtual_time_s,trajectory_clock_rate,trajectory_nominal_position_m,trajectory_nominal_velocity_m_s,trajectory_nominal_acceleration_m_s2,trajectory_effective_position_m,trajectory_effective_velocity_m_s,trajectory_effective_acceleration_m_s2,quintic_position_m,quintic_velocity_m_per_virtual_s,quintic_acceleration_m_per_virtual_s2,effective_lqr_position_ref_m,effective_lqr_velocity_ref_m_s,effective_ref_acceleration_diagnostic_m_s2',
+    // Control and actuation
+    'requested_force_N,limited_force_N,virtual_force_N,predicted_wheel_force_N,requested_pwm_left_percent,requested_pwm_right_percent,applied_pwm_percent,physical_pwm_fraction,virtual_loaded_pwm_fraction,voltage_left_V,voltage_right_V',
+    // Motor electrical and limits
+    'estimated_current_A,predicted_right_current_A,command_current_left_A,command_current_right_A,physical_motor_current_est_A,virtual_loaded_motor_current_pred_A,measured_motor_current_A,measured_motor_current_A_sensor,current_sample_basis,modeled_shaft_torque_Nm,interval_peak_current_A,run_peak_current_A,model_current_limit_A,run_current_limit_exceeded,brake_estimate_left_A,brake_estimate_right_A',
+    // Protection
+    'automatic_slowdown,headroom_policy,headroom_warning,headroom_warning_count,headroom_warning_active,headroom_warning_time_s,headroom_warning_speed_m_s,balance_assist_phase,balance_assist_active,balance_assist_force_N',
+    // Encoder diagnostics
+    'raw_count,encoder_count_delta,encoder_raw_speed_m_s,encoder_raw_minus_filtered_m_s,board_base_acceleration_m_s2,encoder_diagnostic_reason',
+    // Fault
+    'fault'
+  ];
+  const orderedHeaders=exportGroups.flatMap(group=>group.split(','));
+  if(orderedHeaders.length!==headers.length || new Set(orderedHeaders).size!==headers.length ||
+      orderedHeaders.some(name=>!headers.includes(name)))throw Error('Telemetry export schema mismatch');
+  const indices=orderedHeaders.map(name=>headers.indexOf(name));
   const orderedRows=rows.map(row=>indices.map(i=>row[i]));
   const now=new Date(),pad=n=>String(n).padStart(2,'0');
   const timestamp=`${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
