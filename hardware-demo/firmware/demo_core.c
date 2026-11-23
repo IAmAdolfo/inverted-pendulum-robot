@@ -168,8 +168,11 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
     const float current_V=DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.model_current_limit_A;
     /* Physical output constrained by predicted command current at measured speed.
        Braking transients and true winding current are NOT guaranteed limited. */
-    float low=fmaxf(-0.20f,(emf-current_V)/s->battery);
-    float high=fminf(0.20f,(emf+current_V)/s->battery);
+    /* No arbitrary 20% duty cap: constrain PWM by modeled winding current,
+       measured encoder back EMF, and the configured physical duty ceiling.
+       This is NOT measured current protection. */
+    float low=fmaxf(-DEMO_CONFIG.max_duty,(emf-current_V)/s->battery);
+    float high=fminf(DEMO_CONFIG.max_duty,(emf+current_V)/s->battery);
     if(low>high) return ROVER_BAD_SAMPLE;
     float desired=fmaxf(low,fminf(high,v_request/s->battery));
     float slew=0.35f*dt;
