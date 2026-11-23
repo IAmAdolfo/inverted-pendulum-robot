@@ -129,7 +129,8 @@ void demo_board_poll(void) {
         state.v[4]=core.applied=output(core.applied); /* Actual applied command, including reversal blank. */
         DemoFrame virtual_state;demo_core_state(&core,&virtual_state);
         DemoFrame trajectory;demo_core_trajectory(&core,&trajectory);
-        if(!transmit(&virtual_state) || !transmit(&trajectory) || !transmit(&state)) { demo_core_stop(&core,8);core.applied=output(0); }
+        DemoFrame electrical;demo_core_electrical(&core,&electrical);
+        if(!transmit(&virtual_state) || !transmit(&trajectory) || !transmit(&electrical) || !transmit(&state)) { demo_core_stop(&core,8);core.applied=output(0); }
         if(core.seq%100u==0) { DemoFrame config;demo_core_config(&config);if(!transmit(&config)){demo_core_stop(&core,8);output(0);} }
     }
     IWDG->KR=0xaaaa;
