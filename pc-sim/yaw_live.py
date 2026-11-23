@@ -21,6 +21,7 @@ ROVER_MASS_KG = 7.0  # longitudinal model effective mass, not measured lateral m
 class LiveYaw:
     def __init__(self, c):
         self.c=c
+        self.plant_scales=(1.0,1.0,1.0)
         self.odometry=EncoderOdometry(c['radius'],c['cpr'],TRACK_WIDTH_M)
         self.enabled=False
         self.target_deg=-90.0
@@ -35,6 +36,12 @@ class LiveYaw:
             raise ValueError('Yaw duration must be 2-60 seconds')
         self.enabled=enabled;self.target_deg=target_deg;self.duration_s=duration_s
         self.reset()
+
+    def configure_plant(self, inertia=1.0, damping=1.0, scrub=1.0):
+        scales=(inertia,damping,scrub)
+        if not all(math.isfinite(v) and .25<=v<=3.0 for v in scales):
+            raise ValueError('Plant yaw scales must be between 0.25 and 3')
+        self.plant_scales=scales
 
     def reset(self):
         self.psi=0.0;self.rate=0.0;self.time=0.0
@@ -67,7 +74,8 @@ class LiveYaw:
                                  self.odometry.yaw_rate_rad_s)
                                if self.enabled and allow_yaw else 0.0)
         if self.enabled and allow_yaw:
-            resistance=YAW_DAMPING_NM_S*self.rate+(SCRUB_TORQUE_NM+SCRUB_SPEED_COEFFICIENT_NM_S_M*abs(speed))*math.tanh(self.rate/.08)
+            estimated_rate=self.odometry.yaw_rate_rad_s
+            resistance=YAW_DAMPING_NM_S*estimated_rate+(SCRUB_TORQUE_NM+SCRUB_SPEED_COEFFICIENT_NM_S_M*abs(speed))*math.tanh(estimated_rate/.08)
             cap=self.controller.gains.max_yaw_moment_Nm
             self.requested_moment=max(-cap,min(cap,self.requested_moment+resistance))
         # Convert requested yaw moment into per-side force difference, then
@@ -117,10 +125,10 @@ class LiveYaw:
         self.left_force_N,self.right_force_N=forces
         self.longitudinal_force_N=sum(forces)
         self.applied_moment=(forces[1]-forces[0])*TRACK_WIDTH_M/2
-        self.scrub_resistance=(SCRUB_TORQUE_NM+SCRUB_SPEED_COEFFICIENT_NM_S_M*abs(v))*math.tanh(self.rate/.08)
-        resist=YAW_DAMPING_NM_S*self.rate+self.scrub_resistance
+        self.scrub_resistance=self.plant_scales[2]*(SCRUB_TORQUE_NM+SCRUB_SPEED_COEFFICIENT_NM_S_M*abs(v))*math.tanh(self.rate/.08)
+        resist=self.plant_scales[1]*YAW_DAMPING_NM_S*self.rate+self.scrub_resistance
         J=5.0/3.0
-        inertia=YAW_INERTIA_KG_M2+J*math.sin(theta)**2
+        inertia=self.plant_scales[0]*YAW_INERTIA_KG_M2+J*math.sin(theta)**2
         inertia_rate=2*J*math.sin(theta)*math.cos(theta)*theta_rate
         acceleration=(self.applied_moment-resist-inertia_rate*self.rate)/inertia
         next_rate=self.rate+dt*acceleration
@@ -150,7 +158,8 @@ class LiveYaw:
                     applied_yaw_moment_Nm=self.applied_moment,
                     turning_limited=self.limited,
                     model='provisional_traction_inertia_coupled',
-                    yaw_inertia_kg_m2=YAW_INERTIA_KG_M2,
+                    yaw_inertia_kg_m2=YAW_INERTIA_KG_M2*self.plant_scales[0],
+                    plant_inertia_scale=self.plant_scales[0],plant_damping_scale=self.plant_scales[1],plant_scrub_scale=self.plant_scales[2],
                     scrub_torque_Nm=SCRUB_TORQUE_NM,
                     modeled_scrub_resistance_Nm=self.scrub_resistance,
                     left_wheel_force_N=self.left_force_N,right_wheel_force_N=self.right_force_N,
