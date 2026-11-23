@@ -278,3 +278,21 @@ assert.equal(lastRow[diagnosticStart+3],.25);
 diag.api.sample(frame(4,40,2,.004));
 assert.equal(diag.api.history.at(-1)[diagnosticStart+4],'gap');
 console.log('Encoder wraparound, signed counts, filtered residual, skipped sample, bad timing and CSV diagnostics passed');
+
+
+// Regression: trajectory telemetry must not shift standardized CSV fields.
+const aligned=await dashboard('hardware');
+aligned.api.sample({type:3,flags:3,v:[-50,-65,-448,-130,.25,0,0,.01,1.375,4]});
+aligned.api.sample({type:5,seq:1,ms:10,flags:2,v:[.1,.02,.03,.11,.022,.033,1,.9,.2,8]});
+aligned.api.sample(frame(1,10,0));
+const alignedRow=Array.from(aligned.api.history.at(-1));
+assert.equal(alignedRow.length,72,'CSV data row must match 73-column header including source');
+assert.equal(alignedRow[56],'2','schema_version must remain in its own column');
+assert.equal(alignedRow[57],'hardware','environment must remain aligned');
+assert.equal(alignedRow[58],'encoder','feedback mode must remain aligned');
+assert.equal(alignedRow[59],'adaptive_time_warp','trajectory mode must remain aligned');
+assert.equal(alignedRow[60],'stm32_onboard','trajectory reference kind must remain aligned');
+assert.equal(alignedRow[61],0,'physical motor estimate must not contain a text field');
+assert.equal(alignedRow[66],.11,'nominal position must remain aligned');
+assert.equal(alignedRow[69],.1,'effective position must remain aligned');
+console.log('Standardized CSV trajectory alignment regression passed');
