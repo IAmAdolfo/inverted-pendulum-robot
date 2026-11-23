@@ -1,6 +1,6 @@
 import {Parser,encode,Pendulum} from './model.js';
 import {simulationFrame,simulationRequest} from './simulation.js';
-import {recordTrajectory,renderTrajectoryCharts} from './trajectory_charts.js';
+import {recordTrajectory,recordHardwareTrajectory,clearTrajectory,renderTrajectoryCharts} from './trajectory_charts.js';
 const simulation=new URLSearchParams(location.search).get('mode')!=='hardware';
 let simState=null,simBusy=false,simPolling=false,switching=false,retryAt=0;
 const $=id=>document.getElementById(id),rad=180/Math.PI;
@@ -9,7 +9,7 @@ const metrics=[['rawEncoderSpeed','Raw encoder speed (reconstructed)','m/s'],['e
 for(const [id,label,unit] of metrics){const box=document.createElement('div');box.className='metric';const l=document.createElement('label');l.textContent=label;const strong=document.createElement('strong');strong.id=id;strong.textContent='—';const span=document.createElement('span');span.textContent=' '+unit;box.append(l,strong,span);$('metrics').append(box);}
 let port=null,reader=null,writer=null,reading=null,parser=new Parser(),last=null,config=null,lastAt=0;
 let hardwareTrajectory={mode:0,distance:5,duration:8};
-let feedback='encoder',boardState=null,viewState=null,encoderDiagnostic=null;
+let feedback='encoder',boardState=null,trajectoryFrame=null,viewState=null,encoderDiagnostic=null,priorHardwareSpeed=null;
 // Pure diagnostic reconstruction from existing board telemetry; never feeds motor control.
 function reconstructEncoderSample(previous,current){
   const invalid={valid:false,deltaCounts:null,rawSpeedMps:null,residualMps:null,reason:'gap'};
@@ -67,7 +67,7 @@ function reset(){
   if(simulation)return simAction({action:'reset',initial:finiteInput('initial',-Infinity,Infinity),battery:finiteInput('battery',8,12.7)});
   const lean=finiteInput('initial',-Infinity,Infinity);battery=finiteInput('battery',10,12.7);
   if(config&&config.v[6]>0&&Math.abs(lean/rad)>=config.v[6])throw Error('Initial lean exceeds the compiled tilt limit');
-  stop();viewState=null;boardState=null;origin=last?last.v[0]:0;pendulum.reset(lean);history=[];elapsed=0;
+  stop();viewState=null;boardState=null;origin=last?last.v[0]:0;pendulum.reset(lean);history=[];elapsed=0;clearTrajectory();priorHardwareSpeed=null;
   say('Reset. Travel origin is the current encoder position.');
 }
 function ready(){
@@ -98,6 +98,7 @@ function sample(f){
     $('jogRight').textContent=pulse ? `+${pulse}% pulse · 200 ms` : 'Update firmware for pulses';
     $('config').textContent=`K = [${f.v.slice(0,4).map(v=>v.toFixed(3)).join(', ')}] · ${(1/f.v[7]).toFixed(0)} Hz · ${(100*f.v[4]).toFixed(0)}% PWM cap · force range derived from voltage, speed and current · ${f.v[8].toFixed(3)} A/motor model cap · ${f.v[9]} modeled motors / 1 physical demo motor`;return;
   }
+  if(f.type===5){if(!f.v.every(Number.isFinite)){stop('Invalid trajectory telemetry');return;}trajectoryFrame=f;return;}
   if(f.type===4){if(!f.v.every(Number.isFinite)){stop('Invalid board state');return;}boardState=f;return;}
   if(f.type!==2)return;
   if(!f.v.every(Number.isFinite)||f.v[7]<=0||f.v[8]<=0){stop('Invalid telemetry');return;}
@@ -136,6 +137,12 @@ function sample(f){
     }catch(e){stop(e.message);}
   }
   if(dt>0&&dt<=.05)elapsed+=dt;
+  if(trajectoryFrame && trajectoryFrame.seq===f.seq && trajectoryFrame.ms===f.ms && dt>0 && dt<=.05){
+    const encoderSpeed=f.v[1],encoderAcceleration=priorHardwareSpeed===null?0:(encoderSpeed-priorHardwareSpeed)/dt;
+    recordHardwareTrajectory({t:elapsed,reference:trajectoryFrame,encoderPosition:f.v[0]-origin,encoderSpeed,encoderAcceleration,
+      predictedPosition:viewState?.v[3],predictedSpeed:viewState?.v[4],predictedAcceleration:viewState?.v[2],ideal:feedback==='ideal'});
+  }
+  priorHardwareSpeed=f.v[1];
   const activeForce=controllerActive()&&pendulum.time<forceUntil?force:0;
   history.push([elapsed,f.ms,f.count,displayedPosition(),displayedSpeed(),pendulum.theta*rad,pendulum.omega*rad,f.v[4]*100,f.v[2],f.v[3],f.v[5],activeForce,fault,'','',f.v[4]*f.v[6],'','','',f.v[0]-origin,f.v[1],viewState?viewState.v[5]:'',...Array(10).fill(''),Number(!!(f.flags&16))]);
   const row=history[history.length-1];
@@ -325,7 +332,7 @@ function render(){
     for(const [id,value] of Object.entries(values))$(id).textContent=value;
   }
   if(!last)for(const [id] of metrics)$(id).textContent='—';
-  draw();plot('angle',5,simulation?'Predicted lean (°)':'Virtual lean (°)');plot('travel',3,simulation||feedback==='ideal'||feedback==='emulation'?'Predicted travel (m)':'Encoder travel (m)');if(simulation)renderTrajectoryCharts();
+  draw();plot('angle',5,simulation?'Predicted lean (°)':'Virtual lean (°)');plot('travel',3,simulation||feedback==='ideal'||feedback==='emulation'?'Predicted travel (m)':'Encoder travel (m)');renderTrajectoryCharts();
 }
 function acceptSimulation(s){
   if(switching)return;
@@ -417,7 +424,7 @@ $('feedbackMode').onchange=guarded(()=>{
   const next=$('feedbackMode').value;
   if(next!=='ideal'&&next!=='encoder'&&next!=='emulation')throw Error('Unknown feedback source');
   stop('Feedback changed. Reset and re-enable before running.');
-  feedback=next;viewState=null;boardState=null;history=[];elapsed=0;
+  feedback=next;viewState=null;boardState=null;trajectoryFrame=null;history=[];elapsed=0;clearTrajectory();priorHardwareSpeed=null;
   pendulum.reset(finiteInput('initial',-Infinity,Infinity));origin=last?last.v[0]:0;
   $('reviewed').checked=false;describeFeedback();
 });
@@ -434,8 +441,8 @@ $('sourceMode').onchange=guarded(async()=>{
 $('rebuild').hidden=!simulation;$('rebuild').onclick=guarded(()=>simAction({action:'rebuild'}));
 $('commissioning').hidden=$('hardwareDetails').hidden=simulation;
 describeFeedback();
+$('trajectoryComparison').hidden=false;
 if(simulation){
-  $('trajectoryComparison').hidden=false;
   say('Loading compiled C simulator…');$('config').textContent='Waiting for PC compiled settings…';
   $('controllerHelp').textContent='Edit shared/rover_config.h or shared rover_control.c, then Rebuild C controller. Paused values describe the last simulated interval; no physical PWM is sent.';
   $('forceHelp').textContent='Positive force points right, applied to the simulated chassis by the nonlinear plant. Hardware mode instead forces the virtual pendulum at its center of mass.';
