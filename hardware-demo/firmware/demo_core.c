@@ -77,6 +77,7 @@ void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
         if(s->mode>=3) {
             s->reference=s->enc.position_m;
             demo_dynamics_reset(&s->dynamics,f->v[0],s->velocity);
+            demo_dynamics_reset(&s->target_dynamics,f->v[0],s->velocity);
         }
     }
     /* In-flight original-mode heartbeats may arrive after an autonomous stop.
@@ -219,7 +220,19 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
         if(now-s->jog_start>=200u)demo_core_stop(s,0);
         else s->applied=s->jog;
     } else if(s->mode==3 || s->mode==4 || s->mode==7) {
-        bool ideal=s->mode==3 || s->mode==7;
+        /* Mode 7 keeps a loaded reference trajectory separate from the
+         * encoder-driven observed pendulum. Never report the reference
+         * trajectory as actual hardware motion. */
+        bool ideal=s->mode==3;
+        if(s->mode==7) {
+            bool target_ok=demo_dynamics_step(&s->target_dynamics,true,0,0,
+                s->virtual_applied,s->battery,s->disturbance,dt);
+            if(!target_ok || fabsf(s->target_dynamics.x[2])>=DEMO_MODE_C_VIRTUAL_TILT_CUTOFF_RAD) {
+                /* Reference failed: do not continue driving a stale target. */
+                begin_failed_balance(s);
+                slowdown_output(s,dt);
+            }
+        }
         bool ok=demo_dynamics_step(&s->dynamics,ideal,s->enc.position_m-s->reference,
             s->velocity,ideal?s->virtual_applied:s->applied,s->battery,s->disturbance,dt);
         if(!ok || (isfinite(s->dynamics.x[2]) &&
@@ -235,12 +248,17 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
             demo_mode_c_reference(s,&ref,&x,dt);
             float physical_w[2]={s->enc.velocity_m_s/DEMO_CONFIG.radius_m,s->enc.velocity_m_s/DEMO_CONFIG.radius_m};
             RoverStatus status;
-            if(ideal) {
-                float virtual_w[2]={x.v/DEMO_CONFIG.radius_m,x.v/DEMO_CONFIG.radius_m};
-                status=rover_step(&DEMO_CONFIG,&x,&ref,virtual_w,s->battery,dt,&s->virtual_cmd);
+            if(ideal || s->mode==7) {
+                RoverState target_x=x;
+                if(s->mode==7) {
+                    target_x=(RoverState){s->target_dynamics.x[0],s->target_dynamics.x[1],
+                        s->target_dynamics.x[2],s->target_dynamics.x[3]};
+                }
+                float virtual_w[2]={target_x.v/DEMO_CONFIG.radius_m,target_x.v/DEMO_CONFIG.radius_m};
+                status=rover_step(&DEMO_CONFIG,&target_x,&ref,virtual_w,s->battery,dt,&s->virtual_cmd);
                 if(status==ROVER_OK) {
                     s->virtual_applied=s->virtual_cmd.duty[0];
-                    if(s->mode==7)status=emulation_output(s,&x,dt);
+                    if(s->mode==7)status=emulation_output(s,&target_x,dt);
                     else status=rover_force_to_pwm(&DEMO_CONFIG,s->virtual_cmd.limited_force_N,physical_w,s->battery,&s->cmd);
                 }
             } else status=rover_step(&DEMO_CONFIG,&x,&ref,physical_w,s->battery,dt,&s->cmd);
