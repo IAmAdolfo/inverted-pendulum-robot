@@ -106,6 +106,21 @@ class TestLiveYaw(unittest.TestCase):
         self.assertFalse(status['traction_limited'])
         self.assertGreater(sum(actual),0)
 
+    def test_plant_uncertainty_independent_of_controller(self):
+        other=LiveYaw(CONFIG)
+        other.configure_plant(1.5,1.5,2.)
+        for y in (self.y,other):
+            y.configure(True,-90,6)
+            y.time=2.
+            y.rate=-.4
+        self.assertEqual(self.y.mix([0,0],11.1,0,.01),
+                         other.mix([0,0],11.1,0,.01))
+        for y in (self.y,other):y.advance(0,0,.01)
+        self.assertNotAlmostEqual(self.y.rate,other.rate)
+        self.assertAlmostEqual(other.scrub_resistance,2*self.y.scrub_resistance)
+        self.assertEqual(other.snapshot()['plant_inertia_scale'],1.5)
+        with self.assertRaises(ValueError):other.configure_plant(0,1,1)
+
     def test_configuration_validation(self):
         with self.assertRaises(ValueError):
             self.y.configure(True,-90,0)
