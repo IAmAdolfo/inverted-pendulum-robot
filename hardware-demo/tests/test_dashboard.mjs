@@ -17,7 +17,7 @@ for(const id of ['sourceMode','connect','disconnect','run','normalStop','stop',
   assert.ok(ids.includes(id),'Missing existing dashboard interface: '+id);
 }
 assert.match(dashboardHTML,/class="commandbar"/);
-assert.match(dashboardHTML,/xlsx-export\\.js/);
+assert.match(dashboardHTML,/xlsx-export\.js/);
 assert.match(dashboardHTML,/id="configure"/);
 assert.match(dashboardHTML,/id="analysis"/);
 assert.match(dashboardHTML,/id="system"/);
