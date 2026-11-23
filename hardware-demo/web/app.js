@@ -214,7 +214,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)stop('Tab h
 window.addEventListener('pagehide',()=>stop());
 $('export').onclick=()=>{
   const header=BASE_CSV_HEADER+','+ENCODER_DIAGNOSTIC_HEADER;
-  const blob=new Blob([header+'\n'+history.map(row=>[simulation?'pc_predicted':feedback==='ideal'?'board_ideal':feedback==='emulation'?'board_unloaded_emulation':'board_encoder',...Array.from({length:header.split(',').length-1},(_,i)=>row[i]??'')].join(',')).join('\n')],{type:'text/csv'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=simulation?'rover-simulation.csv':'rover-hardware.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  const blob=new Blob([header+'\n'+history.map(row=>[simulation?'pc_predicted':feedback==='ideal'?'board_ideal':feedback==='emulation'?'board_unloaded_emulation':'board_encoder',...Array.from({length:header.split(',').length-1},(_,i)=>row[i]??'')].join(',')).join('\n')],{type:'text/csv'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;const now=new Date(),pad=n=>String(n).padStart(2,'0');const timestamp=`${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;a.download=`rover-${simulation?'simulation':'hardware'}_${timestamp}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
 const ns='http://www.w3.org/2000/svg';
 function node(tag,attrs,text){const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);if(text)n.textContent=text;$('scene').append(n);return n;}
