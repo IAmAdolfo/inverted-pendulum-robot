@@ -203,12 +203,13 @@ class Simulation:
             enabled=data.get('enabled')
             distance=float(data.get('distance_m',5.0))
             duration=float(data.get('duration_s',8.0))
+            time_warp_enabled=data.get('time_warp_enabled',True)
             with self.lock:
                 if self.running or self.post_control or self.building or self.stopping:
                     raise ValueError('Pause and reset before changing trajectory')
-                self.trajectory.configure(enabled,distance,duration)
+                self.trajectory.configure(enabled,distance,duration,time_warp_enabled)
                 self.reset()
-                self.message=('Time-warped position tracking enabled (simulation only).'
+                self.message=('Position tracking enabled ('+('time-warped' if time_warp_enabled else 'unwarped')+').'
                               if enabled else 'Trajectory tracking disabled; original balance reference.')
             return
         if action=='set_headroom_policy':
