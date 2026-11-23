@@ -55,8 +55,9 @@ def rhs(x,voltages,c,push=0,yaw_rate=0.0):
     sn,cs=math.sin(x[2]),math.cos(x[2])
     force=motor(x,voltages,c,yaw_rate)[0]+push
     den=J*(M+m)-m*m*L*L*cs*cs
-    acceleration=(J*force+J*m*L*x[3]**2*sn-m*m*g*L*L*sn*cs)/den
-    alpha=(m*g*L*sn-m*L*acceleration*cs)/J
+    pitch_torque=m*g*L*sn+J*yaw_rate**2*sn*cs
+    acceleration=(J*force+J*m*L*x[3]**2*sn-m*L*cs*pitch_torque)/den
+    alpha=(pitch_torque-m*L*acceleration*cs)/J
     return [x[1],acceleration,x[3],alpha]
 
 # Fourth-order Runge-Kutta integrates the nonlinear motion between
@@ -86,7 +87,7 @@ def advance(x,voltages,c,push=0,yaw_rate=0.0):
                 mid=(lo+hi)/2
                 if abs(rk4(x,voltages,c,mid,push,yaw_rate)[2])<limit:lo=mid
                 else:hi=mid
-            y=rk4(x,voltages,c,hi,push)
+            y=rk4(x,voltages,c,hi,push,yaw_rate)
             return y,True,j*h+hi,max(peak,*map(abs,motor(y,voltages,c,yaw_rate)[1]))
         x=y
     return x,False,c['dt'],max(peak,*map(abs,motor(x,voltages,c,yaw_rate)[1]))
