@@ -130,15 +130,22 @@ void demo_board_poll(void) {
         DemoFrame virtual_state;demo_core_state(&core,&virtual_state);
         DemoFrame trajectory;demo_core_trajectory(&core,&trajectory);
         DemoFrame electrical;demo_core_electrical(&core,&electrical);
-        /* UART transmit is blocking: three 64-byte packets at 230400
-           baud consume ~8.3 ms of the 10-ms control period, before
-           computation or extra diagnostics. Keep core state packets
-           at 100 Hz; optional trajectory and electrical diagnostics
-           at 20 Hz to leave time for control and receive processing. */
-        if(!transmit(&virtual_state) ||
-           (core.seq%5u==0 && !transmit(&trajectory)) ||
-           (core.seq%5u==0 && !transmit(&electrical)) || !transmit(&state)) { demo_core_stop(&core,8);core.applied=output(0); }
-        if(core.seq%100u==0) { DemoFrame config;demo_core_config(&config);if(!transmit(&config)){demo_core_stop(&core,8);output(0);} }
+        /* At 230400 baud, transmit at most TWO 64-byte frames per
+           10-ms control period (about 5.56 ms on the wire).
+           State: 100 Hz. Virtual state: 60 Hz. Trajectory and
+           electrical diagnostics: 20 Hz each. Config once/second
+           replaces an auxiliary packet; never adds a third frame. */
+        bool sent=transmit(&state);
+        if(core.seq%100u==0) {
+            DemoFrame config;demo_core_config(&config);
+            sent=sent && transmit(&config);
+        } else {
+            unsigned slot=core.seq%5u;
+            if(slot==0u)sent=sent && transmit(&trajectory);
+            else if(slot==1u)sent=sent && transmit(&electrical);
+            else sent=sent && transmit(&virtual_state);
+        }
+        if(!sent) { demo_core_stop(&core,8);core.applied=output(0); }
     }
     IWDG->KR=0xaaaa;
 }
