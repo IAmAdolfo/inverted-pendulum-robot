@@ -248,9 +248,20 @@ window.addEventListener('pagehide',()=>stop());
 function telemetryExportData(){
   const headers=(BASE_CSV_HEADER+','+ENCODER_DIAGNOSTIC_HEADER+','+STANDARD_CSV_EXTRA).split(',');
   const rows=history.map(row=>[simulation?'pc_predicted':feedback==='ideal'?'board_ideal':feedback==='emulation'?'board_unloaded_emulation':'board_encoder',...Array.from({length:headers.length-1},(_,i)=>row[i]??'')]);
+  // Reorder exported columns by name only. Internal telemetry arrays and
+  // setCsv offsets remain unchanged for both simulation and STM32 hardware.
+  const protection=['automatic_slowdown','headroom_policy','headroom_warning','headroom_warning_count',
+    'headroom_warning_active','headroom_warning_time_s','headroom_warning_speed_m_s',
+    'balance_assist_phase','balance_assist_active','balance_assist_force_N'];
+  const originalHeaders=headers.slice();
+  const orderedHeaders=originalHeaders.filter(h=>!protection.includes(h));
+  const position=orderedHeaders.indexOf('measured_motor_current_A')+1;
+  orderedHeaders.splice(position,0,...protection);
+  const indices=orderedHeaders.map(h=>originalHeaders.indexOf(h));
+  const orderedRows=rows.map(row=>indices.map(i=>row[i]));
   const now=new Date(),pad=n=>String(n).padStart(2,'0');
   const timestamp=`${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
-  return {headers,rows,filename:`rover-${simulation?'simulation':'hardware'}_${timestamp}`};
+  return {headers:orderedHeaders,rows:orderedRows,filename:`rover-${simulation?'simulation':'hardware'}_${timestamp}`};
 }
 $('export').onclick=()=>{
   const {headers,rows,filename}=telemetryExportData();
