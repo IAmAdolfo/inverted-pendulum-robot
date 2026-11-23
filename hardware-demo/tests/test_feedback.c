@@ -246,6 +246,7 @@ int main(void) {
     /* Trajectory configuration is latched at arm, and changing it mid-run
        cannot silently alter the motor reference. */
     demo_core_config(&cfg);assert(cfg.flags&128u);
+    DemoFrame trajectory_packet;
     for(unsigned feedback_mode=3;feedback_mode<=7;feedback_mode+=(feedback_mode==4?3:1)) {
         assert(demo_core_init(&s,0,0));demo_core_tick(&s,0,10,&t);
         c=command(&t,0,0);demo_core_receive(&s,&c,10);
@@ -256,6 +257,10 @@ int main(void) {
         assert(s.mode==feedback_mode && s.trajectory_mode==1);
         demo_core_tick(&s,0,30,&t);
         assert(s.trajectory_phase_s>0 && s.trajectory_ref_p>=0);
+        demo_core_trajectory(&s,&trajectory_packet);
+        assert(trajectory_packet.type==5 && trajectory_packet.flags==1);
+        assert(trajectory_packet.seq==t.seq && trajectory_packet.ms==t.ms);
+        for(unsigned i=0;i<10;i++)assert(isfinite(trajectory_packet.v[i]));
         if(s.mode==feedback_mode) {
             c=command(&t,feedback_mode,.0174532925f);
             c.v[6]=2;c.v[7]=.2f;c.v[8]=8;
