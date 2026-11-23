@@ -27,8 +27,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\hardware-demo\build.ps1 -P
 
 The firmware advertises capability bit 64 in configuration and selects
 protocol command mode 7 only when that capability is present. The provisional
-motor tracker caps commanded magnitude to 20% duty, uses a model-derived
-current-voltage envelope, slews duty at 0.35/s when feasible, and faults after
+motor tracker uses a model-derived current-voltage envelope and the shared
+physical PWM ceiling (no arbitrary 20% duty cap), slews duty at 0.35/s when
+feasible, and faults after
 0.25 s of excessive tracking error (>0.25 m position or >0.50 m/s speed).
 Those are uncalibrated preliminary values and do **not** ensure safe current
 or stability. The STM32 retains heartbeat, encoder plausibility, physical
