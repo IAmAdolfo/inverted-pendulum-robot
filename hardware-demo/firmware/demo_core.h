@@ -30,6 +30,7 @@ typedef struct {
     unsigned trajectory_mode;
     float trajectory_distance_m, trajectory_duration_s, trajectory_phase_s;
     float trajectory_rate, trajectory_rate_dot, trajectory_ref_p, trajectory_ref_v;
+    float trajectory_ref_accel, trajectory_nominal_p, trajectory_nominal_v, trajectory_nominal_accel;
     DemoDynamics dynamics;
     DemoDynamics target_dynamics; /* Mode 7 loaded reference, never displayed as measured motion. */
     RoverNormalStop normal_stop;
@@ -42,6 +43,7 @@ void demo_encode(const DemoFrame *f,uint8_t out[DEMO_FRAME_SIZE]);
 bool demo_decode(const uint8_t in[DEMO_FRAME_SIZE],DemoFrame *f);
 bool demo_core_init(DemoCore *s,uint32_t count,uint32_t ms);
 void demo_core_stop(DemoCore *s,unsigned fault);
+void demo_core_trajectory(const DemoCore *s,DemoFrame *out);
 void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now);
 void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out);
 void demo_core_config(DemoFrame *out);
