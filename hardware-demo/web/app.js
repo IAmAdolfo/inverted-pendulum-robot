@@ -158,7 +158,7 @@ function sample(f){
   while(row.length<csvBaseFields.length-1)row.push('');
   const alignedTrajectory=trajectoryFrame?.seq===f.seq && trajectoryFrame?.ms===f.ms?trajectoryFrame:null;
   const alignedElectrical=electricalFrame?.seq===f.seq && electricalFrame?.ms===f.ms?electricalFrame:null;
-  const setCsv=(name,value)=>{const i=csvBaseFields.indexOf(name);if(i>=0)row[i]=value;};
+  const setCsv=(name,value)=>{const i=csvBaseFields.indexOf(name)-1;/* source is added only during export */if(i>=0)row[i]=value;};
   if(alignedTrajectory){
     setCsv('trajectory_enabled',Number(alignedTrajectory.flags!==0));
     setCsv('trajectory_nominal_duration_s',alignedTrajectory.v[9]);
