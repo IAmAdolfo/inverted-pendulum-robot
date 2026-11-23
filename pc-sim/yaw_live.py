@@ -13,7 +13,9 @@ from plant import motor
 TRACK_WIDTH_M = 0.4064
 YAW_INERTIA_KG_M2 = 0.65  # unmeasured
 YAW_DAMPING_NM_S = 0.45   # unmeasured
-SCRUB_TORQUE_NM = 0.30   # unmeasured
+SCRUB_TORQUE_NM = 0.30   # unmeasured, baseline turning resistance
+SCRUB_SPEED_COEFFICIENT_NM_S_M = 0.12  # unmeasured speed-dependent scrub
+ROVER_MASS_KG = 7.0  # longitudinal model effective mass, not measured lateral mass
 
 
 class LiveYaw:
@@ -40,6 +42,8 @@ class LiveYaw:
         self.left_counts=0;self.right_counts=0
         self.voltages=[0.0,0.0];self.requested_moment=0.0
         self.applied_moment=0.0;self.limited=False
+        self.scrub_resistance=0.0;self.lateral_acceleration=0.0
+        self.estimated_lateral_force=0.0;self.pivot_lateral_force=0.0
         self.ref_heading=0.0;self.ref_rate=0.0
         self.odometry.reset()
         self.heading=MinimumJerkHeading(0,math.radians(self.target_deg),self.duration_s)
@@ -95,11 +99,16 @@ class LiveYaw:
         forces=[(c['motors']/2)*(c['kt']*i-c['b']*s/c['radius'])/c['radius']
                 for i,s in zip(currents,speeds)]
         self.applied_moment=(forces[1]-forces[0])*TRACK_WIDTH_M/2
-        resist=YAW_DAMPING_NM_S*self.rate+SCRUB_TORQUE_NM*math.tanh(self.rate/.08)
+        self.scrub_resistance=(SCRUB_TORQUE_NM+SCRUB_SPEED_COEFFICIENT_NM_S_M*abs(v))*math.tanh(self.rate/.08)
+        resist=YAW_DAMPING_NM_S*self.rate+self.scrub_resistance
         acceleration=(self.applied_moment-resist)/YAW_INERTIA_KG_M2
         next_rate=self.rate+dt*acceleration
         dpsi=dt*(self.rate+next_rate)/2
         self.psi+=dpsi;self.rate=next_rate
+        self.lateral_acceleration=v*self.rate
+        self.estimated_lateral_force=ROVER_MASS_KG*self.lateral_acceleration
+        # Lateral pivot load is not determined by this 1-DOF model.
+        self.pivot_lateral_force=0.0
         self.left_m+=ds-dpsi*TRACK_WIDTH_M/2
         self.right_m+=ds+dpsi*TRACK_WIDTH_M/2
         unit=2*math.pi*c['radius']/c['cpr']
@@ -120,4 +129,9 @@ class LiveYaw:
                     turning_limited=self.limited,
                     model='provisional_decoupled_skid_steer',
                     yaw_inertia_kg_m2=YAW_INERTIA_KG_M2,
-                    scrub_torque_Nm=SCRUB_TORQUE_NM)
+                    scrub_torque_Nm=SCRUB_TORQUE_NM,
+                    modeled_scrub_resistance_Nm=self.scrub_resistance,
+                    lateral_acceleration_m_s2=self.lateral_acceleration,
+                    estimated_chassis_lateral_force_N=self.estimated_lateral_force,
+                    lateral_force_model='diagnostic_only_not_applied_to_pendulum',
+                    scrub_speed_coefficient_Nm_s_m=SCRUB_SPEED_COEFFICIENT_NM_S_M)
