@@ -315,7 +315,7 @@ def serve(port=0,open_browser=True,initial_mode='simulation'):
             if path in ('/','/index.html'):
                 page=(web/'index.html').read_text(encoding='utf-8').replace('__SESSION_TOKEN__',token)
                 return self.reply(200,page,'text/html; charset=utf-8')
-            if path in ('/app.js','/model.js','/simulation.js','/trajectory_charts.js'):
+            if path in ('/app.js','/model.js','/simulation.js','/trajectory_charts.js,'/xlsx-export.js'):
                 return self.reply(200,(web/path[1:]).read_text(encoding='utf-8'),'text/javascript; charset=utf-8')
             if path=='/state':
                 try:return self.reply(200,get_sim().snapshot())
