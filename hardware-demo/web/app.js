@@ -225,7 +225,7 @@ function sample(f){
     ...(alignedTrajectory?alignedTrajectory.v.slice(3,6):['','','']),
     ...(alignedTrajectory?alignedTrajectory.v.slice(0,3):['','','']));
 
-  if(history.length>6000)history.shift();
+
 }
 async function readLoop(){
   try{
@@ -349,11 +349,11 @@ function draw(){
 function plot(id,col,title){
   const c=$(id),w=c.clientWidth,h=150,dpr=devicePixelRatio||1;c.width=w*dpr;c.height=h*dpr;const g=c.getContext('2d');g.scale(dpr,dpr);
   const color=v=>{c.style.color=v;return getComputedStyle(c).color;};
-  const rows=history.filter(r=>r[0]>=elapsed-15),vals=rows.map(r=>r[col]),lo=Math.min(0,...vals),hi=Math.max(0,...vals),pad=Math.max((hi-lo)*.15,col===5?.1:.005);
-  const X=t=>55+(t-Math.max(0,elapsed-15))/Math.min(15,Math.max(1,elapsed))*(w-70),Y=v=>120-(v-lo+pad)/(hi-lo+2*pad)*90;
+  const rows=history.filter(r=>Number.isFinite(r[col]));let lo=0,hi=0;for(const r of rows){lo=Math.min(lo,r[col]);hi=Math.max(hi,r[col]);}const pad=Math.max((hi-lo)*.15,col===5?.1:.005);
+  const X=t=>55+t/Math.max(1e-6,elapsed)*(w-70),Y=v=>120-(v-lo+pad)/(hi-lo+2*pad)*90;
   g.font='12px system-ui';g.fillStyle=color('var(--muted)');g.fillText(title,55,14);g.strokeStyle=color('var(--line)');
   for(let i=0;i<3;i++){const v=lo-pad+(hi-lo+2*pad)*i/2,y=Y(v);g.beginPath();g.moveTo(55,y);g.lineTo(w-15,y);g.stroke();g.textAlign='right';g.fillText(v.toFixed(col===5?1:3),48,y+4);}
-  g.textAlign='left';g.fillText(Math.max(0,elapsed-15).toFixed(1)+' s',55,144);g.textAlign='right';g.fillText(elapsed.toFixed(1)+' s',w-15,144);
+  g.textAlign='left';g.fillText((0).toFixed(1)+' s',55,144);g.textAlign='right';g.fillText(elapsed.toFixed(1)+' s',w-15,144);
   g.strokeStyle=color('var(--accent)');g.lineWidth=2;g.beginPath();rows.forEach((r,i)=>i?g.lineTo(X(r[0]),Y(r[col])):g.moveTo(X(r[0]),Y(r[col])));g.stroke();
 }
 function render(){
@@ -547,7 +547,7 @@ function acceptSimulation(s){
     'pc_model','','','',s.command[4], '',
     ...(s.trajectory_raw?.configured_distance_m!=null?[s.trajectory_raw.position_m??'',s.trajectory_raw.velocity_m_per_virtual_s??'',s.trajectory_raw.acceleration_m_per_virtual_s2??'']:['','','']),
     s.trajectory?.position_ref_m??'',s.trajectory?.velocity_ref_m_s??'',s.trajectory?.acceleration_ref_m_s2??'',...yawExportValues(s)]);
-  if(history.length>6000)history.shift();
+
   $('config').textContent='PC compiled C · K = ['+s.K.map(v=>v.toFixed(3)).join(', ')+'] · '+(1/s.config.dt).toFixed(0)+' Hz · '+(s.config.duty_cap*100).toFixed(0)+'% physical PWM cap · '+(s.config.current_cap??1.375).toFixed(3)+' A modeled command limit · '+(s.headroom_policy==='warn_only'?'warning-only diagnostic':s.headroom_policy==='balance_aware'?'balance-aware Mode C':'automatic slowdown')+' · build '+s.build+' · pacing '+s.rate.toFixed(2)+'×';
   say(s.message);
 }
