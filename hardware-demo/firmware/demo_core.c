@@ -42,6 +42,39 @@ void demo_core_stop(DemoCore *s,unsigned fault) {
     s->tracking_pos_error_m=s->tracking_speed_error_m_s=0;
     memset(&s->cmd,0,sizeof(s->cmd));
 }
+/* Onboard reference: trajectory progress never depends on USB scheduling. */
+static float trajectory_clip(float x,float lo,float hi) {return fmaxf(lo,fminf(hi,x));}
+static void trajectory_step(DemoCore *s,const RoverState *x,float dt,RoverState *ref) {
+    if(!s->trajectory_mode)return;
+    float rate=1.0f;
+    if(s->trajectory_mode==2) {
+        float angle=trajectory_clip((0.13962634f-fabsf(x->theta))/0.08726646f,0,1);
+        float spin=trajectory_clip((1.74532925f-fabsf(x->omega))/1.22173048f,0,1);
+        float desired=fminf(angle,spin);
+        if(s->cmd.saturated)desired=fminf(desired,0.25f);
+        float ddot=64.0f*(desired-s->trajectory_rate)-16.0f*s->trajectory_rate_dot;
+        s->trajectory_rate_dot=trajectory_clip(s->trajectory_rate_dot+dt*ddot,-2,2);
+        s->trajectory_rate=trajectory_clip(s->trajectory_rate+dt*s->trajectory_rate_dot,0,1);
+        rate=s->trajectory_rate;
+    } else s->trajectory_rate=1.0f;
+    s->trajectory_phase_s=fminf(s->trajectory_duration_s,s->trajectory_phase_s+dt*rate);
+    float u=trajectory_clip(s->trajectory_phase_s/s->trajectory_duration_s,0,1);
+    float q=u*u*u*(10+u*(-15+6*u));
+    float v=(30*u*u*(1-u)*(1-u))*s->trajectory_distance_m/s->trajectory_duration_s*rate;
+    float p=s->trajectory_distance_m*q;
+    /* Smooth the effective reference in warped mode to prevent step changes
+       in LQR position/velocity when the adaptive clock freezes. */
+    if(s->trajectory_mode==2) {
+        float target_v=trajectory_clip(v+0.8f*(p-s->trajectory_ref_p),-0.8f,0.8f);
+        float accel=trajectory_clip((target_v-s->trajectory_ref_v)/0.4f,-0.6f,0.6f);
+        s->trajectory_ref_v+=dt*accel;
+        s->trajectory_ref_p+=dt*s->trajectory_ref_v;
+    } else {
+        s->trajectory_ref_p=p;s->trajectory_ref_v=v;
+    }
+    ref->p+=s->trajectory_ref_p;ref->v+=s->trajectory_ref_v;
+}
+
 void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
     if(f->type!=1)return;
     /* Any valid STOP is honored even if delayed; it never turns a motor on. */
@@ -56,10 +89,10 @@ void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
     if((f->flags!=1&&f->flags!=2&&f->flags!=3&&f->flags!=4&&f->flags!=5&&f->flags!=7)||s->seq-f->seq>5u||now-f->ms>DEMO_TIMEOUT_MS)return;
     if(s->have_reply && (f->seq-s->accepted_seq==0 || f->seq-s->accepted_seq>=0x80000000u))return;
     s->have_reply=true;s->accepted_seq=f->seq;s->echo_ms=f->ms;
-    for(unsigned i=0;i<6;i++)if(!isfinite(f->v[i])) { demo_core_stop(s,4);return; }
+    for(unsigned i=0;i<9;i++)if(!isfinite(f->v[i])) { demo_core_stop(s,4);return; }
     if((DEMO_CONFIG.max_angle_rad>0 && fabsf(f->v[0])>DEMO_CONFIG.max_angle_rad) || fabsf(f->v[1])>20 ||
        f->v[2]<DEMO_CONFIG.battery_min_V || f->v[2]>DEMO_CONFIG.battery_max_V ||
-       (f->flags<=2 && fabsf(f->v[3]-s->enc.position_m)>2) || fabsf(f->v[4])>DEMO_JOG_DUTY+0.000001f || fabsf(f->v[5])>20) { demo_core_stop(s,4);return; }
+       (f->flags<=2 && fabsf(f->v[3]-s->enc.position_m)>2) || fabsf(f->v[4])>DEMO_JOG_DUTY+0.000001f || fabsf(f->v[5])>20 || (f->flags>=3 && f->flags!=5 && (f->v[6]<0 || f->v[6]>2 || floorf(f->v[6])!=f->v[6] || fabsf(f->v[7])>20 || f->v[8]<1 || f->v[8]>120))) { demo_core_stop(s,4);return; }
     if(!DEMO_MOTOR_ALLOWED) { demo_core_stop(s,7);return; }
     if(f->flags==5 && s->mode!=5) {
         if(s->mode!=1 && s->mode!=3 && s->mode!=4 && s->mode!=7)return; /* Never arm from STOP/jog. */
@@ -74,6 +107,10 @@ void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
         s->balance_assist_force_N=0;s->balance_assist_reference_m=0;
         s->tracking_integral=s->tracking_error_s=s->tracking_target_m_s=0;
         s->tracking_pos_error_m=s->tracking_speed_error_m_s=0;
+        s->trajectory_mode=(s->mode==3||s->mode==4||s->mode==7)?(unsigned)f->v[6]:0;
+        s->trajectory_distance_m=f->v[7];s->trajectory_duration_s=f->v[8];
+        s->trajectory_phase_s=s->trajectory_rate=s->trajectory_rate_dot=0;
+        s->trajectory_ref_p=s->trajectory_ref_v=0;
         if(s->mode>=3) {
             s->reference=s->enc.position_m;
             demo_dynamics_reset(&s->dynamics,f->v[0],s->velocity);
@@ -84,6 +121,7 @@ void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
        They may maintain freshness, but cannot resume balancing or reset timing. */
     if(s->mode==5 && s->auto_stopping && f->flags==s->stopping_source)return;
     if(s->mode!=f->flags) { demo_core_stop(s,4);return; }
+    if((s->mode==3||s->mode==4||s->mode==7) && ((unsigned)f->v[6]!=s->trajectory_mode || f->v[7]!=s->trajectory_distance_m || f->v[8]!=s->trajectory_duration_s)) {demo_core_stop(s,4);return;}
     s->theta=f->v[0];s->omega=f->v[1];s->battery=f->v[2];
     if(s->mode<=2)s->reference=f->v[3];
     s->jog=f->v[4];s->disturbance=f->v[5];
@@ -247,6 +285,9 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
         } else {
             RoverState x={s->dynamics.x[0],s->dynamics.x[1],s->dynamics.x[2],s->dynamics.x[3]};
             RoverState ref={0};
+            RoverState trajectory_state=x;
+            if(s->mode==7)trajectory_state=(RoverState){s->target_dynamics.x[0],s->target_dynamics.x[1],s->target_dynamics.x[2],s->target_dynamics.x[3]};
+            trajectory_step(s,&trajectory_state,dt,&ref);
             demo_mode_c_reference(s,&ref,&x,dt);
             float physical_w[2]={s->enc.velocity_m_s/DEMO_CONFIG.radius_m,s->enc.velocity_m_s/DEMO_CONFIG.radius_m};
             RoverStatus status;
@@ -289,6 +330,7 @@ void demo_core_config(DemoFrame *out) {
     out->flags|=30u; /* controller modes enabled in this build */
     out->flags|=32u; /* new Mode C speed bias built into STM32 virtual demo */
     out->flags|=64u; /* unloaded motor rover-motion emulation */
+    out->flags|=128u; /* onboard quintic trajectory selector */
 #endif
     /* Type 3 count carries jog duty in basis points; type 2 remains encoder count. */
     out->count=DEMO_JOG_BASIS_POINTS;
