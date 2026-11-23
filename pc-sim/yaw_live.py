@@ -8,7 +8,7 @@ import math
 from minimum_jerk import MinimumJerk
 from yaw_guidance import MinimumJerkHeading, YawController, YawGains
 from yaw_odometry import EncoderOdometry
-from plant import motor
+from plant import motor, traction_forces
 
 TRACK_WIDTH_M = 0.4064
 YAW_INERTIA_KG_M2 = 0.65  # unmeasured
@@ -45,6 +45,8 @@ class LiveYaw:
         self.scrub_resistance=0.0;self.lateral_acceleration=0.0
         self.left_force_N=0.0;self.right_force_N=0.0
         self.longitudinal_force_N=0.0;self.yaw_headroom_fraction=0.0
+        self.traction_limited=False;self.longitudinal_grip_per_side_N=0.0
+        self.lateral_grip_saturated=False
         self.estimated_lateral_force=0.0;self.pivot_lateral_force=0.0
         self.ref_heading=0.0;self.ref_rate=0.0
         self.odometry.reset()
@@ -97,10 +99,11 @@ class LiveYaw:
         ds=new_position-old_position
         v=ds/dt
         speeds=[v-self.rate*TRACK_WIDTH_M/2,v+self.rate*TRACK_WIDTH_M/2]
-        _,currents=motor([0.0,v,0.0,0.0],self.voltages,c,
+        forces,currents,traction=traction_forces([0.0,v,0.0,0.0],self.voltages,c,
                          yaw_rate=self.rate,track_width=TRACK_WIDTH_M)
-        forces=[(c['motors']/2)*(c['kt']*i-c['b']*s/c['radius'])/c['radius']
-                for i,s in zip(currents,speeds)]
+        self.traction_limited=traction['traction_limited']
+        self.longitudinal_grip_per_side_N=traction['longitudinal_grip_per_side_N']
+        self.lateral_grip_saturated=traction['lateral_grip_saturated']
         self.left_force_N,self.right_force_N=forces
         self.longitudinal_force_N=sum(forces)
         self.applied_moment=(forces[1]-forces[0])*TRACK_WIDTH_M/2
@@ -139,6 +142,9 @@ class LiveYaw:
                     left_wheel_force_N=self.left_force_N,right_wheel_force_N=self.right_force_N,
                     total_longitudinal_force_N=self.longitudinal_force_N,
                     yaw_voltage_headroom_fraction=self.yaw_headroom_fraction,
+                    traction_limited=self.traction_limited,
+                    longitudinal_grip_per_side_N=self.longitudinal_grip_per_side_N,
+                    lateral_grip_saturated=self.lateral_grip_saturated,
                     lateral_acceleration_m_s2=self.lateral_acceleration,
                     estimated_chassis_lateral_force_N=self.estimated_lateral_force,
                     lateral_force_model='diagnostic_only_not_applied_to_pendulum',
