@@ -67,11 +67,19 @@ static void trajectory_step(DemoCore *s,const RoverState *x,float dt,RoverState 
     if(s->trajectory_mode==2) {
         float target_v=trajectory_clip(v+0.8f*(p-s->trajectory_ref_p),-0.8f,0.8f);
         float accel=trajectory_clip((target_v-s->trajectory_ref_v)/0.4f,-0.6f,0.6f);
+        s->trajectory_ref_accel=accel;
         s->trajectory_ref_v+=dt*accel;
         s->trajectory_ref_p+=dt*s->trajectory_ref_v;
     } else {
         s->trajectory_ref_p=p;s->trajectory_ref_v=v;
     }
+    float elapsed=s->dynamics.time;
+    float un=trajectory_clip(elapsed/s->trajectory_duration_s,0,1);
+    float qn=un*un*un*(10+un*(-15+6*un));
+    s->trajectory_nominal_p=s->trajectory_distance_m*qn;
+    s->trajectory_nominal_v=s->trajectory_distance_m/s->trajectory_duration_s*30*un*un*(1-un)*(1-un);
+    s->trajectory_nominal_accel=s->trajectory_distance_m/(s->trajectory_duration_s*s->trajectory_duration_s)*60*un*(1-un)*(1-2*un);
+    s->trajectory_ref_accel=s->trajectory_mode==1?s->trajectory_nominal_accel:0.0f; /* overwritten by filtered derivative in warped mode */
     ref->p+=s->trajectory_ref_p;ref->v+=s->trajectory_ref_v;
 }
 
@@ -322,6 +330,21 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
     out->flags=(s->mode?1u:0u)|(DEMO_MOTOR_ALLOWED?2u:0u)|(s->cmd.saturated?4u:0u)|(s->mode==2?8u:0u)|(s->auto_stopping?16u:0u)|(s->balance_failed?32u:0u)|((s->mode==3||s->mode==4||s->mode==7) && fabsf(s->balance_assist_force_N)>0.05f?64u:0u)|(s->fault<<8);
     float values[10]={s->enc.position_m,s->velocity,s->cmd.requested_force_N,s->cmd.limited_force_N,s->applied,s->cmd.current_A[0],s->battery,DEMO_CONFIG.counts_per_rev,DEMO_CONFIG.radius_m,dt};
     memcpy(out->v,values,sizeof(values));
+}
+/* Separate type-5 frame preserves existing state packet and protocol size. */
+void demo_core_trajectory(const DemoCore *s,DemoFrame *out) {
+    memset(out,0,sizeof(*out));out->type=5;out->seq=s->seq;out->ms=s->tick;
+    out->flags=s->trajectory_mode;
+    out->v[0]=s->trajectory_ref_p;
+    out->v[1]=s->trajectory_ref_v;
+    out->v[2]=s->trajectory_ref_accel;
+    out->v[3]=s->trajectory_nominal_p;
+    out->v[4]=s->trajectory_nominal_v;
+    out->v[5]=s->trajectory_nominal_accel;
+    out->v[6]=s->trajectory_phase_s;
+    out->v[7]=s->trajectory_rate;
+    out->v[8]=s->trajectory_distance_m;
+    out->v[9]=s->trajectory_duration_s;
 }
 void demo_core_config(DemoFrame *out) {
     memset(out,0,sizeof(*out));out->type=3;
