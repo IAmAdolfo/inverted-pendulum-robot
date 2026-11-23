@@ -70,7 +70,7 @@ function stop(message='Stopped. Encoder monitoring continues.'){
   mode=0;force=0;forceUntil=0;jog=0;boardArmed=false;say(message);void send();
 }
 function reset(){
-  if(simulation)return simAction({action:'reset',initial:finiteInput('initial',-Infinity,Infinity),battery:finiteInput('battery',8,12.7)});
+  if(simulation)return simAction(simSetup('configure_reset'));
   const lean=finiteInput('initial',-Infinity,Infinity);battery=finiteInput('battery',10,12.7);
   if(config&&config.v[6]>0&&Math.abs(lean/rad)>=config.v[6])throw Error('Initial lean exceeds the compiled tilt limit');
   stop();viewState=null;boardState=null;electricalFrame=null;origin=last?last.v[0]:0;pendulum.reset(lean);history=[];elapsed=0;clearTrajectory();priorHardwareSpeed=null;
@@ -83,8 +83,9 @@ function ready(){
   if(mode||last.flags&1)throw Error('Stop the motor first');
   if(last.flags>>>8)throw Error('Clear the board fault before starting');
 }
+function simSetup(action){return {action,initial:finiteInput('initial',-Infinity,Infinity),battery:finiteInput('battery',8,12.7),trajectory:{enabled:$('trajectoryEnabled').checked,time_warp_enabled:$('trajectoryEnabled').checked&&$('trajectoryTimeWarp').checked,distance_m:finiteInput('trajectoryDistance',-20,20),duration_s:finiteInput('trajectoryDuration',1,120)},yaw:{enabled:$('yawEnabled').checked,target_deg:finiteInput('yawTarget',-180,180),duration_s:finiteInput('yawDuration',2,60)}};}
 function start(next,jogDuty=0){
-  if(simulation){if(next!==1)throw Error('Motor pulses are Hardware-only');return simAction({action:'run'});}
+  if(simulation){if(next!==1)throw Error('Motor pulses are Hardware-only');return simAction(simSetup('configure_run'));}
   ready();
   if(next===1){
     if(!config || (config.flags&3)!==3)throw Error('Controller firmware required; this board is monitor-only or pulse-only');
@@ -359,14 +360,14 @@ function render(){
         (tr.completed?' · trajectory complete':''):
         'Trajectory disabled. Original stationary-position LQR reference.';
       const editable=!!available&&!simState.running&&!simState.post_control&&!simState.building;
-      for(const id of ['trajectoryEnabled','trajectoryTimeWarp','trajectoryDistance','trajectoryDuration','trajectoryApply'])
+      for(const id of ['trajectoryEnabled','trajectoryTimeWarp','trajectoryDistance','trajectoryDuration'])
         $(id).disabled=!editable;
       syncTrajectoryWarpAvailability();
     }
     const yaw=simState.yaw_odometry;
     if(yaw){
       $('yawStatus').textContent=(yaw.enabled?'Yaw enabled':'Yaw disabled')+' · desired '+yaw.reference_heading_deg.toFixed(1)+'° · encoder '+yaw.heading_deg.toFixed(1)+'° · true model '+yaw.true_heading_deg.toFixed(1)+'° · yaw rate '+(yaw.yaw_rate_rad_s*180/Math.PI).toFixed(1)+'°/s'+(yaw.turning_limited?' · turning limited':'');
-      for(const id of ['yawEnabled','yawTarget','yawDuration','yawApply'])$(id).disabled=!available||simState.running||simState.post_control||simState.building;
+      for(const id of ['yawEnabled','yawTarget','yawDuration'])$(id).disabled=!available||simState.running||simState.post_control||simState.building;
     }
     $('headroomPolicy').disabled=!available||!!simState.running||!!simState.post_control;
     $('headroomStatus').textContent=simState.headroom_warning_count?
@@ -496,12 +497,8 @@ $('force').min=simulation?'-100':'-20';
 $('force').max=simulation?'100':'20';
 $('headroomControls').hidden=!simulation;
  $('yawControls').hidden=!simulation;
- $('yawApply').onclick=guarded(async()=>{
-   if(!simulation)throw Error('Yaw control is PC simulation only');
-   await simAction({action:'set_yaw',enabled:$('yawEnabled').checked,target_deg:finiteInput('yawTarget',-180,180),duration_s:finiteInput('yawDuration',2,60)});
-   yawSamples.length=0;
- });
-$('trajectoryControls').hidden=false;
+ $('trajectoryControls').hidden=false;
+ $('trajectoryApply').hidden=simulation;
 $('trajectoryHeading').textContent=simulation?'Position trajectory · Simulation':'Position trajectory · STM32';
 $('hardwareModeC').hidden=simulation;
 // Adaptive time warping is meaningful only while following a quintic.
@@ -522,7 +519,7 @@ $('trajectoryApply').onclick=guarded(async()=>{
     hardwareTrajectory={mode:!$('trajectoryEnabled').checked?0:$('trajectoryTimeWarp').checked?2:1,distance,duration};
     reset();say('STM32 trajectory configured. Press Run to start; firmware capability checked on Run.');return;
   }
-  await simAction({action:'set_trajectory',enabled:$('trajectoryEnabled').checked,time_warp_enabled:$('trajectoryTimeWarp').checked,distance_m:distance,duration_s:duration});
+  throw Error('Simulation settings apply on Run or Reset');
 });
 $('headroomPolicy').onchange=guarded(async()=>{
   if(!simulation)throw Error('Headroom policy is PC simulation only');
