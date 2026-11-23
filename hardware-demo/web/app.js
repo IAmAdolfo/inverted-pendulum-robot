@@ -153,6 +153,9 @@ function sample(f){
   const activeForce=controllerActive()&&pendulum.time<forceUntil?force:0;
   history.push([elapsed,f.ms,f.count,displayedPosition(),displayedSpeed(),pendulum.theta*rad,pendulum.omega*rad,f.v[4]*100,f.v[2],f.v[3],f.v[5],activeForce,fault,'','',f.v[4]*f.v[6],'','','',f.v[0]-origin,f.v[1],viewState?viewState.v[5]:'',...Array(10).fill(''),Number(!!(f.flags&16))]);
   const row=history[history.length-1];
+  // Normalize base width before writing any optional fields by index.
+  // Otherwise setCsv() can extend the row and shift appended diagnostics.
+  while(row.length<csvBaseFields.length-1)row.push('');
   const alignedTrajectory=trajectoryFrame?.seq===f.seq && trajectoryFrame?.ms===f.ms?trajectoryFrame:null;
   const alignedElectrical=electricalFrame?.seq===f.seq && electricalFrame?.ms===f.ms?electricalFrame:null;
   const setCsv=(name,value)=>{const i=csvBaseFields.indexOf(name);if(i>=0)row[i]=value;};
@@ -170,7 +173,6 @@ function sample(f){
   if(config?.v[8]!=null)setCsv('model_current_limit_A',config.v[8]);
   setCsv('command_current_left_A',f.v[5]);
   // Preserve all historical CSV indices and append diagnostics after them.
-  while(row.length<BASE_CSV_HEADER.split(',').length-1)row.push('');
   row.push(encoderDiagnostic.valid?encoderDiagnostic.deltaCounts:'',
     encoderDiagnostic.valid?encoderDiagnostic.rawSpeedMps:'',
     encoderDiagnostic.valid?encoderDiagnostic.residualMps:'',
