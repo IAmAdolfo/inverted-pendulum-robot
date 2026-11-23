@@ -412,8 +412,39 @@ function render(){
     for(const [id,value] of Object.entries(values))$(id).textContent=value;
   }
   if(!last)for(const [id] of metrics)$(id).textContent='—';
-  if(simulation)drawYawCharts();
+  if(simulation){drawYawCharts();drawYawRover();}
   draw();plot('angle',5,simulation?'Predicted lean (°)':'Virtual lean (°)');plot('travel',3,simulation||feedback==='ideal'||feedback==='emulation'?'Predicted travel (m)':'Encoder travel (m)');renderTrajectoryCharts();
+}
+function drawYawRover(){
+  const canvas=$('yawRoverView'),rect=canvas.getBoundingClientRect();
+  if(!rect.width||!rect.height||!simState?.yaw_odometry)return;
+  const dpr=Math.min(2,window.devicePixelRatio||1),w=Math.round(rect.width*dpr),h=Math.round(rect.height*dpr);
+  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
+  const ctx=canvas.getContext('2d'),yaw=simState.yaw_odometry;
+  ctx.clearRect(0,0,w,h);
+  const margin=24*dpr;
+  const pts=yawSamples.length?yawSamples:[{x:0,y:0}];
+  const xs=pts.map(p=>p.x),ys=pts.map(p=>p.y);
+  const range=Math.max(1,Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys));
+  const scale=Math.min(w-2*margin,h-2*margin)/range;
+  const cx=(Math.max(...xs)+Math.min(...xs))/2,cy=(Math.max(...ys)+Math.min(...ys))/2;
+  const px=x=>w/2+(x-cx)*scale,py=y=>h/2-(y-cy)*scale;
+  ctx.strokeStyle='#0d9488';ctx.lineWidth=2*dpr;ctx.beginPath();
+  pts.forEach((p,i)=>i?ctx.lineTo(px(p.x),py(p.y)):ctx.moveTo(px(p.x),py(p.y)));ctx.stroke();
+  const x=px(yaw.x_m),y=py(yaw.y_m),angle=-(yaw.heading_rad??yaw.heading_deg*Math.PI/180);
+  ctx.save();ctx.translate(x,y);ctx.rotate(angle);
+  const len=38*dpr,width=29*dpr;
+  ctx.fillStyle='#64748b';ctx.strokeStyle='#e2e8f0';ctx.lineWidth=dpr;
+  ctx.fillRect(-len/2,-width/2,len,width);ctx.strokeRect(-len/2,-width/2,len,width);
+  ctx.fillStyle='#1d4ed8';
+  for(const dx of [-len*.32,len*.32])for(const dy of [-width*.55,width*.55])
+    ctx.fillRect(dx-5*dpr,dy-4*dpr,10*dpr,8*dpr);
+  ctx.strokeStyle='#f59e0b';ctx.lineWidth=3*dpr;ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(len*.7,0);ctx.stroke();
+  ctx.restore();
+  ctx.fillStyle='#94a3b8';ctx.font=(11*dpr)+'px sans-serif';
+  ctx.fillText('Heading '+yaw.heading_deg.toFixed(1)+'°',8*dpr,16*dpr);
+  ctx.fillText('Scale '+range.toFixed(1)+' m span',8*dpr,h-8*dpr);
+  $('yawPhysics').textContent='Left '+(yaw.left_wheel_force_N??0).toFixed(1)+' N / '+simState.currents[0].toFixed(2)+' A · Right '+(yaw.right_wheel_force_N??0).toFixed(1)+' N / '+simState.currents[1].toFixed(2)+' A · scrub '+(yaw.modeled_scrub_resistance_Nm??0).toFixed(2)+' N·m · lateral '+(yaw.estimated_chassis_lateral_force_N??0).toFixed(1)+' N (diagnostic only)'+(yaw.turning_limited?' · YAW LIMITED':'');
 }
 function drawYawCharts(){
   const renderOne=(id,xKey,yKeys)=>{
