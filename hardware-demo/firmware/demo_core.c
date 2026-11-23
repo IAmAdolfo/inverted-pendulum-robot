@@ -92,7 +92,7 @@ void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
     for(unsigned i=0;i<9;i++)if(!isfinite(f->v[i])) { demo_core_stop(s,4);return; }
     if((DEMO_CONFIG.max_angle_rad>0 && fabsf(f->v[0])>DEMO_CONFIG.max_angle_rad) || fabsf(f->v[1])>20 ||
        f->v[2]<DEMO_CONFIG.battery_min_V || f->v[2]>DEMO_CONFIG.battery_max_V ||
-       (f->flags<=2 && fabsf(f->v[3]-s->enc.position_m)>2) || fabsf(f->v[4])>DEMO_JOG_DUTY+0.000001f || fabsf(f->v[5])>20 || (f->flags>=3 && f->flags!=5 && (f->v[6]<0 || f->v[6]>2 || floorf(f->v[6])!=f->v[6] || fabsf(f->v[7])>20 || f->v[8]<1 || f->v[8]>120))) { demo_core_stop(s,4);return; }
+       (f->flags<=2 && fabsf(f->v[3]-s->enc.position_m)>2) || fabsf(f->v[4])>DEMO_JOG_DUTY+0.000001f || fabsf(f->v[5])>20 || (f->flags>=3 && f->flags!=5 && (f->v[6]<0 || f->v[6]>2 || floorf(f->v[6])!=f->v[6] || fabsf(f->v[7])>20 || (f->v[6]!=0 && (f->v[8]<1 || f->v[8]>120))))) { demo_core_stop(s,4);return; }
     if(!DEMO_MOTOR_ALLOWED) { demo_core_stop(s,7);return; }
     if(f->flags==5 && s->mode!=5) {
         if(s->mode!=1 && s->mode!=3 && s->mode!=4 && s->mode!=7)return; /* Never arm from STOP/jog. */
