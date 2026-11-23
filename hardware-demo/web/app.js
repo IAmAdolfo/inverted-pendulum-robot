@@ -273,7 +273,7 @@ function render(){
         (tr.completed?' · trajectory complete':''):
         'Trajectory disabled. Original stationary-position LQR reference.';
       const editable=!!available&&!simState.running&&!simState.post_control&&!simState.building;
-      for(const id of ['trajectoryEnabled','trajectoryDistance','trajectoryDuration','trajectoryApply'])
+      for(const id of ['trajectoryEnabled','trajectoryTimeWarp','trajectoryDistance','trajectoryDuration','trajectoryApply'])
         $(id).disabled=!editable;
     }
     $('headroomPolicy').disabled=!available||!!simState.running||!!simState.post_control;
@@ -375,7 +375,7 @@ $('trajectoryApply').onclick=guarded(async()=>{
   if(!simulation)throw Error('Trajectory is PC simulation only');
   const distance=finiteInput('trajectoryDistance',-20,20);
   const duration=finiteInput('trajectoryDuration',1,120);
-  await simAction({action:'set_trajectory',enabled:$('trajectoryEnabled').checked,distance_m:distance,duration_s:duration});
+  await simAction({action:'set_trajectory',enabled:$('trajectoryEnabled').checked,time_warp_enabled:$('trajectoryTimeWarp').checked,distance_m:distance,duration_s:duration});
 });
 $('headroomPolicy').onchange=guarded(async()=>{
   if(!simulation)throw Error('Headroom policy is PC simulation only');
