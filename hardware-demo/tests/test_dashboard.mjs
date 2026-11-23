@@ -72,10 +72,10 @@ sim.element('headroomPolicy').value='warn_only';
 sim.element('headroomPolicy').onchange();
 await new Promise(r=>setTimeout(r,20));
 assert(sim.requests.some(r=>r.options?.body?.includes('"action":"set_headroom_policy"')));
-sim.api.acceptSimulation({...s,headroom_policy:'warn_only',headroom_warning:true,headroom_warning_time:.34,headroom_warning_speed:1.30,
+sim.api.acceptSimulation({...s,headroom_policy:'warn_only',headroom_warning:1,headroom_warning_count:1,headroom_warning_active:true,headroom_warning_time:.34,headroom_warning_speed:1.30,
  message:'Diagnostic warning: LQR continues balancing.'});
 sim.render();
-assert.match(sim.element('headroomStatus').textContent,/Threshold crossed/);
+assert.match(sim.element('headroomStatus').textContent,/Warning #1/);
 assert.match(sim.element('eventLog').textContent,/Voltage-headroom warning/);
 assert.match(sim.element('eventLog').textContent,/Diagnostic warning/);
 sim.element('clearLog').onclick();
@@ -286,9 +286,9 @@ aligned.api.sample({type:3,flags:3,v:[-50,-65,-448,-130,.25,0,0,.01,1.375,4]});
 aligned.api.sample({type:5,seq:1,ms:10,flags:2,v:[.1,.02,.03,.11,.022,.033,1,.9,.2,8]});
 aligned.api.sample(frame(1,10,0));
 const alignedRow=Array.from(aligned.api.history.at(-1));
-assert.equal(alignedRow.length,72,'CSV data row must match 73-column header including source');
-assert.equal(alignedRow[56],'2','schema_version must remain in its own column');
-assert.equal(alignedRow[57],'hardware','environment must remain aligned');
+assert.equal(alignedRow.length,74,'CSV data row must match 75-column header including source');
+assert.equal(alignedRow[58],'2','schema_version must remain in its own column');
+assert.equal(alignedRow[59],'hardware','environment must remain aligned');
 assert.equal(alignedRow[58],'encoder','feedback mode must remain aligned');
 assert.equal(alignedRow[59],'adaptive_time_warp','trajectory mode must remain aligned');
 assert.equal(alignedRow[60],'stm32_onboard','trajectory reference kind must remain aligned');
