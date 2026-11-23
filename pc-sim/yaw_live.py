@@ -69,7 +69,12 @@ class LiveYaw:
         # Convert requested yaw moment into per-side force difference, then
         # per-motor current and differential terminal voltage.
         per_side_force=self.requested_moment/TRACK_WIDTH_M
-        desired_delta=per_side_force*c['radius']*c['R']/(c['motors']/2*c['kt'])
+        # Invert the differential motor force model, including back EMF
+        # and viscous motor drag. Preserve common-mode balance voltage.
+        half_speed_difference=self.rate*TRACK_WIDTH_M/(2*c['radius'])
+        compensation=(c['ke']+c['R']*c['b']/c['kt'])*half_speed_difference
+        desired_delta=(per_side_force*c['radius']*c['R']/(c['motors']/2*c['kt'])
+                       +compensation) if self.enabled and allow_yaw else 0.0
         vmax=battery*c['duty_cap']
         bounds=[]
         for sign in (-1,1):
