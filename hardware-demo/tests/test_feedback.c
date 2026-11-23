@@ -261,6 +261,12 @@ int main(void) {
         assert(trajectory_packet.type==5 && trajectory_packet.flags==1);
         assert(trajectory_packet.seq==t.seq && trajectory_packet.ms==t.ms);
         for(unsigned i=0;i<10;i++)assert(isfinite(trajectory_packet.v[i]));
+        DemoFrame electrical_packet;
+        demo_core_electrical(&s,&electrical_packet);
+        assert(electrical_packet.type==6 && electrical_packet.seq==t.seq && electrical_packet.ms==t.ms);
+        for(unsigned i=0;i<6;i++)assert(isfinite(electrical_packet.v[i]));
+        assert(electrical_packet.v[2]>0);
+        if(feedback_mode==7)assert(electrical_packet.flags==7);
         if(s.mode==feedback_mode) {
             c=command(&t,feedback_mode,.0174532925f);
             c.v[6]=2;c.v[7]=.2f;c.v[8]=8;
