@@ -245,9 +245,22 @@ function disturb(continuous){
 $('push').onclick=guarded(()=>disturb(false));$('wind').onclick=guarded(()=>disturb(true));$('clear').onclick=guarded(()=>{if(simulation)return simAction({action:'force',force:0});force=0;forceUntil=0;say('Virtual force cleared.');});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stop('Tab hidden: motor stopped.');});
 window.addEventListener('pagehide',()=>stop());
+function telemetryExportData(){
+  const headers=(BASE_CSV_HEADER+','+ENCODER_DIAGNOSTIC_HEADER+','+STANDARD_CSV_EXTRA).split(',');
+  const rows=history.map(row=>[simulation?'pc_predicted':feedback==='ideal'?'board_ideal':feedback==='emulation'?'board_unloaded_emulation':'board_encoder',...Array.from({length:headers.length-1},(_,i)=>row[i]??'')]);
+  const now=new Date(),pad=n=>String(n).padStart(2,'0');
+  const timestamp=`${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
+  return {headers,rows,filename:`rover-${simulation?'simulation':'hardware'}_${timestamp}`};
+}
 $('export').onclick=()=>{
-  const header=BASE_CSV_HEADER+','+ENCODER_DIAGNOSTIC_HEADER+','+STANDARD_CSV_EXTRA;
-  const blob=new Blob([header+'\n'+history.map(row=>[simulation?'pc_predicted':feedback==='ideal'?'board_ideal':feedback==='emulation'?'board_unloaded_emulation':'board_encoder',...Array.from({length:header.split(',').length-1},(_,i)=>row[i]??'')].join(',')).join('\n')],{type:'text/csv'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;const now=new Date(),pad=n=>String(n).padStart(2,'0');const timestamp=`${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;a.download=`rover-${simulation?'simulation':'hardware'}_${timestamp}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  const {headers,rows,filename}=telemetryExportData();
+  const blob=new Blob([headers.join(',')+'\\n'+rows.map(row=>row.join(',')).join('\\n')],{type:'text/csv'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download=filename+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
+$('exportExcel').onclick=()=>{
+  const {headers,rows,filename}=telemetryExportData();
+  if(typeof window.exportRoverXlsx!=='function')throw Error('Excel export script did not load');
+  window.exportRoverXlsx(headers,rows,filename+'.xlsx');
 };
 const ns='http://www.w3.org/2000/svg';
 function node(tag,attrs,text){const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);if(text)n.textContent=text;$('scene').append(n);return n;}
