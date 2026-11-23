@@ -14,6 +14,7 @@ import webbrowser
 from native import HERE, SOURCES, fingerprint, build
 from plant import advance, advance_after_control, GEOMETRY, motor, rhs
 from time_warp import TimeWarpedTrajectory
+from yaw_odometry import EncoderOdometry
 from urllib.parse import urlsplit
 
 # This object connects the COMPILED C controller to the Python physical
@@ -39,6 +40,7 @@ class Simulation:
         self.balance_assist_active=False;self.balance_assist_ever=False;self.balance_assist_phase='off'
         self.balance_assist_force_N=0.0;self.balance_assist_reference_m=0.0
         self.trajectory.reset()
+        self.yaw_odometry=EncoderOdometry(self.controller.config['radius'],self.controller.config['cpr'])
         self.push=0;self.push_until=0;self.peak_current=0
         self.interval_peak_current=0;self.current_limit_exceeded=False
         self.trace=deque(maxlen=600);self.trace.append([0,0,self.initial])
@@ -145,6 +147,11 @@ class Simulation:
         self.command=next_command
         push=self.push if self.t<self.push_until else 0
         self.x,self.fell,dt,peak=advance(self.x,self.command[2:4],c,push)
+        # Existing 1D plant does not model differential wheel dynamics yet.
+        # Both virtual sides follow the same simulated forward displacement;
+        # yaw stays zero until a genuine two-sided plant is introduced.
+        encoder_counts=round(self.x[0]/(2*math.pi*c['radius'])*c['cpr'])
+        self.yaw_odometry.update(encoder_counts,encoder_counts,dt)
         self.t+=dt;self.interval_peak_current=peak;self.peak_current=max(self.peak_current,peak)
         self.current_limit_exceeded |= peak>c['current_cap']+1e-5
         if self.t>=self.trace_next or self.fell:
@@ -211,6 +218,7 @@ class Simulation:
                 headroom_warning_time=self.headroom_warning_time,headroom_warning_speed=self.headroom_warning_speed,
                 post_control=self.post_control,contact=self.contact,geometry=GEOMETRY,shutdown_sample=self.shutdown_sample,running=self.running,stopping=self.stopping,stop_complete=self.stop_complete,auto_stop=self.auto_stop,auto_stop_time=self.auto_stop_time,auto_stop_speed=self.auto_stop_speed,stale=self.stale,building=self.building,message=self.message,
                 t=self.t,x=self.x[:],command=self.command[:],status=self.status,fell=self.fell,
+                yaw_odometry=self.yaw_odometry.snapshot(),
                 force=force,currents=currents,current_diagnostics=diagnostics,acceleration=(force/7.0 if self.contact else rhs(self.x,self.command[2:4],c,self.push if self.t<self.push_until else 0)[1]),peak_current=self.peak_current,trace=list(self.trace),
                 push=self.push if self.t<self.push_until else 0,
                 counts=round(self.x[0]/(2*math.pi*c['radius'])*c['cpr']),
