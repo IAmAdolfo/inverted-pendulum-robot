@@ -36,7 +36,7 @@ class Simulation:
         self.auto_stop=False;self.auto_stop_time=None;self.auto_stop_speed=None
         self.headroom_warning=0;self.headroom_warning_count=0;self.headroom_warning_active=False
         self.headroom_warning_time=None;self.headroom_warning_speed=None
-        self.balance_assist_active=False;self.balance_assist_ever=False
+        self.balance_assist_active=False;self.balance_assist_ever=False;self.balance_assist_phase='off'
         self.balance_assist_force_N=0.0;self.balance_assist_reference_m=0.0
         self.trajectory.reset()
         self.push=0;self.push_until=0;self.peak_current=0
@@ -73,6 +73,8 @@ class Simulation:
             if abs(self.x[1])<release_speed:
                 self.headroom_warning_active=False
                 self.headroom_warning=0
+                self.headroom_warning_time=None
+                self.headroom_warning_speed=None
         elif headroom_shortage and not self.stopping:
             self.headroom_warning_count+=1
             self.headroom_warning=self.headroom_warning_count
@@ -120,6 +122,12 @@ class Simulation:
                 alpha=c['dt']/(0.15+c['dt'])
                 self.balance_assist_force_N+=(desired-self.balance_assist_force_N)*alpha
                 self.balance_assist_active=abs(self.balance_assist_force_N)>0.05
+                # Phase distinguishes preventive intervention, warning recovery,
+                # and residual force from the low-pass filter.
+                self.balance_assist_phase=('warning_recovery' if self.headroom_warning_active
+                    else 'preventive' if abs(desired)>0.05
+                    else 'force_decay' if abs(self.balance_assist_force_N)>1e-6
+                    else 'off')
                 self.balance_assist_ever|=self.balance_assist_active
                 # With rover_lqr, K[0]*position_reference adds to force.
                 kp=self.controller.K[0]
@@ -198,7 +206,7 @@ class Simulation:
                 acceleration_m_per_virtual_s2=raw_ref.acceleration,
                 configured_distance_m=self.trajectory.distance_m),
                 trajectory=self.trajectory.snapshot().__dict__,balance_assist_active=self.balance_assist_active,balance_assist_ever=self.balance_assist_ever,
-                balance_assist_force_N=self.balance_assist_force_N,balance_assist_reference_m=self.balance_assist_reference_m,
+                balance_assist_force_N=self.balance_assist_force_N,balance_assist_reference_m=self.balance_assist_reference_m,balance_assist_phase=self.balance_assist_phase,
                 headroom_policy=self.headroom_policy,headroom_warning=self.headroom_warning,headroom_warning_count=self.headroom_warning_count,headroom_warning_active=self.headroom_warning_active,
                 headroom_warning_time=self.headroom_warning_time,headroom_warning_speed=self.headroom_warning_speed,
                 post_control=self.post_control,contact=self.contact,geometry=GEOMETRY,shutdown_sample=self.shutdown_sample,running=self.running,stopping=self.stopping,stop_complete=self.stop_complete,auto_stop=self.auto_stop,auto_stop_time=self.auto_stop_time,auto_stop_speed=self.auto_stop_speed,stale=self.stale,building=self.building,message=self.message,
