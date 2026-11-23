@@ -258,6 +258,7 @@ function render(){
   }
   $('feedbackMode').disabled=connecting||disconnecting||switching||!!mode;
   if(!simulation){for(const id of ['trajectoryEnabled','trajectoryTimeWarp','trajectoryDistance','trajectoryDuration','trajectoryApply'])$(id).disabled=!!mode||connecting||disconnecting||switching;
+    syncTrajectoryWarpAvailability();
     $('trajectoryStatus').textContent=['Balance in place','Normal-time minimum jerk','Time-warped minimum jerk'][hardwareTrajectory.mode]+' · '+hardwareTrajectory.distance+' m / '+hardwareTrajectory.duration+' s';}
   for(const id of ['jogLeft','jogRight'])$(id).disabled=!canRun || !(config.count>0 && config.count<=2500);
   $('normalStop').disabled=!fresh||!controllerActive()||!config||(config.flags&4)!==4;
@@ -279,6 +280,7 @@ function render(){
       const editable=!!available&&!simState.running&&!simState.post_control&&!simState.building;
       for(const id of ['trajectoryEnabled','trajectoryTimeWarp','trajectoryDistance','trajectoryDuration','trajectoryApply'])
         $(id).disabled=!editable;
+      syncTrajectoryWarpAvailability();
     }
     $('headroomPolicy').disabled=!available||!!simState.running||!!simState.post_control;
     $('headroomStatus').textContent=simState.headroom_warning?
@@ -376,6 +378,16 @@ $('headroomControls').hidden=!simulation;
 $('trajectoryControls').hidden=false;
 $('trajectoryControls').querySelector('h2').textContent=simulation?'Position trajectory · Simulation':'Position trajectory · STM32';
 $('hardwareModeC').hidden=simulation;
+// Adaptive time warping is meaningful only while following a quintic.
+function syncTrajectoryWarpAvailability(){
+  const follow=$('trajectoryEnabled').checked;
+  if(!follow)$('trajectoryTimeWarp').checked=false;
+  $('trajectoryTimeWarp').disabled=!follow || (simulation
+    ? !!simState?.running || !!simState?.post_control || !!simState?.building || simBusy || switching
+    : !!mode || connecting || disconnecting || switching);
+}
+$('trajectoryEnabled').addEventListener('change',syncTrajectoryWarpAvailability);
+syncTrajectoryWarpAvailability();
 $('trajectoryApply').onclick=guarded(async()=>{
   if(!simulation && (mode || (last && (last.flags&1))))throw Error('Stop controller before changing trajectory');
   const distance=finiteInput('trajectoryDistance',-20,20);
