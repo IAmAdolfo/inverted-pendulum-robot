@@ -152,6 +152,7 @@ void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
         if(!s->stop_seen)return; /* Faults require STOP before a new Run. */
         s->yaw_enabled=false;s->heading_target=0;s->heading=s->yaw_rate=0;s->virtual_duty[0]=s->virtual_duty[1]=0;
         s->forward_origin=s->odometry.position;
+        for(unsigned j=0;j<2;j++){s->side_origin[j]=s->odometry.wheel[j].position_m;s->side_integral[j]=s->side_error_s[j]=0;}
         s->auto_stopping=false;s->balance_failed=false;s->virtual_applied=0;memset(&s->virtual_cmd,0,sizeof(s->virtual_cmd));s->fault=0;s->mode=f->flags;s->stop_seen=false;s->jog_start=now;
         s->balance_assist_force_N=0;s->balance_assist_reference_m=0;
         s->tracking_integral=s->tracking_error_s=s->tracking_target_m_s=0;
@@ -240,6 +241,32 @@ static void demo_mode_c_reference(DemoCore *s,RoverState *reference,
  * Commission gains and current model before powered tests.
  */
 static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,float dt) {
+    if(s->dual_feedback){
+        RoverCommand next=s->virtual_cmd;
+        for(unsigned j=0;j<2;j++){
+            float sign=j?1.0f:-1.0f;
+            float p=virtual_x->p+sign*(float)s->heading*.4064f/2;
+            float v=virtual_x->v+sign*(float)s->yaw_rate*.4064f/2;
+            float ep=p-(s->odometry.wheel[j].position_m-s->side_origin[j]);
+            float target=v+fmaxf(-.15f,fminf(.15f,1.2f*ep));
+            float ev=target-s->odometry.velocity[j];
+            s->side_error_s[j]=(fabsf(ep)>.25f||fabsf(ev)>.50f)?s->side_error_s[j]+dt:0;
+            if(s->side_error_s[j]>.25f)return ROVER_BAD_SAMPLE;
+            float integral=fmaxf(-.5f,fminf(.5f,s->side_integral[j]+.6f*dt*ev));
+            float emf=DEMO_CONFIG.ke_V_s_rad*s->odometry.wheel[j].velocity_m_s/DEMO_CONFIG.radius_m;
+            float bound=DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.model_current_limit_A;
+            float lo=fmaxf(-DEMO_CONFIG.max_duty,(emf-bound)/s->battery);
+            float hi=fminf(DEMO_CONFIG.max_duty,(emf+bound)/s->battery);
+            if(lo>hi)return ROVER_BAD_SAMPLE;
+            float request=(DEMO_CONFIG.ke_V_s_rad*target/DEMO_CONFIG.radius_m+1.5f*ev+integral)/s->battery;
+            float duty=fmaxf(lo,fminf(hi,fmaxf(s->cmd.duty[j]-.35f*dt,fminf(s->cmd.duty[j]+.35f*dt,request))));
+            if(fabsf(duty-request)<1e-6f||(duty<request&&ev<0)||(duty>request&&ev>0))s->side_integral[j]=integral;
+            next.duty[j]=duty;next.voltage_V[j]=duty*s->battery;
+            next.current_A[j]=(next.voltage_V[j]-emf)/DEMO_CONFIG.resistance_ohm;
+            if(j==0){s->tracking_pos_error_m=ep;s->tracking_speed_error_m_s=ev;s->tracking_target_m_s=target;}
+        }
+        s->cmd=next;s->applied=next.duty[0];return ROVER_OK;
+    }
     const float physical_p=s->enc.position_m-s->reference;
     const float physical_v=s->velocity;
     const float pos_error=virtual_x->p-physical_p;
