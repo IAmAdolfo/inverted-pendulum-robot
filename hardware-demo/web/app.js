@@ -146,20 +146,21 @@ function sample(f){
   }
   if(f.type===7){
     if(!f.v.every(Number.isFinite)){stop('Invalid course telemetry');return;}
+    const applied=!!(f.flags&64);
     const stage=f.flags&15, dual=!!(f.flags&16), deg=x=>(x*180/Math.PI).toFixed(1);
     if(stage&&mode){
       const v=(f.count|0)/1e6,rate=f.v[2],dt=courseStamp===null?0:((f.ms-courseStamp)>>>0)/1000;
       if(dt>0&&dt<.15){coursePose[0]+=v*Math.cos(f.v[0])*dt;coursePose[1]+=v*Math.sin(f.v[0])*dt;if(dual){const speed=(f.v[8]+f.v[9])/2;coursePose[2]+=speed*Math.cos(f.v[3])*dt;coursePose[3]+=speed*Math.sin(f.v[3])*dt;}}
       courseStamp=f.ms;
       hardwareYaw={x_m:coursePose[0],y_m:coursePose[1],heading_rad:f.v[0],heading_deg:f.v[0]*180/Math.PI};
-      const point={t:f.ms/1000,ref:f.v[1]*180/Math.PI,heading:hardwareYaw.heading_deg,x:coursePose[0],y:coursePose[1],ex:dual?coursePose[2]:null,ey:dual?coursePose[3]:null,lt:v-rate*.2032,rt:v+rate*.2032,lm:dual?f.v[8]:null,rm:dual?f.v[9]:null,lv:f.v[4]*battery,rv:f.v[5]*battery,la:f.v[6],ra:f.v[7],lp:f.v[4]*100,rp:f.v[5]*100};
+      const point={t:f.ms/1000,ref:f.v[1]*180/Math.PI,heading:hardwareYaw.heading_deg,x:coursePose[0],y:coursePose[1],ex:dual?coursePose[2]:null,ey:dual?coursePose[3]:null,lt:v-rate*.2032,rt:v+rate*.2032,lm:dual?f.v[8]:null,rm:dual?f.v[9]:null,lv:applied?null:f.v[4]*battery,rv:applied?null:f.v[5]*battery,la:f.v[6],ra:f.v[7],lp:applied?null:f.v[4]*100,rp:applied?null:f.v[5]*100};
       yawSamples.push(point);if(yawSamples.length>1500)yawSamples.shift();
       hardwareCourseRows.push([f.ms,stage,point.ref,point.heading,dual?f.v[3]*180/Math.PI:null,point.lt,point.rt,point.lm,point.rm,point.lv,point.rv,point.la,point.ra,point.lp,point.rp,point.x,point.y,point.ex,point.ey]);if(hardwareCourseRows.length>24000)hardwareCourseRows.shift();
     }
     $('hardwareCourseLive').textContent=([ 'Idle','Forward 5 m','Right turn 1','Forward 5 m','Right turn 2','Forward 3 m','Final hold'][stage]||'Unknown')+
       ' | Virtual heading '+deg(f.v[0])+'° / '+deg(f.v[1])+'° | yaw '+deg(f.v[2])+'°/s'+
       (dual?' | Encoder heading '+deg(f.v[3])+'° | L/R speed '+f.v[8].toFixed(2)+' / '+f.v[9].toFixed(2)+' m/s':' | No dual feedback')+
-      ' | Requested PWM '+(100*f.v[4]).toFixed(1)+' / '+(100*f.v[5]).toFixed(1)+'% | Modeled current '+f.v[6].toFixed(2)+' / '+f.v[7].toFixed(2)+' A';
+      (applied?' | Applied PWM ':' | Requested PWM ')+(100*f.v[4]).toFixed(1)+' / '+(100*f.v[5]).toFixed(1)+'% | Modeled current '+f.v[6].toFixed(2)+' / '+f.v[7].toFixed(2)+' A';
     return;
   }
   if(f.type===6){if(!f.v.every(Number.isFinite)){stop('Invalid electrical telemetry');return;}electricalFrame=f;return;}
