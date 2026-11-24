@@ -359,7 +359,14 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
                 slowdown_output(s,dt);
             }
         }
-        bool ok=s->mode==5 ? true : demo_dynamics_step_dual(&s->dynamics,ideal,s->dual_feedback?s->odometry.position-s->forward_origin:s->enc.position_m-s->reference,
+        /* Course emulation tracks wheel motion; pitch is virtual, not measured. */
+        bool course_emulation=s->mode==7 && s->course.stage!=0;
+        if(course_emulation){
+            s->dynamics=s->target_dynamics;
+            s->dynamics.x[0]=s->odometry.position-s->forward_origin;
+            s->dynamics.x[1]=s->odometry.speed;
+        }
+        bool ok=(s->mode==5 || course_emulation) ? true : demo_dynamics_step_dual(&s->dynamics,ideal,s->dual_feedback?s->odometry.position-s->forward_origin:s->enc.position_m-s->reference,
             s->velocity,ideal?s->virtual_applied:s->applied,s->battery,s->disturbance,dt,s->yaw_enabled?s->virtual_duty:NULL,s->yaw_rate);
         if(s->mode==5) {
             /* Reference failed; stopping already initiated above. */
