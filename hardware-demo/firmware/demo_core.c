@@ -68,6 +68,7 @@ static RoverStatus yaw_step(DemoCore *s,const RoverState *x,float dt) {
     return ROVER_OK;
 }
 void demo_core_stop(DemoCore *s,unsigned fault) {
+    s->pitch_velocity_correction=0;
     s->course=(RoverCourse){0};memset(s->side_integral,0,sizeof(s->side_integral));memset(s->side_error_s,0,sizeof(s->side_error_s));s->yaw_enabled=false;s->yaw_limited=false;s->virtual_duty[0]=s->virtual_duty[1]=0;
     s->mode=0;s->applied=0;s->virtual_applied=0;s->fault=fault;s->stop_seen=false;s->disturbance=0;
     s->balance_assist_force_N=0;s->balance_assist_reference_m=0;
@@ -251,7 +252,12 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
        to the loaded reference. Provisional gains, bounded before motor PI. */
     float pitch_error=s->dynamics.x[2]-s->target_dynamics.x[2];
     float rate_error=s->dynamics.x[3]-s->target_dynamics.x[3];
-    float correction=fmaxf(-.6f,fminf(.6f,3.0f*pitch_error+.65f*rate_error));
+    float correction=s->pitch_velocity_correction;
+    float position_error=s->dynamics.x[0]-s->target_dynamics.x[0];
+    float velocity_error=s->dynamics.x[1]-s->target_dynamics.x[1];
+    float accel=24.f*pitch_error+7.f*rate_error+2.f*position_error+3.f*velocity_error;
+    correction=fmaxf(-.6f,fminf(.6f,correction+dt*accel));
+    s->pitch_velocity_correction=correction;
     if(s->dual_feedback){
         RoverCommand next=s->virtual_cmd;
         for(unsigned j=0;j<2;j++){
