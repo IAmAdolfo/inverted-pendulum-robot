@@ -1,5 +1,5 @@
 # Build only. This script never flashes the board.
-param([ValidateSet('monitor','scope','controller')][string]$Profile='monitor',[ValidateSet('left','right')][string]$Side='left')
+param([ValidateSet('monitor','scope','controller')][string]$Profile='monitor',[ValidateSet('left','right','selectable')][string]$Side='left')
 $ErrorActionPreference='Stop'
 $bundles=Join-Path $env:LOCALAPPDATA 'stm32cube\bundles'
 foreach($tool in @('gnu-tools-for-stm32','ninja','cmake')) {
@@ -12,7 +12,7 @@ foreach($tool in @('gnu-tools-for-stm32','ninja','cmake')) {
 foreach($exe in @('arm-none-eabi-gcc','cmake','ninja')) {
     if(-not (Get-Command $exe -ErrorAction SilentlyContinue)){throw "Missing $exe. Install the STM32 VS Code build tools or add your toolchain to PATH."}
 }
-$sideIndex=if($Side -eq 'right'){1}else{0}
+$sideIndex=if($Side -eq 'selectable'){2}elseif($Side -eq 'right'){1}else{0}
 $folder=if($Profile -eq 'scope'){'scope-'+$Side}else{$Profile}
 $output=Join-Path $PSScriptRoot ('build\'+$folder)
 $scope=if($Profile -eq 'scope'){'ON'}else{'OFF'}
