@@ -32,7 +32,7 @@ static volatile bool uart_fault;
 static unsigned used;
 static volatile bool emergency;
 static bool initialized;
-static int direction=1;
+static int direction[2]={1,1};
 void demo_emergency_stop(void) {
     emergency=true;
     if(pwm.Instance) { pwm.Instance->CCR1=0;pwm.Instance->CCR2=0;pwm.Instance->EGR=TIM_EGR_UG; }
@@ -56,23 +56,27 @@ void HAL_UART_ErrorCallback(UART_HandleTypeDef *uart) { if(uart==serial)uart_fau
  * hardware current regulator. Do not replace STOP with continued drive.
  * Keep the one-cycle blanking on direction reversal when editing this.
  */
-static float output(float duty) {
+static float output_side(unsigned side,float duty) {
+    const uint32_t channel=side?TIM_CHANNEL_2:TIM_CHANNEL_1;
+    const uint16_t pin=side?GPIO_PIN_10:GPIO_PIN_5;
     uint32_t irq=__get_PRIMASK();__disable_irq();
     if(emergency || !DEMO_MOTOR_ALLOWED || !isfinite(duty))duty=0;
     duty=0; /* commissioning lock, independent of build profile */
     duty=fmaxf(-DEMO_CONFIG.max_duty,fminf(DEMO_CONFIG.max_duty,duty));
     int next=duty*DEMO_MOTOR_SIGN>=0?1:-1;
-    if(duty!=0 && next!=direction) {
-        /* Drop output and force the compare update BEFORE changing DIR.
-           Leave one full control interval blank on every direction reversal. */
-        __HAL_TIM_SET_COMPARE(&pwm,TIM_CHANNEL_1,0);
+    if(duty!=0 && next!=direction[side]) {
+        __HAL_TIM_SET_COMPARE(&pwm,channel,0);
         pwm.Instance->EGR=TIM_EGR_UG;
-        HAL_GPIO_WritePin(GPIOB,GPIO_PIN_5,next>0?GPIO_PIN_RESET:GPIO_PIN_SET);
-        direction=next;duty=0;
+        HAL_GPIO_WritePin(GPIOB,pin,next>0?GPIO_PIN_RESET:GPIO_PIN_SET);
+        direction[side]=next;duty=0;
     }
-    __HAL_TIM_SET_COMPARE(&pwm,TIM_CHANNEL_1,(uint32_t)(fabsf(duty)*8500));
+    __HAL_TIM_SET_COMPARE(&pwm,channel,(uint32_t)(fabsf(duty)*8500));
     if(!irq)__enable_irq();
     return duty;
+}
+static float output(float duty) {
+    if(duty==0)output_side(1,0);
+    return output_side(0,duty);
 }
 /* Bind HAL encoder/UART handles to this adapter and initialize the
  * TIM1 PWM and TIM3 right encoder. The algorithm in demo_core.c does not
@@ -179,7 +183,8 @@ void demo_board_poll(void) {
         }
         if(demo_encoder_fault)demo_core_stop(&core,9);
         DemoFrame state;demo_core_tick(&core,left_count,now,&state);
-        state.v[4]=core.applied=output(core.applied); /* Actual applied command, including reversal blank. */
+        output_side(1,core.mode && core.mode!=2 ? core.cmd.duty[1] : 0);
+        state.v[4]=core.applied=output_side(0,core.mode ? core.applied : 0); /* Actual applied command, including reversal blank. */
         DemoFrame virtual_state;demo_core_state(&core,&virtual_state);
         DemoFrame trajectory;demo_core_trajectory(&core,&trajectory);
         DemoFrame electrical;demo_core_electrical(&core,&electrical);
