@@ -265,7 +265,7 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
             float hi=fminf(DEMO_CONFIG.max_duty,(emf+bound)/s->battery);
             if(lo>hi)return ROVER_BAD_SAMPLE;
             float request=(DEMO_CONFIG.ke_V_s_rad*target/DEMO_CONFIG.radius_m+1.5f*ev+integral)/s->battery;
-            float duty=fmaxf(lo,fminf(hi,fmaxf(s->cmd.duty[j]-.35f*dt,fminf(s->cmd.duty[j]+.35f*dt,request))));
+            float duty=fmaxf(lo,fminf(hi,fmaxf(s->cmd.duty[j]-3.0f*dt,fminf(s->cmd.duty[j]+3.0f*dt,request))));
             if(fabsf(duty-request)<1e-6f||(duty<request&&ev<0)||(duty>request&&ev>0))s->side_integral[j]=integral;
             next.duty[j]=duty;next.voltage_V[j]=duty*s->battery;
             next.current_A[j]=(next.voltage_V[j]-emf)/DEMO_CONFIG.resistance_ohm;
@@ -301,7 +301,7 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
     float high=fminf(DEMO_CONFIG.max_duty,(emf+current_V)/s->battery);
     if(low>high) return ROVER_BAD_SAMPLE;
     float desired=fmaxf(low,fminf(high,v_request/s->battery));
-    float slew=0.35f*dt;
+    float slew=03.0f*dt;
     float applied=fmaxf(s->applied-slew,fminf(s->applied+slew,desired));
     /* Slew-constrained PWM must also satisfy the modeled-current envelope. */
     applied=fmaxf(low,fminf(high,applied));
