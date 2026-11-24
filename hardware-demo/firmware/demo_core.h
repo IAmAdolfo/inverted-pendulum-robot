@@ -4,6 +4,7 @@
 #include "rover_time_warp.h"
 #include "rover_odometry.h"
 #include "rover_yaw.h"
+#include "rover_course.h"
 #include "demo_config.h"
 #include "demo_dynamics.h"
 #include "rover_stop.h"
@@ -19,6 +20,10 @@ typedef struct {
 } DemoFrame;
 typedef struct {
     RoverEncoder enc;
+    RoverCourse course;
+    float course_origin;
+    unsigned arm_trajectory_mode;
+    float arm_distance, arm_duration;
     RoverOdometry odometry;
     bool dual_feedback;
     float heading_origin, forward_origin;
