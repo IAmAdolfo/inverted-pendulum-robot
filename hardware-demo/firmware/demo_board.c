@@ -32,6 +32,9 @@ static uint8_t tx_bytes[128];
 static uint32_t tx_started;
 volatile uint32_t demo_cycle_interval_ms,demo_cycle_compute_us,demo_cycle_peak_us,demo_cycle_missed_interval_ms;
 volatile uint32_t demo_tx_busy_skips;
+volatile uint32_t demo_odometry_peak_us,demo_core_peak_us,demo_telemetry_peak_us,demo_rx_peak_us;
+static uint32_t elapsed_us(uint32_t start){return (uint32_t)(((uint64_t)(DWT->CYCCNT-start)*1000000u)/SystemCoreClock);}
+static void record_peak(volatile uint32_t *peak,uint32_t start){uint32_t us=elapsed_us(start);if(us>*peak)*peak=us;}
 static uint8_t rx_byte;
 static volatile uint8_t rx_queue[256];
 static volatile uint16_t rx_head,rx_tail;
@@ -172,6 +175,7 @@ void demo_board_poll(void) {
         HAL_NVIC_EnableIRQ(LPUART1_IRQn);
     }
     /* Bounded receive work prevents a noisy input from starving control. */
+    uint32_t rx_start=DWT->CYCCNT;
     for(unsigned i=0;i<128 && rx_head!=rx_tail;i++) {
         uint8_t b=rx_queue[rx_tail&255u];rx_tail++;
         rx[used++]=b;
@@ -183,6 +187,7 @@ void demo_board_poll(void) {
             } else { memmove(rx,rx+1,63);used=63; }
         }
     }
+    record_peak(&demo_rx_peak_us,rx_start);
     now=HAL_GetTick();
     if(emergency) { demo_core_stop(&core,demo_encoder_fault?odometry_fault_code:9);output(0); }
     if(now-core.tick>=DEMO_PERIOD_MS) {
@@ -216,14 +221,15 @@ void demo_board_poll(void) {
             }
         }
         if(demo_encoder_fault)demo_core_stop(&core,odometry_fault_code);
+        record_peak(&demo_odometry_peak_us,cycle_start);
+        uint32_t core_start=DWT->CYCCNT;
         DemoFrame state;demo_core_tick(&core,left_count,now,&state);
+        record_peak(&demo_core_peak_us,core_start);
+        uint32_t telemetry_start=DWT->CYCCNT;
         const float left=output_side(0,core.mode==2 ? core.jog : core.mode==7 ? core.cmd.duty[0] : 0);
         const float right=output_side(1,core.mode==2 ? core.jog : core.mode ? core.cmd.duty[1] : 0);
         state.v[4]=left; /* legacy telemetry reports left output only */
         (void)right; /* Actual applied command, including reversal blank. */
-        DemoFrame virtual_state;demo_core_state(&core,&virtual_state);
-        DemoFrame trajectory;demo_core_trajectory(&core,&trajectory);
-        DemoFrame electrical;demo_core_electrical(&core,&electrical);
         /* At 230400 baud, transmit at most TWO 64-byte frames per
            10-ms control period (about 5.56 ms on the wire).
            State: 100 Hz. Virtual state: nominal 70 Hz. Trajectory,
@@ -239,15 +245,16 @@ void demo_board_poll(void) {
             demo_core_config(&aux);
         } else {
             unsigned slot=core.seq%10u;
-            if(slot==2u)aux=trajectory;
-            else if(slot==6u)aux=electrical;
-            else if(slot==4u){memset(&aux,0,sizeof(aux));aux.type=8;aux.seq=core.seq;aux.ms=core.tick;aux.v[0]=demo_cycle_interval_ms;aux.v[1]=demo_cycle_compute_us;aux.v[2]=demo_cycle_peak_us;aux.v[3]=demo_cycle_missed_interval_ms;aux.v[4]=demo_tx_busy_skips;}
+            if(slot==2u)demo_core_trajectory(&core,&aux);
+            else if(slot==6u)demo_core_electrical(&core,&aux);
+            else if(slot==4u){memset(&aux,0,sizeof(aux));aux.type=8;aux.seq=core.seq;aux.ms=core.tick;aux.v[0]=demo_cycle_interval_ms;aux.v[1]=demo_cycle_compute_us;aux.v[2]=demo_cycle_peak_us;aux.v[3]=demo_cycle_missed_interval_ms;aux.v[4]=demo_tx_busy_skips;aux.v[5]=demo_odometry_peak_us;aux.v[6]=demo_core_peak_us;aux.v[7]=demo_telemetry_peak_us;aux.v[8]=demo_rx_peak_us;}
             else if(slot==8u){demo_core_course(&core,&aux);aux.flags|=64u;aux.v[4]=left;aux.v[5]=right;}
-            else aux=virtual_state;
+            else demo_core_state(&core,&aux);
         }
         demo_cycle_compute_us=(uint32_t)(((uint64_t)(DWT->CYCCNT-cycle_start)*1000000u)/SystemCoreClock);
         if(demo_cycle_compute_us>demo_cycle_peak_us)demo_cycle_peak_us=demo_cycle_compute_us;
         bool sent=transmit_pair(&aux,&state);
+        record_peak(&demo_telemetry_peak_us,telemetry_start);
         if(!sent) { demo_core_stop(&core,8);core.applied=output(0); }
     }
     IWDG->KR=0xaaaa;
