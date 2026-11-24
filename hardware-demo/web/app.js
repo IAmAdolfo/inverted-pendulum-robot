@@ -136,7 +136,7 @@ function start(next,jogDuty=0){
   say(next!==2?'Starting controller on STM32…':'Starting bounded direction-check pulse…');void send();
 }
 function sample(f){
-  if(f.type===8){let el=document.getElementById('timingDiagnostic');if(!el){el=document.createElement('div');el.id='timingDiagnostic';$('age').parentElement.append(el);}el.textContent=`STM32 timing: interval ${f.v[0]} ms | compute ${f.v[1]} µs | peak ${f.v[2]} µs | missed interval ${f.v[3]} ms | TX skips ${f.v[4]}`;return;}
+  if(f.type===8){let el=document.getElementById('timingDiagnostic');if(!el){el=document.createElement('div');el.id='timingDiagnostic';$('age').parentElement.append(el);}el.textContent=`STM32 timing: interval ${f.v[0]} ms | compute ${f.v[1]} µs | peak ${f.v[2]} µs | missed interval ${f.v[3]} ms | TX skips ${f.v[4]} | odometry peak ${f.v[5]} µs | core peak ${f.v[6]} µs | output/TX peak ${f.v[7]} µs | RX peak ${f.v[8]} µs`;return;}
   if(f.type===3){
     if(!f.v.every(Number.isFinite)||f.v[6]<0)return;
     config=f;
