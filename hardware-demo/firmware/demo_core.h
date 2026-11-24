@@ -34,6 +34,7 @@ typedef struct {
     float virtual_applied;
     /* Unloaded-motor emulation: ideal rover supplies target wheel motion. */
     float side_origin[2], side_integral[2], side_error_s[2];
+    float pitch_velocity_correction;
     float tracking_integral, tracking_error_s, tracking_target_m_s;
     float tracking_pos_error_m, tracking_speed_error_m_s;
     unsigned jog_side;
