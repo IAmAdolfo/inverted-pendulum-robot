@@ -304,3 +304,9 @@ courseUI.api.sample({type:7,seq:1,ms:10,count:0,flags:18,v:[-1,-1.57,-.1,-.9,.1,
 assert.match(courseUI.element('hardwareCourseLive').textContent,/Right turn 1/);
 assert.match(courseUI.element('hardwareCourseLive').textContent,/Modeled current/);
 console.log('Hardware course telemetry display passed');
+
+// Course rendering must use hardware state even when no PC simulation exists.
+courseUI.api.sample({type:7,seq:2,ms:20,count:100000,flags:18,v:[-1,-1.57,-.1,-.9,.1,-.1,.2,-.2,.03,-.03]});
+assert.doesNotThrow(()=>courseUI.render());
+assert.match(courseUI.element('yawPhysics').textContent,/encoder dead reckoning/);
+console.log('Hardware course canvas and missing wheel telemetry rendering passed');
