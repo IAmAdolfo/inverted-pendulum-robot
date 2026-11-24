@@ -189,8 +189,8 @@ void demo_board_poll(void) {
         }
         if(demo_encoder_fault)demo_core_stop(&core,9);
         DemoFrame state;demo_core_tick(&core,left_count,now,&state);
-        const float left=output_side(0,core.mode ? core.applied : 0);
-        const float right=output_side(1,core.mode==2 ? core.applied : core.mode ? core.cmd.duty[1] : 0);
+        const float left=output_side(0,core.mode==2 ? core.jog : core.mode ? core.applied : 0);
+        const float right=output_side(1,core.mode==2 ? core.jog : core.mode ? core.cmd.duty[1] : 0);
         state.v[4]=core.applied=left; /* legacy telemetry reports left output only */
         (void)right; /* Actual applied command, including reversal blank. */
         DemoFrame virtual_state;demo_core_state(&core,&virtual_state);
@@ -214,7 +214,7 @@ void demo_board_poll(void) {
             unsigned slot=core.seq%5u;
             if(slot==0u)sent=transmit(&trajectory);
             else if(slot==4u)sent=transmit(&electrical);
-            else if(slot==2u){DemoFrame course;demo_core_course(&core,&course);sent=transmit(&course);}
+            else if(slot==2u){DemoFrame course;demo_core_course(&core,&course);course.flags|=64u;course.v[4]=left;course.v[5]=right;sent=transmit(&course);}
             else sent=transmit(&virtual_state);
         }
         sent=sent && transmit(&state);
