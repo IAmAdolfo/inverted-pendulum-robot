@@ -10,7 +10,7 @@ import os
 import subprocess
 
 HERE = Path(__file__).resolve().parent
-FIRMWARE = HERE.parent / 'review/lqr-spi-package/firmware'
+FIRMWARE = HERE.parent / 'shared'
 SOURCES = [FIRMWARE/'rover_control.c', FIRMWARE/'rover_control.h',
            HERE/'controller_parameters.h', HERE/'native_bridge.c', HERE.parent/'shared/rover_config.h', HERE.parent/'shared/rover_stop.h']
 BUILD = HERE/'build'
