@@ -241,6 +241,7 @@ void demo_board_poll(void) {
             unsigned slot=core.seq%10u;
             if(slot==2u)aux=trajectory;
             else if(slot==6u)aux=electrical;
+            else if(slot==4u){memset(&aux,0,sizeof(aux));aux.type=8;aux.seq=core.seq;aux.ms=core.tick;aux.v[0]=demo_cycle_interval_ms;aux.v[1]=demo_cycle_compute_us;aux.v[2]=demo_cycle_peak_us;aux.v[3]=demo_cycle_missed_interval_ms;aux.v[4]=demo_tx_busy_skips;}
             else if(slot==8u){demo_core_course(&core,&aux);aux.flags|=64u;aux.v[4]=left;aux.v[5]=right;}
             else aux=virtual_state;
         }
