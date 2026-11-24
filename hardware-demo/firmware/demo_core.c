@@ -262,13 +262,13 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
             float target=v+correction+fmaxf(-.15f,fminf(.15f,1.2f*ep));
             float ev=target-s->odometry.velocity[j];
             s->side_error_s[j]=(fabsf(ep)>.25f||fabsf(ev)>.50f)?s->side_error_s[j]+dt:0;
-            if(s->side_error_s[j]>.25f)return ROVER_BAD_SAMPLE;
+            if(s->side_error_s[j]>.25f){s->fault=26;return ROVER_BAD_SAMPLE;}
             float integral=fmaxf(-.5f,fminf(.5f,s->side_integral[j]+.6f*dt*ev));
             float emf=DEMO_CONFIG.ke_V_s_rad*s->odometry.wheel[j].velocity_m_s/DEMO_CONFIG.radius_m;
             float bound=DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.model_current_limit_A;
             float lo=fmaxf(-DEMO_CONFIG.max_duty,(emf-bound)/s->battery);
             float hi=fminf(DEMO_CONFIG.max_duty,(emf+bound)/s->battery);
-            if(lo>hi)return ROVER_BAD_SAMPLE;
+            if(lo>hi){s->fault=27;return ROVER_BAD_SAMPLE;}
             /* Provisional unloaded motor time constant, matched to host surrogate. */
             float acceleration_ff=DEMO_CONFIG.ke_V_s_rad*.08f*s->target_dynamics.acceleration/DEMO_CONFIG.radius_m;
             float request=(DEMO_CONFIG.ke_V_s_rad*target/DEMO_CONFIG.radius_m+acceleration_ff+1.5f*ev+integral)/s->battery;
@@ -291,7 +291,7 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
     /* Persistently losing track disarms; a brief target transition is allowed. */
     s->tracking_error_s=(fabsf(pos_error)>0.25f || fabsf(speed_error)>0.50f)
         ?s->tracking_error_s+dt:0.0f;
-    if(s->tracking_error_s>0.25f) return ROVER_BAD_SAMPLE;
+    if(s->tracking_error_s>0.25f){s->fault=26;return ROVER_BAD_SAMPLE;}
     /* Conservative, provisional voltage PI; anti-windup and slew limiting. */
     float integral=fmaxf(-0.5f,fminf(0.5f,s->tracking_integral+0.6f*dt*speed_error));
     float v_request=DEMO_CONFIG.ke_V_s_rad*target/DEMO_CONFIG.radius_m
@@ -307,7 +307,7 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
        This is NOT measured current protection. */
     float low=fmaxf(-DEMO_CONFIG.max_duty,(emf-current_V)/s->battery);
     float high=fminf(DEMO_CONFIG.max_duty,(emf+current_V)/s->battery);
-    if(low>high) return ROVER_BAD_SAMPLE;
+    if(low>high){s->fault=27;return ROVER_BAD_SAMPLE;}
     float desired=fmaxf(low,fminf(high,v_request/s->battery));
     float slew=3.0f*dt;
     float applied=fmaxf(s->applied-slew,fminf(s->applied+slew,desired));
@@ -417,7 +417,7 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
                     else status=rover_force_to_pwm(&DEMO_CONFIG,s->virtual_cmd.limited_force_N,physical_w,s->battery,&s->cmd);
                 }
             } else status=rover_step(&DEMO_CONFIG,&x,&ref,physical_w,s->battery,dt,&s->cmd);
-            if(status!=ROVER_OK)demo_core_stop(s,10+(unsigned)status);
+            if(status!=ROVER_OK)demo_core_stop(s,(s->fault==26||s->fault==27)?s->fault:10+(unsigned)status);
             else s->applied=s->cmd.duty[0];
             }
         }
