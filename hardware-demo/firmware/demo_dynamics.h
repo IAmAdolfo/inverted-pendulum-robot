@@ -42,7 +42,8 @@ static inline bool demo_dynamics_step_dual(DemoDynamics *d,bool ideal,float meas
     if(!ideal) {
         float raw=(measured_v-d->previous_velocity)/dt;
         d->previous_velocity=measured_v;
-        d->acceleration+=dt/(.02f+dt)*(raw-d->acceleration);
+        /* Encoder velocity is already filtered upstream; avoid a second long lag. */
+        d->acceleration+=dt/(.005f+dt)*(raw-d->acceleration);
         d->x[0]=measured_p;d->x[1]=measured_v;
     }
     unsigned n=(unsigned)ceilf(dt/.0005f);float h=dt/n;
