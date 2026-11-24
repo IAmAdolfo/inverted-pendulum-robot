@@ -117,7 +117,7 @@ function ready(){
   if(mode||last.flags&1)throw Error('Stop the motor first');
   if(last.flags>>>8)throw Error('Clear the board fault before starting');
 }
-function simSetup(action){return {action,course_enabled:$('courseEnabled').checked,initial:finiteInput('initial',-Infinity,Infinity),battery:finiteInput('battery',8,12.7),trajectory:{enabled:$('trajectoryEnabled').checked,time_warp_enabled:$('trajectoryEnabled').checked&&$('trajectoryTimeWarp').checked,distance_m:finiteInput('trajectoryDistance',-20,20),duration_s:finiteInput('trajectoryDuration',1,120)},yaw:{inertia_scale:finiteInput('yawInertiaScale',.25,3),damping_scale:finiteInput('yawDampingScale',.25,3),scrub_scale:finiteInput('yawScrubScale',.25,3),enabled:$('yawEnabled').checked,target_deg:finiteInput('yawTarget',-180,180),duration_s:finiteInput('yawDuration',2,60)}};}
+function simSetup(action){return {action,course_enabled:$('courseEnabled').checked,initial:finiteInput('initial',-Infinity,Infinity),battery:finiteInput('battery',8,12.7),trajectory:{enabled:$('trajectoryEnabled').checked,time_warp_enabled:$('trajectoryEnabled').checked&&$('trajectoryTimeWarp').checked,distance_m:finiteInput('trajectoryDistance',-20,20),duration_s:finiteInput('trajectoryDuration',1,120)},yaw:{wheelbase_m:finiteInput('wheelbaseM',.15,.8),tire_mu:finiteInput('tireMu',.05,1.5),inertia_scale:finiteInput('yawInertiaScale',.25,3),damping_scale:finiteInput('yawDampingScale',.25,3),scrub_scale:finiteInput('yawScrubScale',.25,3),enabled:$('yawEnabled').checked,target_deg:finiteInput('yawTarget',-180,180),duration_s:finiteInput('yawDuration',2,60)}};}
 function start(next,jogDuty=0){
   if(simulation){if(next!==1)throw Error('Motor pulses are Hardware-only');return simAction(simSetup('configure_run'));}
   ready();
@@ -407,7 +407,7 @@ function render(){
       $('motionMode').disabled=!available||simState.running||simState.post_control||simState.building;
       $('courseEnabled').disabled=!available||simState.running||simState.post_control||simState.building;
       $('yawStatus').textContent=(yaw.enabled?'Yaw enabled':'Yaw disabled')+' · desired '+yaw.reference_heading_deg.toFixed(1)+'° · encoder '+yaw.heading_deg.toFixed(1)+'° · true model '+yaw.true_heading_deg.toFixed(1)+'° · yaw rate '+(yaw.yaw_rate_rad_s*180/Math.PI).toFixed(1)+'°/s'+(yaw.turning_limited?' · turning limited':'');
-      for(const id of ['yawEnabled','yawTarget','yawDuration','yawInertiaScale','yawDampingScale','yawScrubScale'])$(id).disabled=!available||simState.running||simState.post_control||simState.building;
+      for(const id of ['yawEnabled','yawTarget','yawDuration','yawInertiaScale','yawDampingScale','yawScrubScale','wheelbaseM','tireMu'])$(id).disabled=!available||simState.running||simState.post_control||simState.building;
     }
     $('headroomPolicy').disabled=!available||!!simState.running||!!simState.post_control;
     $('headroomStatus').textContent=simState.headroom_warning_count?
