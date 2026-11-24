@@ -67,7 +67,9 @@ static float output_side(unsigned side,float duty) {
     if(core.mode!=2 || side!=(DEMO_SCOPE_SIDE==2 ? core.jog_side : DEMO_SCOPE_SIDE) || fabsf(duty)>DEMO_JOG_DUTY+0.000001f)duty=0;
 #else
     /* Initial unloaded bench operation only; all other modes locked. */
-    if(core.mode!=7 || !core.dual_feedback || demo_encoder_fault || uart_fault)duty=0;
+    if(!core.dual_feedback || demo_encoder_fault || uart_fault)duty=0;
+    else if(core.mode==2){if(side!=core.jog_side || fabsf(duty)>DEMO_JOG_DUTY+0.000001f)duty=0;}
+    else if(core.mode!=7)duty=0;
     duty=fmaxf(-0.10f,fminf(0.10f,duty));
 #endif
     duty=fmaxf(-DEMO_CONFIG.max_duty,fminf(DEMO_CONFIG.max_duty,duty));
