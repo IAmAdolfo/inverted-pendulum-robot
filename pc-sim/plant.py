@@ -29,16 +29,28 @@ def traction_forces(x,voltages,c,yaw_rate=0.0,track_width=0.4064):
     currents=[(v-c['ke']*w)/c['R'] for v,w in zip(voltages,omega)]
     requested=[(c['motors']/2)*(c['kt']*i-c['b']*w)/c['radius']
                for i,w in zip(currents,omega)]
-    per_side_grip=TIRE_FRICTION_MU*EFFECTIVE_MASS_KG*GRAVITY_M_S2/2
-    lateral_per_side=EFFECTIVE_MASS_KG*x[1]*yaw_rate/2
-    lateral_used=min(abs(lateral_per_side),per_side_grip)
-    available=math.sqrt(max(0.0,per_side_grip**2-lateral_used**2))
-    actual=[max(-available,min(available,f)) for f in requested]
+    mu=c.get('tire_mu',TIRE_FRICTION_MU)
+    wheelbase=c.get('wheelbase_m',.381)
+    scrub_scale=c.get('tire_scrub_scale',1.)
+    grip=mu*EFFECTIVE_MASS_KG*GRAVITY_M_S2/4
+    demand=EFFECTIVE_MASS_KG*x[1]*yaw_rate/4
+    wheels=[]
+    for side,y in enumerate((track_width/2,-track_width/2)):
+        for longitudinal in (wheelbase/2,-wheelbase/2):
+            vy=yaw_rate*longitudinal
+            # Provisional regularized lateral sliding law plus centripetal demand.
+            fy=max(-grip,min(grip,demand-grip*math.tanh(scrub_scale*vy/.15)))
+            available=math.sqrt(max(0.,grip**2-fy**2))
+            fx=max(-available,min(available,requested[side]/2))
+            wheels.append(dict(x=longitudinal,y=y,fx=fx,fy=fy,vy=vy,available=available))
+    actual=[sum(w['fx'] for w in wheels[i:i+2]) for i in (0,2)]
     return actual,currents,dict(requested_forces_N=requested,
-        lateral_demand_N=2*lateral_per_side,
-        lateral_grip_saturated=abs(lateral_per_side)>per_side_grip,
-        longitudinal_grip_per_side_N=available,
-        traction_limited=any(abs(a-b)>1e-9 for a,b in zip(actual,requested)))
+        lateral_demand_N=4*demand,
+        lateral_grip_saturated=any(abs(w['fy'])>=grip for w in wheels),
+        longitudinal_grip_per_side_N=min(sum(w['available'] for w in wheels[i:i+2]) for i in (0,2)),
+        traction_limited=any(abs(a-b)>1e-9 for a,b in zip(actual,requested)),
+        scrub_moment_Nm=sum(w['x']*w['fy'] for w in wheels),
+        wheels=wheels)
 
 def motor(x,voltages,c,yaw_rate=0.0,track_width=0.4064):
     """Two side-specific wheel speeds and currents (one motor equivalent per side).
