@@ -3,6 +3,7 @@
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 static DemoFrame command(const DemoFrame *t,unsigned mode,float angle) {
     DemoFrame c={0};c.type=1;c.seq=t->seq;c.ms=t->ms;c.flags=mode;
     c.v[0]=angle;c.v[2]=12;return c;
@@ -48,8 +49,34 @@ static void commissioning_transitions(void) {
     }
     puts("Repeated controller-profile left/right jog, zero-lean run and STOP passed");
 }
+/* Ideal-following dual-encoder baseline; not a physical motor model. */
+static void dual_balance_regression(void){
+ for(int angle=-5;angle<=5;angle++) {
+  if(angle!=0 && abs(angle)!=1 && abs(angle)!=5)continue;
+  DemoCore s;DemoFrame t,c;RoverOdometry od={0};
+  assert(demo_core_init(&s,0,0));assert(demo_core_dual_feedback(&s,&od));
+  demo_core_tick(&s,0,10,&t);c=command(&t,0,0);demo_core_receive(&s,&c,10);
+  demo_core_tick(&s,0,20,&t);c=command(&t,7,angle*.0174532925f);demo_core_receive(&s,&c,20);
+  assert(s.mode==7);
+  for(unsigned ms=30;ms<=12020;ms+=10){
+   od.position=s.target_dynamics.x[0];od.speed=s.target_dynamics.x[1];
+   for(unsigned j=0;j<2;j++){od.wheel[j].position_m=od.position;od.velocity[j]=od.speed;od.wheel[j].velocity_m_s=od.speed;}
+   assert(demo_core_dual_feedback(&s,&od));
+   c=command(&t,7,0);c.v[5]=(ms>=3000 && ms<3100)?2.f:0.f;
+   demo_core_receive(&s,&c,ms);demo_core_tick(&s,0,ms,&t);
+   if(s.mode!=7){printf("Dual balance fault: angle=%d ms=%u fault=%u\n",angle,ms,s.fault);fflush(stdout);}
+   assert(s.mode==7);
+   for(unsigned j=0;j<2;j++){assert(isfinite(s.cmd.duty[j]));assert(fabsf(s.cmd.duty[j])<=DEMO_CONFIG.max_duty+1e-5f);assert(fabsf(s.cmd.current_A[j])<=DEMO_CONFIG.model_current_limit_A+1e-4f);}
+  }
+  printf("Dual balance angle=%d target lean=%g observed lean=%g\n",angle,s.target_dynamics.x[2],s.dynamics.x[2]);fflush(stdout);
+  assert(fabsf(s.target_dynamics.x[2])<.00872665f);
+  assert(fabsf(s.dynamics.x[2])<.00872665f);
+  c=command(&t,0,0);demo_core_receive(&s,&c,12020);assert(s.mode==0 && s.cmd.duty[0]==0 && s.cmd.duty[1]==0);
+ }
+}
 int main(void) {
     commissioning_transitions();
+    dual_balance_regression();
     DemoCore s;DemoFrame t,c,state,cfg;
     demo_core_config(&cfg);assert((cfg.flags&3)==3);
     assert((cfg.flags&32u)==32u); /* compiled Mode C hardware demo */
