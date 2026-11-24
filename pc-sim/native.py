@@ -93,3 +93,20 @@ class Controller:
 
     def needs_early_stop(self,speed,battery):
         return bool(self.dll.sim_needs_early_stop(speed,battery))
+
+# Cache by source fingerprint, not by an assumed permanent DLL version.
+_odometry_controller = None
+def odometry_library():
+    global _odometry_controller
+    stamp=fingerprint()
+    if _odometry_controller is None or _odometry_controller.stamp!=stamp:
+        _odometry_controller=build()
+    dll=_odometry_controller.dll
+    dll.sim_odometry_size.argtypes=[]
+    dll.sim_odometry_size.restype=ct.c_uint
+    dll.sim_odometry_reset.argtypes=[ct.c_void_p]
+    dll.sim_odometry_reset.restype=ct.c_int
+    dll.sim_odometry_update.argtypes=[ct.c_void_p,ct.c_uint32,ct.c_uint32,
+        ct.c_double,ct.c_double,ct.c_double,ct.c_double,ct.c_double,ct.POINTER(ct.c_double)]
+    dll.sim_odometry_update.restype=ct.c_int
+    return dll

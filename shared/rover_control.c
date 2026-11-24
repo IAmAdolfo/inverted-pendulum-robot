@@ -149,6 +149,10 @@ bool rover_odometry_update(RoverOdometry *o,const uint32_t count[2],float dt,
     n.speed=.5f*(n.velocity[0]+n.velocity[1]);
     n.heading=(n.wheel[1].position_m-n.wheel[0].position_m)/track;
     n.yaw_rate=(n.velocity[1]-n.velocity[0])/track;
+    float ds=n.position-o->position;
+    float mid=.5f*(n.heading+o->heading);
+    n.x_m+=ds*cosf(mid);n.y_m+=ds*sinf(mid);
+    if(!isfinite(n.x_m)||!isfinite(n.y_m))return false;
     if(!isfinite(n.position)||!isfinite(n.speed)||!isfinite(n.heading)||!isfinite(n.yaw_rate))return false;
     *o=n;return true;
 }

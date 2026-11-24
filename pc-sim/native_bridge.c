@@ -47,3 +47,26 @@ EXPORT int sim_needs_early_stop(double speed,double battery) {
     float w[2]={(float)speed/PC_SIM_CONFIG.radius_m,(float)speed/PC_SIM_CONFIG.radius_m};
     return rover_needs_early_stop(&PC_SIM_CONFIG,w,(float)battery)?1:0;
 }
+
+/* Opaque, caller-owned state; allocation alignment supplied by Python. */
+EXPORT unsigned sim_odometry_size(void) { return (unsigned)sizeof(RoverOdometry); }
+EXPORT int sim_odometry_reset(void *state) {
+    const uint32_t counts[2]={0,0},arr[2]={UINT32_MAX,UINT32_MAX};
+    const int signs[2]={1,1};
+    return rover_odometry_init((RoverOdometry*)state,counts,arr,signs);
+}
+EXPORT int sim_odometry_update(void *state,uint32_t left,uint32_t right,
+    double dt,double radius,double cpr,double track,double tau,double *out) {
+    RoverConfig c=PC_SIM_CONFIG;
+    c.radius_m=(float)radius;c.counts_per_rev=(float)cpr;
+    /* Offline samples can have arbitrary intervals; firmware retains its
+       fixed configured timing guard. */
+    c.sample_s=(float)dt;
+    const uint32_t counts[2]={left,right};
+    RoverOdometry *o=(RoverOdometry*)state;
+    if(!rover_odometry_update(o,counts,(float)dt,(float)track,(float)tau,&c))return 0;
+    out[0]=o->wheel[0].position_m;out[1]=o->wheel[1].position_m;
+    out[2]=o->velocity[0];out[3]=o->velocity[1];out[4]=o->speed;
+    out[5]=o->heading;out[6]=o->yaw_rate;out[7]=o->x_m;out[8]=o->y_m;
+    return 1;
+}

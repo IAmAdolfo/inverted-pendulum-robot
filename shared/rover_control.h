@@ -52,6 +52,7 @@ RoverStatus rover_step(const RoverConfig *c, const RoverState *x,
 typedef struct {
     RoverEncoder wheel[2];
     float velocity[2], position, speed, heading, yaw_rate;
+    float x_m, y_m;
 } RoverOdometry;
 bool rover_odometry_init(RoverOdometry *o,const uint32_t count[2],
                          const uint32_t arr[2],const int sign[2]);
