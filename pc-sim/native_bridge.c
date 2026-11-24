@@ -85,3 +85,7 @@ EXPORT int sim_time_warp(double *v,double distance,double duration,int warped,co
     double out[]={s.phase,s.rate,s.rate_dot,s.rate_ddot,s.weight,s.raw_p,s.raw_v,s.raw_a,s.p,s.v,s.a,s.frozen?1:0};
     for(int i=0;i<12;i++)v[i]=out[i];return 1;
 }
+
+#include "rover_yaw.h"
+EXPORT int sim_yaw_command(double kp,double kd,double inertia,double cap,double ref,double rr,double ra,double heading,double rate,double *out){return rover_yaw_command(kp,kd,inertia,cap,ref,rr,ra,heading,rate,out);}
+EXPORT int sim_yaw_allocate(double f,double m,double lc,double rc,double track,double conversion,double *out){return rover_yaw_allocate(f,m,lc,rc,track,conversion,out);}

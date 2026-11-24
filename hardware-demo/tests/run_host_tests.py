@@ -11,6 +11,6 @@ for enabled, scope, feedback in ((0,0,0),(1,0,0),(1,1,0),(1,0,1),(0,0,2)):
     script=BUILD/'host-test.cmd'
     script.write_text(f'@echo off\ncall "{setup}" >nul\nif errorlevel 1 exit /b 1\n'
         f'cl /nologo /std:c11 /W4 /D_CRT_SECURE_NO_WARNINGS /DDEMO_MOTOR_ALLOWED={enabled} /DDEMO_SCOPE_TEST={scope} /I"{FW}" /I"{CONTROL}" '
-        f'"{FW / "demo_core.c"}" "{CONTROL / "rover_control.c"}" "{CONTROL / "rover_encoder.c"}" "{CONTROL / "rover_odometry.c"}" "{CONTROL / "rover_motor.c"}" "{CONTROL / "rover_trajectory.c"}" "{CONTROL / "rover_time_warp.c"}" "{ROOT / "tests" / test_source}" /Fe:"{exe}"\n')
+        f'"{FW / "demo_core.c"}" "{CONTROL / "rover_control.c"}" "{CONTROL / "rover_encoder.c"}" "{CONTROL / "rover_odometry.c"}" "{CONTROL / "rover_motor.c"}" "{CONTROL / "rover_trajectory.c"}" "{CONTROL / "rover_time_warp.c"}" "{CONTROL / "rover_yaw.c"}" "{ROOT / "tests" / test_source}" /Fe:"{exe}"\n')
     subprocess.run(['cmd','/d','/c',str(script)],cwd=BUILD,check=True)
     subprocess.run([str(exe)],cwd=BUILD,check=True)

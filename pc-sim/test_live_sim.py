@@ -285,7 +285,7 @@ class LiveTests(unittest.TestCase):
         shutil.copy2(native.HERE.parent/'shared/rover_stop.h',root/'shared/rover_stop.h')
         for name in ['native.py','native_bridge.c','controller_parameters.h','server.py','plant.py','minimum_jerk.py','time_warp.py','yaw_live.py','yaw_guidance.py','yaw_odometry.py']:
             shutil.copy2(native.HERE/name, pc/name)
-        for name in ["rover_control.c","rover_control.h","rover_encoder.c","rover_encoder.h","rover_odometry.c","rover_odometry.h","rover_motor.c","rover_motor.h","rover_types.h","rover_trajectory.c","rover_trajectory.h","rover_time_warp.c","rover_time_warp.h"]:
+        for name in ["rover_control.c","rover_control.h","rover_encoder.c","rover_encoder.h","rover_odometry.c","rover_odometry.h","rover_motor.c","rover_motor.h","rover_types.h","rover_trajectory.c","rover_trajectory.h","rover_time_warp.c","rover_time_warp.h","rover_yaw.c","rover_yaw.h"]:
             shutil.copy2(native.FIRMWARE/name, fw/name)
         script = '''
 import math, threading, time

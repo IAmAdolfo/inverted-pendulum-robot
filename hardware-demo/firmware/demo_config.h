@@ -12,6 +12,6 @@
 #define DEMO_JOG_DUTY (DEMO_JOG_BASIS_POINTS / 10000.0f)
 #define DEMO_PERIOD_MS 10u
 #define DEMO_TIMEOUT_MS 60u
-#include "../../shared/rover_config.h"
+#include "rover_config.h"
 static const RoverConfig DEMO_CONFIG = ROVER_CONFIG_INITIALIZER;
 #endif

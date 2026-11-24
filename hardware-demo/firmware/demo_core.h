@@ -4,7 +4,7 @@
 #include "rover_time_warp.h"
 #include "demo_config.h"
 #include "demo_dynamics.h"
-#include "../../shared/rover_stop.h"
+#include "rover_stop.h"
 #include <stddef.h>
 #define DEMO_FRAME_SIZE 64
 /* Fixed-width little-endian wire format, never a packed native C struct.

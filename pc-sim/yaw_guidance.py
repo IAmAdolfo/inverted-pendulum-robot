@@ -7,6 +7,8 @@ scrub, inductance, transient braking and winding temperature are NOT modeled.
 """
 from dataclasses import dataclass
 import math
+import ctypes as ct
+from native import yaw_function
 from minimum_jerk import MinimumJerk
 
 
@@ -68,12 +70,12 @@ class YawController:
         _finite(reference.heading_rad, reference.yaw_rate_rad_s,
                 reference.yaw_accel_rad_s2, heading_rad, yaw_rate_rad_s)
         g = self.gains
-        # Wrap ONLY the error, not the unwrapped trajectory.
-        error = wrap_angle(reference.heading_rad - heading_rad)
-        moment = (g.yaw_inertia_kg_m2 * reference.yaw_accel_rad_s2
-                  + g.kp_Nm_rad * error
-                  + g.kd_Nm_s_rad * (reference.yaw_rate_rad_s - yaw_rate_rad_s))
-        return max(-g.max_yaw_moment_Nm, min(g.max_yaw_moment_Nm, moment))
+        out=ct.c_double()
+        if not yaw_function()(g.kp_Nm_rad,g.kd_Nm_s_rad,g.yaw_inertia_kg_m2,
+                g.max_yaw_moment_Nm,reference.heading_rad,reference.yaw_rate_rad_s,
+                reference.yaw_accel_rad_s2,heading_rad,yaw_rate_rad_s,ct.byref(out)):
+            raise ValueError("Shared yaw command rejected inputs")
+        return out.value
 
 
 @dataclass(frozen=True)
@@ -122,31 +124,8 @@ def allocate_balance_first(forward_force_N, yaw_moment_Nm,
 
     d = drivetrain
     conversion = d.motors_per_side * d.wheel_torque_per_amp_Nm / d.wheel_radius_m
-    left_cap = max_current_left_A * conversion
-    right_cap = max_current_right_A * conversion
-
-    # Maintain the requested total forward balance force when feasible.
-    # Possible left side force lies in the intersection of both side bounds.
-    lo = max(-left_cap, forward_force_N - right_cap)
-    hi = min(left_cap, forward_force_N + right_cap)
-    if lo > hi:
-        # Balance is not feasible: never spend remaining torque on turning.
-        actual_forward = math.copysign(
-            min(abs(forward_force_N), left_cap + right_cap), forward_force_N)
-        left = actual_forward * left_cap / (left_cap + right_cap) if left_cap + right_cap else 0.0
-        right = actual_forward - left
-        # Clamp to account for pathological floating point input.
-        left = max(-left_cap, min(left_cap, left))
-        right = max(-right_cap, min(right_cap, right))
-        return Allocation(left, right, 0.0, left / conversion,
-                          right / conversion, forward_force_N - left - right, True)
-
-    # Mz = b/2 * (F_right - F_left); F_right = F_forward - F_left.
-    # Thus choose left side value closest to requested turn while preserving F.
-    target_left = 0.5 * forward_force_N - yaw_moment_Nm / d.track_width_m
-    left = max(lo, min(hi, target_left))
-    right = forward_force_N - left
-    actual_moment = 0.5 * d.track_width_m * (right - left)
-    return Allocation(left, right, actual_moment,
-                      left / conversion, right / conversion, 0.0,
-                      abs(actual_moment - yaw_moment_Nm) > 1e-9)
+    out=(ct.c_double*7)()
+    if not yaw_function(True)(forward_force_N,yaw_moment_Nm,max_current_left_A,
+            max_current_right_A,d.track_width_m,conversion,out):
+        raise ValueError("Shared yaw allocation rejected inputs")
+    return Allocation(*out[:6],bool(out[6]))
