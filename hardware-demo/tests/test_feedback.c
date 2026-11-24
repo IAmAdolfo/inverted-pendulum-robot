@@ -69,6 +69,10 @@ static void dual_balance_regression(void){
    assert(demo_core_dual_feedback(&s,&od));
    c=command(&t,7,0);c.v[5]=(ms>=3000 && ms<3100)?2.f:0.f;
    demo_core_receive(&s,&c,ms);demo_core_tick(&s,0,ms,&t);
+   if(ms%100==0 && abs(angle)==10 && ms<=3000){
+       printf("Ideal trace ms=%u target_deg=%g observed_deg=%g target_rate=%g observed_rate=%g target_accel=%g observed_accel=%g speed=%g duty=%g\n",ms,s.target_dynamics.x[2]*57.2957795,s.dynamics.x[2]*57.2957795,s.target_dynamics.x[3],s.dynamics.x[3],s.target_dynamics.acceleration,s.dynamics.acceleration,od.speed,s.cmd.duty[0]);
+       fflush(stdout);
+   }
    if(s.mode!=7){printf("Stop diagnostic: auto=%d source=%u speed=%g left=%g right=%g target_speed=%g\n",s.auto_stopping,s.stopping_source,od.speed,od.velocity[0],od.velocity[1],s.target_dynamics.x[1]);printf("Dual balance fault: angle=%d ms=%u fault=%u\n",angle,ms,s.fault);fflush(stdout);}
    assert(s.mode==7);
    for(unsigned j=0;j<2;j++){assert(isfinite(s.cmd.duty[j]));assert(fabsf(s.cmd.duty[j])<=DEMO_CONFIG.max_duty+1e-5f);assert(fabsf(s.cmd.current_A[j])<=DEMO_CONFIG.model_current_limit_A+1e-4f);}
