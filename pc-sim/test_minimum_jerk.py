@@ -1,6 +1,6 @@
-"""Pure-Python regression tests for the standalone quintic reference generator.
+"""Shared C regression tests for the standalone quintic reference generator.
 
-No Windows compiler, C controller, motor driver, dashboard or STM32 required.
+Windows C build tools required; no motor driver, dashboard or STM32 required.
 Run from repository root:
     py -3 -m unittest discover -s pc-sim -p "test_minimum_jerk.py" -v
 """

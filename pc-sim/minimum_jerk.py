@@ -22,6 +22,8 @@ pendulum rover can track the maneuver. No rover dynamics or mass assumed.
 """
 from dataclasses import dataclass
 import argparse
+import ctypes as ct
+from native import trajectory_function
 import csv
 import math
 from pathlib import Path
@@ -55,6 +57,7 @@ class MinimumJerk:
             raise ValueError("trajectory end time must be finite")
         if not math.isfinite(self.end - self.start):
             raise ValueError("trajectory displacement must be finite")
+        object.__setattr__(self, '_evaluate_c', trajectory_function())
 
     @property
     def end_time(self):
@@ -65,21 +68,10 @@ class MinimumJerk:
         if not math.isfinite(time_s):
             raise ValueError("time_s must be finite")
 
-        if time_s <= self.start_time:
-            return Reference(self.start, 0.0, 0.0, 0.0)
-        if time_s >= self.end_time:
-            return Reference(self.end, 0.0, 0.0, 0.0)
-
-        u = (time_s - self.start_time) / self.duration
-        displacement = self.end - self.start
-        t = self.duration
-
-        # Horner form reduces avoidable floating-point operations.
-        position = self.start + displacement * u**3 * (10 + u * (-15 + 6*u))
-        velocity = displacement / t * (30*u*u * (1-u)**2)
-        acceleration = displacement / (t*t) * (60*u * (1-u) * (1-2*u))
-        jerk = displacement / (t*t*t) * (60 - 360*u + 360*u*u)
-        return Reference(position, velocity, acceleration, jerk)
+        out=(ct.c_double*4)()
+        if not self._evaluate_c(self.start,self.end,self.duration,self.start_time,time_s,out):
+            raise ValueError("Shared trajectory rejected sample")
+        return Reference(*out)
 
     def sample(self, step_s):
         """Yield (absolute time, reference) including both endpoints exactly."""

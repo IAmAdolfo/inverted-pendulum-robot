@@ -70,3 +70,10 @@ EXPORT int sim_odometry_update(void *state,uint32_t left,uint32_t right,
     out[5]=o->heading;out[6]=o->yaw_rate;out[7]=o->x_m;out[8]=o->y_m;
     return 1;
 }
+
+#include "rover_trajectory.h"
+EXPORT int sim_trajectory(double start,double end,double duration,double start_time,double time,double *out) {
+    RoverTrajectoryReference r;
+    if(!rover_trajectory_evaluate(start,end,duration,start_time,time,&r))return 0;
+    out[0]=r.position;out[1]=r.velocity;out[2]=r.acceleration;out[3]=r.jerk;return 1;
+}

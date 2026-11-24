@@ -8,7 +8,7 @@ set(HAL ${BASE}/Drivers/STM32G4xx_HAL_Driver)
 set(BSP ${BASE}/Drivers/BSP/STM32G4xx_Nucleo)
 set(MCU -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard)
 add_executable(encoder_demo.elf firmware/main.c firmware/demo_board.c firmware/demo_core.c
-    ${CONTROL}/rover_control.c ${CONTROL}/rover_encoder.c ${CONTROL}/rover_odometry.c ${CONTROL}/rover_motor.c ${BASE}/startup_stm32g431xx.s
+    ${CONTROL}/rover_control.c ${CONTROL}/rover_encoder.c ${CONTROL}/rover_odometry.c ${CONTROL}/rover_motor.c ${CONTROL}/rover_trajectory.c ${BASE}/startup_stm32g431xx.s
     ${BASE}/Core/Src/stm32g4xx_it.c ${BASE}/Core/Src/stm32g4xx_hal_msp.c
     ${BASE}/Core/Src/sysmem.c ${BASE}/Core/Src/syscalls.c ${BASE}/Core/Src/system_stm32g4xx.c
     ${BSP}/stm32g4xx_nucleo.c)
