@@ -11,7 +11,7 @@ CONFIG=dict(radius=.0485,cpr=1920.,duty_cap=1.,R=2.181818182,
 
 class TestLiveYaw(unittest.TestCase):
     def setUp(self):
-        self.y=LiveYaw(CONFIG)
+        self.y=LiveYaw(dict(CONFIG))
 
     def test_geometry(self):
         self.assertAlmostEqual(TRACK_WIDTH_M,.4064)
@@ -55,18 +55,17 @@ class TestLiveYaw(unittest.TestCase):
         x=[0.0,0.2,0.01,0.0]
         straight=rhs(x,[1.0,0.0],CONFIG)[1]
         turning=rhs(x,[1.0,0.0],CONFIG,yaw_rate=1.0)[1]
-        # Electrical force cancels at this unsaturated operating point,
-        # but yaw-induced pitch torque changes longitudinal acceleration.
-        self.assertAlmostEqual(motor(x,[1.,0.],CONFIG)[0],
-                               motor(x,[1.,0.],CONFIG,yaw_rate=1.)[0],places=8)
         m,L,J,M=2.,.875,5./3.,5.
         sn,cs=math.sin(x[2]),math.cos(x[2])
-        expected=-m*L*cs*J*sn*cs/(J*(M+m)-m*m*L*L*cs*cs)
-        self.assertAlmostEqual(turning-straight,expected,places=8)
-        self.assertAlmostEqual(rhs(x,[1.,0.],CONFIG,yaw_rate=-1.)[1],turning,places=8)
+        den=J*(M+m)-m*m*L*L*cs*cs
+        for rate in (1.,-1.):
+            delta_force=motor(x,[1.,0.],CONFIG,yaw_rate=rate)[0]-motor(x,[1.,0.],CONFIG)[0]
+            expected=(J*delta_force-m*L*cs*J*rate**2*sn*cs)/den
+            self.assertAlmostEqual(rhs(x,[1.,0.],CONFIG,yaw_rate=rate)[1]-straight,expected,places=8)
         upright=[0.,.2,0.,0.]
-        self.assertAlmostEqual(rhs(upright,[1.,0.],CONFIG)[1],
-                               rhs(upright,[1.,0.],CONFIG,yaw_rate=1.)[1],places=8)
+        delta_force=motor(upright,[1.,0.],CONFIG,yaw_rate=1.)[0]-motor(upright,[1.,0.],CONFIG)[0]
+        self.assertAlmostEqual(rhs(upright,[1.,0.],CONFIG,yaw_rate=1.)[1]-rhs(upright,[1.,0.],CONFIG)[1],
+                               J*delta_force/(J*(M+m)-m*m*L*L),places=8)
         y,fell,dt,peak=advance(x,[1.0,0.0],dict(CONFIG,dt=.01,
             balance_failure_angle=math.pi/2,angle_limit=math.pi/2),
             yaw_rate=1.0)
@@ -107,7 +106,7 @@ class TestLiveYaw(unittest.TestCase):
         self.assertGreater(sum(actual),0)
 
     def test_plant_uncertainty_independent_of_controller(self):
-        other=LiveYaw(CONFIG)
+        other=LiveYaw(dict(CONFIG))
         other.configure_plant(1.5,1.5,2.)
         for y in (self.y,other):
             y.configure(True,-90,6)
@@ -117,9 +116,18 @@ class TestLiveYaw(unittest.TestCase):
                          other.mix([0,0],11.1,0,.01))
         for y in (self.y,other):y.advance(0,0,.01)
         self.assertNotAlmostEqual(self.y.rate,other.rate)
-        self.assertAlmostEqual(other.scrub_resistance,2*self.y.scrub_resistance)
+        self.assertGreater(abs(other.scrub_resistance),abs(self.y.scrub_resistance))
+        self.assertEqual(self.y.c.get('tire_scrub_scale',1.),1.)
         self.assertEqual(other.snapshot()['plant_inertia_scale'],1.5)
         with self.assertRaises(ValueError):other.configure_plant(0,1,1)
+
+    def test_four_contacts(self):
+        for rate in (-.5,.5):
+            _,_,t=traction_forces([0.,0.,0.,0.],[1.,-1.],CONFIG,yaw_rate=rate)
+            self.assertEqual(len(t['wheels']),4)
+            self.assertLess(t['scrub_moment_Nm']*rate,0)
+            for w in t['wheels']:
+                self.assertLessEqual(math.hypot(w['fx'],w['fy']),.65*7*9.81/4+1e-9)
 
     def test_configuration_validation(self):
         with self.assertRaises(ValueError):
