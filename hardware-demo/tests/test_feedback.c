@@ -67,7 +67,7 @@ static void dual_balance_regression(void){
    /* Ideal velocity actuator follows the previous controller's bounded
       pitch correction, not just the independent reference trajectory.
       Integrate its own position; never copy the reference pitch. */
-   float correction=fmaxf(-.6f,fminf(.6f,3.f*(s.dynamics.x[2]-s.target_dynamics.x[2])+.65f*(s.dynamics.x[3]-s.target_dynamics.x[3])));
+   float correction=s.pitch_velocity_correction;
    float previous_speed=od.speed;
    od.speed=predicted.x[1]+correction;
    od.position+=.005f*(previous_speed+od.speed);
