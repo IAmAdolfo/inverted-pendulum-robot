@@ -29,6 +29,8 @@ static DemoCore core;
 static uint8_t rx[64];
 /* UART RX and TX are interrupt driven; TX buffer lives until completion. */
 static uint8_t tx_bytes[128];
+static uint32_t tx_started;
+volatile uint32_t demo_tx_busy_skips;
 static uint8_t rx_byte;
 static volatile uint8_t rx_queue[256];
 static volatile uint16_t rx_head,rx_tail;
@@ -148,8 +150,12 @@ bool demo_board_init(TIM_HandleTypeDef *encoder,UART_HandleTypeDef *uart) {
     initialized=true;return true;
 }
 static bool transmit_pair(const DemoFrame *aux,const DemoFrame *state) {
-    if(serial->gState!=HAL_UART_STATE_READY)return false;
+    if(serial->gState!=HAL_UART_STATE_READY){
+        if(HAL_GetTick()-tx_started>=20u){uart_fault=true;return false;}
+        demo_tx_busy_skips++;return true; /* Drop telemetry, never block control. */
+    }
     demo_encode(aux,tx_bytes);demo_encode(state,tx_bytes+64);
+    tx_started=HAL_GetTick();
     return HAL_UART_Transmit_IT(serial,tx_bytes,sizeof(tx_bytes))==HAL_OK;
 }
 void demo_board_poll(void) {
