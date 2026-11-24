@@ -61,7 +61,13 @@ static float output_side(unsigned side,float duty) {
     const uint16_t pin=side?GPIO_PIN_10:GPIO_PIN_5;
     uint32_t irq=__get_PRIMASK();__disable_irq();
     if(emergency || !DEMO_MOTOR_ALLOWED || !isfinite(duty))duty=0;
-    duty=0; /* commissioning lock, independent of build profile */
+    /* Only the dedicated scope image may energize one selected channel.
+       Controller and monitor images remain physically locked. */
+#if defined(DEMO_SCOPE_TEST) && DEMO_SCOPE_TEST
+    if(core.mode!=2 || side!=DEMO_SCOPE_SIDE || fabsf(duty)>DEMO_JOG_DUTY+0.000001f)duty=0;
+#else
+    duty=0;
+#endif
     duty=fmaxf(-DEMO_CONFIG.max_duty,fminf(DEMO_CONFIG.max_duty,duty));
     int next=duty*DEMO_MOTOR_SIGN>=0?1:-1;
     if(duty!=0 && next!=direction[side]) {
@@ -183,8 +189,10 @@ void demo_board_poll(void) {
         }
         if(demo_encoder_fault)demo_core_stop(&core,9);
         DemoFrame state;demo_core_tick(&core,left_count,now,&state);
-        output_side(1,core.mode && core.mode!=2 ? core.cmd.duty[1] : 0);
-        state.v[4]=core.applied=output_side(0,core.mode ? core.applied : 0); /* Actual applied command, including reversal blank. */
+        const float left=output_side(0,core.mode ? core.applied : 0);
+        const float right=output_side(1,core.mode==2 ? core.applied : core.mode ? core.cmd.duty[1] : 0);
+        state.v[4]=core.applied=left; /* legacy telemetry reports left output only */
+        (void)right; /* Actual applied command, including reversal blank. */
         DemoFrame virtual_state;demo_core_state(&core,&virtual_state);
         DemoFrame trajectory;demo_core_trajectory(&core,&trajectory);
         DemoFrame electrical;demo_core_electrical(&core,&electrical);
