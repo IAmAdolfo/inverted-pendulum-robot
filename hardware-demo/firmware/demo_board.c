@@ -167,7 +167,7 @@ void demo_board_poll(void) {
             } else { memmove(rx,rx+1,63);used=63; }
         }
     }
-    if(emergency) { demo_core_stop(&core,9);output(0); }
+    if(emergency) { demo_core_stop(&core,demo_encoder_fault?20:9);output(0); }
     if(now-core.tick>=DEMO_PERIOD_MS) {
         demo_right_encoder_raw=(uint16_t)__HAL_TIM_GET_COUNTER(&right_enc);
         uint32_t left_count=__HAL_TIM_GET_COUNTER(enc);
@@ -189,7 +189,7 @@ void demo_board_poll(void) {
                 demo_yaw_rate_rad_s=odometry.yaw_rate;
             }
         }
-        if(demo_encoder_fault)demo_core_stop(&core,9);
+        if(demo_encoder_fault)demo_core_stop(&core,20);
         DemoFrame state;demo_core_tick(&core,left_count,now,&state);
         const float left=output_side(0,core.mode==2 ? core.jog : core.mode==7 ? core.cmd.duty[0] : 0);
         const float right=output_side(1,core.mode==2 ? core.jog : core.mode ? core.cmd.duty[1] : 0);
