@@ -48,4 +48,13 @@ RoverStatus rover_force_to_pwm(const RoverConfig *c, float force_N,
 RoverStatus rover_step(const RoverConfig *c, const RoverState *x,
                       const RoverState *ref, const float wheel_rad_s[2],
                       float battery_V, float dt, RoverCommand *out);
+/* Hardware-independent differential feedback; left then right. */
+typedef struct {
+    RoverEncoder wheel[2];
+    float velocity[2], position, speed, heading, yaw_rate;
+} RoverOdometry;
+bool rover_odometry_init(RoverOdometry *o,const uint32_t count[2],
+                         const uint32_t arr[2],const int sign[2]);
+bool rover_odometry_update(RoverOdometry *o,const uint32_t count[2],float dt,
+                           float track,float tau,const RoverConfig *c);
 #endif

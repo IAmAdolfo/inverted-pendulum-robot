@@ -12,7 +12,7 @@
 static TIM_HandleTypeDef pwm;
 static TIM_HandleTypeDef right_enc;
 volatile uint16_t demo_right_encoder_raw;
-static RoverEncoder side_encoder[2];
+static RoverOdometry odometry;
 /* Commissioning diagnostics, SI units; heading is relative to boot. */
 volatile float demo_side_position_m[2],demo_side_velocity_m_s[2];
 volatile float demo_forward_position_m,demo_forward_velocity_m_s;
@@ -111,8 +111,10 @@ bool demo_board_init(TIM_HandleTypeDef *encoder,UART_HandleTypeDef *uart) {
     if(HAL_TIM_PWM_ConfigChannel(&pwm,&oc,TIM_CHANNEL_2)!=HAL_OK)return false;
     if(HAL_TIM_PWM_Start(&pwm,TIM_CHANNEL_1)!=HAL_OK)return false;
     if(HAL_TIM_PWM_Start(&pwm,TIM_CHANNEL_2)!=HAL_OK)return false;
-    if(!rover_encoder_init(&side_encoder[0],__HAL_TIM_GET_COUNTER(enc),UINT32_MAX,DEMO_ENCODER_SIGN))return false;
-    if(!rover_encoder_init(&side_encoder[1],__HAL_TIM_GET_COUNTER(&right_enc),65535u,DEMO_RIGHT_ENCODER_SIGN))return false;
+    const uint32_t counts[2]={__HAL_TIM_GET_COUNTER(enc),__HAL_TIM_GET_COUNTER(&right_enc)};
+    const uint32_t arr[2]={UINT32_MAX,65535u};
+    const int signs[2]={DEMO_ENCODER_SIGN,DEMO_RIGHT_ENCODER_SIGN};
+    if(!rover_odometry_init(&odometry,counts,arr,signs))return false;
     if(!demo_core_init(&core,__HAL_TIM_GET_COUNTER(enc),HAL_GetTick()))return false;
     HAL_NVIC_SetPriority(LPUART1_IRQn,1,0);HAL_NVIC_EnableIRQ(LPUART1_IRQn);
     if(HAL_UART_Receive_IT(serial,&rx_byte,1)!=HAL_OK)return false;
@@ -159,21 +161,19 @@ void demo_board_poll(void) {
         uint32_t left_count=__HAL_TIM_GET_COUNTER(enc);
         float dt=(now-core.tick)*.001f;
         if(!demo_encoder_fault) {
-            bool left_ok=rover_encoder_update(&side_encoder[0],left_count,dt,&DEMO_CONFIG);
-            bool right_ok=rover_encoder_update(&side_encoder[1],demo_right_encoder_raw,dt,&DEMO_CONFIG);
-            if(!left_ok || !right_ok || dt>2*DEMO_CONFIG.sample_s) {
+            const uint32_t counts[2]={left_count,demo_right_encoder_raw};
+            if(!rover_odometry_update(&odometry,counts,dt,DEMO_TRACK_WIDTH_M,.03f,&DEMO_CONFIG)) {
                 demo_encoder_fault=true;
                 demo_emergency_stop();
             } else {
-                float alpha=dt/(.03f+dt);
                 for(unsigned j=0;j<2;j++) {
-                    demo_side_position_m[j]=side_encoder[j].position_m;
-                    demo_side_velocity_m_s[j]+=alpha*(side_encoder[j].velocity_m_s-demo_side_velocity_m_s[j]);
+                    demo_side_position_m[j]=odometry.wheel[j].position_m;
+                    demo_side_velocity_m_s[j]=odometry.velocity[j];
                 }
-                demo_forward_position_m=.5f*(demo_side_position_m[0]+demo_side_position_m[1]);
-                demo_forward_velocity_m_s=.5f*(demo_side_velocity_m_s[0]+demo_side_velocity_m_s[1]);
-                demo_heading_rad=(demo_side_position_m[1]-demo_side_position_m[0])/DEMO_TRACK_WIDTH_M;
-                demo_yaw_rate_rad_s=(demo_side_velocity_m_s[1]-demo_side_velocity_m_s[0])/DEMO_TRACK_WIDTH_M;
+                demo_forward_position_m=odometry.position;
+                demo_forward_velocity_m_s=odometry.speed;
+                demo_heading_rad=odometry.heading;
+                demo_yaw_rate_rad_s=odometry.yaw_rate;
             }
         }
         if(demo_encoder_fault)demo_core_stop(&core,9);

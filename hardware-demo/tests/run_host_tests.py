@@ -5,8 +5,8 @@ ROOT=Path(__file__).resolve().parents[1]
 BUILD=ROOT/'build';BUILD.mkdir(exist_ok=True)
 FW=ROOT/'firmware';CONTROL=ROOT.parent/'shared'
 setup=Path(r'C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat')
-for enabled, scope, feedback in ((0,0,0),(1,0,0),(1,1,0),(1,0,1)):
-    test_source='test_feedback.c' if feedback else 'test_scope.c' if scope else 'test_core.c'
+for enabled, scope, feedback in ((0,0,0),(1,0,0),(1,1,0),(1,0,1),(0,0,2)):
+    test_source='test_odometry.c' if feedback==2 else 'test_feedback.c' if feedback else 'test_scope.c' if scope else 'test_core.c'
     exe=BUILD/f'core_test_{enabled}_{scope}_{feedback}.exe'
     script=BUILD/'host-test.cmd'
     script.write_text(f'@echo off\ncall "{setup}" >nul\nif errorlevel 1 exit /b 1\n'
