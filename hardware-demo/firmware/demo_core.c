@@ -52,7 +52,7 @@ static RoverStatus yaw_step(DemoCore *s,const RoverState *x,float dt) {
     RoverTrajectoryReference ref;
     double moment,out[4];
     s->heading_phase=fmin(s->heading_duration,s->heading_phase+((s->yaw_limited||fabs(x->theta)>.0523598776)?0:dt));
-    if(!rover_trajectory_evaluate(s->heading_origin,s->heading_target-s->heading_origin,s->heading_duration,0,s->heading_phase,&ref)
+    if(!rover_trajectory_evaluate(s->heading_origin,s->heading_target,s->heading_duration,0,s->heading_phase,&ref)
        ||!rover_yaw_command(1.8,1.7,.65,1.2,ref.position,ref.velocity,ref.acceleration,s->heading,s->yaw_rate,&moment))return ROVER_BAD_SAMPLE;
     double in[15]={s->virtual_cmd.voltage_V[0],s->virtual_cmd.voltage_V[1],s->battery,x->v,s->yaw_rate,moment,.4064,DEMO_CONFIG.radius_m,
         DEMO_CONFIG.ke_V_s_rad,DEMO_CONFIG.resistance_ohm,DEMO_CONFIG.viscous_Nm_s_rad,DEMO_CONFIG.kt_Nm_A,
