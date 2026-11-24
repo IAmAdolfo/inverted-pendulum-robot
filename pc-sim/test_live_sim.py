@@ -202,12 +202,15 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(sim.headroom_policy,'auto_stop')
         sim.action(dict(action='set_headroom_policy',policy='warn_only'))
         self.assertEqual(sim.headroom_policy,'warn_only')
-        for angle in (-11,11):
-            sim.action(dict(action='reset',initial=angle,battery=12))
+        # Test the warning policy at a known shortage, independently of plant recovery.
+        c=self.controller.config
+        threshold=(12*c['duty_cap']-c['R']*c['current_cap'])/c['ke']*c['radius']
+        for sign in (-1,1):
+            sim.action(dict(action='reset',initial=0,battery=12))
+            sim.x[1]=sign*threshold*1.01
+            self.assertTrue(self.controller.needs_early_stop(sim.x[1],12))
             sim.action(dict(action='run'))
-            for _ in range(400):
-                sim.tick()
-                if sim.post_control:break
+            sim.control_tick()
             self.assertTrue(sim.headroom_warning)
             self.assertFalse(sim.auto_stop)
             self.assertIsNotNone(sim.headroom_warning_time)
@@ -276,12 +279,11 @@ class LiveTests(unittest.TestCase):
         # Never edit the user's controller for a test. A child process releases
         # Windows DLL handles at exit; the ignored fixture remains for inspection.
         root = native.BUILD / ('test_copy_' + str(time.time_ns()))
-        pc = root / 'pc-sim'; fw = root / 'review/lqr-spi-package/firmware'
+        pc = root / 'pc-sim'; fw = root / 'shared'
         pc.mkdir(parents=True); fw.mkdir(parents=True)
-        (root/'shared').mkdir()
         shutil.copy2(native.HERE.parent/'shared/rover_config.h',root/'shared/rover_config.h')
         shutil.copy2(native.HERE.parent/'shared/rover_stop.h',root/'shared/rover_stop.h')
-        for name in ['native.py','native_bridge.c','controller_parameters.h','server.py','plant.py']:
+        for name in ['native.py','native_bridge.c','controller_parameters.h','server.py','plant.py','minimum_jerk.py','time_warp.py','yaw_live.py','yaw_guidance.py','yaw_odometry.py']:
             shutil.copy2(native.HERE/name, pc/name)
         for name in ['rover_control.c','rover_control.h']:
             shutil.copy2(native.FIRMWARE/name, fw/name)

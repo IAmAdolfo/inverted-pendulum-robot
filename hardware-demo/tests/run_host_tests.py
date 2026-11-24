@@ -3,7 +3,7 @@ from pathlib import Path
 import subprocess
 ROOT=Path(__file__).resolve().parents[1]
 BUILD=ROOT/'build';BUILD.mkdir(exist_ok=True)
-FW=ROOT/'firmware';CONTROL=ROOT.parent/'review/lqr-spi-package/firmware'
+FW=ROOT/'firmware';CONTROL=ROOT.parent/'shared'
 setup=Path(r'C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat')
 for enabled, scope, feedback in ((0,0,0),(1,0,0),(1,1,0),(1,0,1)):
     test_source='test_feedback.c' if feedback else 'test_scope.c' if scope else 'test_core.c'

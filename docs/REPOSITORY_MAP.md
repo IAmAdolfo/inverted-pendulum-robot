@@ -15,8 +15,8 @@ Start at the [repository homepage](../README.md). Use one workflow at a time.
 | `matlab/examples/` | Existing saved example CSV/MAT files, preserved byte-for-byte | [Example notes](../matlab/examples/README.md) |
 | `matlab/legacy/` | Supplied original models, preserved for comparison | Do not add this folder to the active MATLAB path |
 | `Microcontroller/encoder_test/` | Original STM32 encoder bring-up project and vendor drivers | `.ioc`, `Core/Src/main.c` |
-| `review/lqr-spi-package/` | Full-rover integration reference and shared C controller | [Overview](../review/README.md) |
-| `visualizer/` | Earlier standalone simulated visualizer | [README](../visualizer/README.md) |
+| `archive/review/lqr-spi-package/` | Historical full-rover integration reference | [Overview](../archive/review/README.md) |
+| `visualizer/` | Earlier standalone simulated visualizer | [README](../archive/visualizer/README.md) |
 | `docs/` | Explanations and verification records | [Code guide](CODE_GUIDE.md) |
 
 ## What changed during organization
@@ -36,7 +36,7 @@ After this change is merged, `git pull --ff-only origin main` updates an actual 
 ## Keep future work easy to find
 
 - Put current demo firmware/UI changes under `hardware-demo/`, and PC-only simulation changes under `pc-sim/`.
-- Keep the shared controller calculation in its existing `review/lqr-spi-package/firmware/rover_control.c`; do not create another divergent copy.
+- Keep the shared controller calculation in its existing `shared/rover_control.c`; do not create another divergent copy.
 - Put MATLAB experiments/models/tests under `matlab/`; generated output stays in ignored results folders.
 - Keep historical/reference material labeled as such. Do not mix generated binaries or build directories into the source tree committed to Git.
 - Put user-facing instructions next to the workflow, and update the homepage if an entry point changes.

@@ -18,7 +18,7 @@ explained here instead of inserting invalid comments or editing dependencies.
 3. `matlab/START_HERE.m` and `matlab/lab_config.m`: choose a simulation experiment and criteria.
 4. `matlab/model/rover_setup.m`: understand hardware assumptions and derived parameters.
 5. `matlab/model/rover_plant.m` and `matlab/lab_gain.m`: connect the mechanics to the LQR gain.
-6. `review/lqr-spi-package/IMPLEMENTATION_GUIDE.md`: understand direct PWM drive.
+6. `archive/review/lqr-spi-package/IMPLEMENTATION_GUIDE.md`: understand direct PWM drive.
 7. `Microcontroller/encoder_test/Core/Src/main.c`: inspect the original encoder-only target.
 
 The original STM32 target only reads one encoder counter. The separate
@@ -117,7 +117,7 @@ Paths in this table are relative to `Microcontroller/encoder_test/`.
 
 ## Separate SPI review package
 
-Paths below are relative to `review/lqr-spi-package/`.
+Paths below are relative to `archive/review/lqr-spi-package/`.
 
 | File or group | Role |
 |---|---|
@@ -150,7 +150,7 @@ duty cap is distinct from the model's provisional stall-current fraction.
 
 ## Visualizer, documents and result files
 
-`visualizer/rover-visualizer.html` bundles an offline browser wrapper, D3, the
+`archive/visualizer/rover-visualizer.html` bundles an offline browser wrapper, D3, the
 rover equations and the controls. Added comments explain the authored command,
 motor, integration, playback and chart functions. The bundled library/runtime
 remain unchanged. Its displayed encoder counts are inferred from ideal travel;

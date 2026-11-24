@@ -1,5 +1,5 @@
 /* Thin ABI adapter only: NO duplicate LQR or force-to-PWM algorithm here.
-   Compile together with ../review/lqr-spi-package/firmware/rover_control.c.
+   Compile together with ../shared/rover_control.c.
    Double arrays make the Python/C boundary independent of C struct padding. */
 #include "controller_parameters.h"
 #include "../shared/rover_stop.h"

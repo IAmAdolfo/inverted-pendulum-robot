@@ -28,7 +28,7 @@ future feature PR so new capabilities and their limitations aren't missed.
 | Demo the real motor, encoder, and STM32 controller | **[Hardware demo guide](hardware-demo/README.md)** | NUCLEO-G431RB, motor/encoder, MDD20A, supply |
 | Try the C controller against a simulated rover on your PC | [PC simulator guide](pc-sim/README.md) | No |
 | Design gains, sweep parameters, and compare experiments | [MATLAB lab guide](matlab/README.md) | No |
-| Integrate the physical BMI088 over SPI later | [SPI integration reference](review/README.md) | Full rover setup, when ready |
+| Integrate the physical BMI088 over SPI later | [SPI integration reference](archive/review/README.md) | Full rover setup, when ready |
 
 For the hardware demo, begin with **motor power off and monitor-only firmware**. Do not force the gearbox by hand; use the bounded pulse procedure to verify encoder direction after the power/wiring checks. The hardware guide then walks through direction checks and enabling one motor. Do not start by copying the entire SPI package into your STM32 project.
 
@@ -39,12 +39,12 @@ hardware-demo/    Current encoder-driven STM32 + motor demonstration
 pc-sim/           PC-only simulator that compiles the shared C controller
 matlab/           MATLAB lab scripts, models, tests, examples, and legacy originals
 Microcontroller/  Original STM32 encoder-test project and its ST drivers
-review/           Shared C controller and full-rover SPI integration reference
-visualizer/       Earlier standalone visualizer; no hardware connection
+archive/review/   Historical full-rover SPI integration reference
+archive/visualizer/ Earlier standalone visualizer; no hardware connection
 docs/             Detailed code guide, repository map, and verification records
 ```
 
-The two live demos reuse [rover_control.c](review/lqr-spi-package/firmware/rover_control.c). Both use [shared/rover_config.h](shared/rover_config.h) for controller gains, motor constants and limits. Board-specific pin signs and pulse settings remain in demo_config.h. Firmware changes must be rebuilt and flashed to affect the board.
+The two live demos reuse [rover_control.c](shared/rover_control.c). Both use [shared/rover_config.h](shared/rover_config.h) for controller gains, motor constants and limits. Board-specific pin signs and pulse settings remain in demo_config.h. Firmware changes must be rebuilt and flashed to affect the board.
 
 ## Validation status
 
