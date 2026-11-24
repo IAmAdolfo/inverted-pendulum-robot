@@ -51,8 +51,8 @@ static void commissioning_transitions(void) {
 }
 /* Ideal-following dual-encoder baseline; not a physical motor model. */
 static void dual_balance_regression(void){
- for(int angle=-5;angle<=5;angle++) {
-  if(angle!=0 && abs(angle)!=1 && abs(angle)!=5)continue;
+ for(int angle=-10;angle<=10;angle++) {
+  if(angle!=0 && abs(angle)!=1 && abs(angle)!=5 && abs(angle)!=10)continue;
   DemoCore s;DemoFrame t,c;RoverOdometry od={0};
   assert(demo_core_init(&s,0,0));assert(demo_core_dual_feedback(&s,&od));
   demo_core_tick(&s,0,10,&t);c=command(&t,0,0);demo_core_receive(&s,&c,10);
