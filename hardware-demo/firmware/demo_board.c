@@ -27,7 +27,8 @@ static TIM_HandleTypeDef *enc;
 static UART_HandleTypeDef *serial;
 static DemoCore core;
 static uint8_t rx[64];
-/* Interrupt reception stays active during blocking telemetry transmission. */
+/* UART RX and TX are interrupt driven; TX buffer lives until completion. */
+static uint8_t tx_bytes[128];
 static uint8_t rx_byte;
 static volatile uint8_t rx_queue[256];
 static volatile uint16_t rx_head,rx_tail;
@@ -146,16 +147,17 @@ bool demo_board_init(TIM_HandleTypeDef *encoder,UART_HandleTypeDef *uart) {
     IWDG->KR=0xaaaa;
     initialized=true;return true;
 }
-static bool transmit(const DemoFrame *f) {
-    uint8_t bytes[64];demo_encode(f,bytes);
-    return HAL_UART_Transmit(serial,bytes,64,5)==HAL_OK;
+static bool transmit_pair(const DemoFrame *aux,const DemoFrame *state) {
+    if(serial->gState!=HAL_UART_STATE_READY)return false;
+    demo_encode(aux,tx_bytes);demo_encode(state,tx_bytes+64);
+    return HAL_UART_Transmit_IT(serial,tx_bytes,sizeof(tx_bytes))==HAL_OK;
 }
 void demo_board_poll(void) {
     if(!initialized)return;
     uint32_t now=HAL_GetTick();
     if(uart_fault) {
         demo_core_stop(&core,8);output(0);used=0;
-        HAL_NVIC_DisableIRQ(LPUART1_IRQn);HAL_UART_AbortReceive(serial);
+        HAL_NVIC_DisableIRQ(LPUART1_IRQn);HAL_UART_AbortTransmit(serial);HAL_UART_AbortReceive(serial);
         __HAL_UART_CLEAR_OREFLAG(serial);rx_head=rx_tail=0;uart_fault=false;
         if(HAL_UART_Receive_IT(serial,&rx_byte,1)!=HAL_OK)uart_fault=true;
         HAL_NVIC_EnableIRQ(LPUART1_IRQn);
@@ -172,6 +174,7 @@ void demo_board_poll(void) {
             } else { memmove(rx,rx+1,63);used=63; }
         }
     }
+    now=HAL_GetTick();
     if(emergency) { demo_core_stop(&core,demo_encoder_fault?odometry_fault_code:9);output(0); }
     if(now-core.tick>=DEMO_PERIOD_MS) {
         demo_right_encoder_raw=(uint16_t)__HAL_TIM_GET_COUNTER(&right_enc);
@@ -219,18 +222,17 @@ void demo_board_poll(void) {
            virtual/trajectory/electrical frame must already be available.
            Start with virtual state on seq=1 to avoid an uninitialized
            state during the first controller cycle. */
-        bool sent;
+        DemoFrame aux;
         if(core.seq%100u==0) {
-            DemoFrame config;demo_core_config(&config);
-            sent=transmit(&config);
+            demo_core_config(&aux);
         } else {
             unsigned slot=core.seq%10u;
-            if(slot==2u)sent=transmit(&trajectory);
-            else if(slot==6u)sent=transmit(&electrical);
-            else if(slot==8u){DemoFrame course;demo_core_course(&core,&course);course.flags|=64u;course.v[4]=left;course.v[5]=right;sent=transmit(&course);}
-            else sent=transmit(&virtual_state);
+            if(slot==2u)aux=trajectory;
+            else if(slot==6u)aux=electrical;
+            else if(slot==8u){demo_core_course(&core,&aux);aux.flags|=64u;aux.v[4]=left;aux.v[5]=right;}
+            else aux=virtual_state;
         }
-        sent=sent && transmit(&state);
+        bool sent=transmit_pair(&aux,&state);
         if(!sent) { demo_core_stop(&core,8);core.applied=output(0); }
     }
     IWDG->KR=0xaaaa;
