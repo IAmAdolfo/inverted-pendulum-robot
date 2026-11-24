@@ -66,7 +66,9 @@ static float output_side(unsigned side,float duty) {
 #if defined(DEMO_SCOPE_TEST) && DEMO_SCOPE_TEST
     if(core.mode!=2 || side!=(DEMO_SCOPE_SIDE==2 ? core.jog_side : DEMO_SCOPE_SIDE) || fabsf(duty)>DEMO_JOG_DUTY+0.000001f)duty=0;
 #else
-    duty=0;
+    /* Initial unloaded bench operation only; all other modes locked. */
+    if(core.mode!=7 || !core.dual_feedback || demo_encoder_fault || uart_fault)duty=0;
+    duty=fmaxf(-0.10f,fminf(0.10f,duty));
 #endif
     duty=fmaxf(-DEMO_CONFIG.max_duty,fminf(DEMO_CONFIG.max_duty,duty));
     int next=duty*DEMO_MOTOR_SIGN>=0?1:-1;
@@ -189,9 +191,9 @@ void demo_board_poll(void) {
         }
         if(demo_encoder_fault)demo_core_stop(&core,9);
         DemoFrame state;demo_core_tick(&core,left_count,now,&state);
-        const float left=output_side(0,core.mode==2 ? core.jog : core.mode ? core.applied : 0);
+        const float left=output_side(0,core.mode==2 ? core.jog : core.mode==7 ? core.cmd.duty[0] : 0);
         const float right=output_side(1,core.mode==2 ? core.jog : core.mode ? core.cmd.duty[1] : 0);
-        state.v[4]=core.applied=left; /* legacy telemetry reports left output only */
+        state.v[4]=left; /* legacy telemetry reports left output only */
         (void)right; /* Actual applied command, including reversal blank. */
         DemoFrame virtual_state;demo_core_state(&core,&virtual_state);
         DemoFrame trajectory;demo_core_trajectory(&core,&trajectory);
