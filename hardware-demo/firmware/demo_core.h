@@ -36,6 +36,7 @@ typedef struct {
     float side_origin[2], side_integral[2], side_error_s[2];
     float tracking_integral, tracking_error_s, tracking_target_m_s;
     float tracking_pos_error_m, tracking_speed_error_m_s;
+    unsigned jog_side;
     uint32_t tick, seq, accepted_seq, echo_ms, jog_start;
     float velocity, theta, omega, battery, reference, applied, jog, disturbance;
     /* PC Mode C-style balance-aware speed bias, active in board modes 3/4. */
