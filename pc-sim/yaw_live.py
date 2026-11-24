@@ -5,6 +5,8 @@ plant. Yaw is driven by left/right motor voltages, with independent wheel
 travel and quantized encoder odometry. No STM32 or hardware commands.
 """
 import math
+import ctypes as ct
+from native import yaw_mix_function
 from minimum_jerk import MinimumJerk
 from yaw_guidance import MinimumJerkHeading, YawController, YawGains
 from yaw_odometry import EncoderOdometry
@@ -21,6 +23,7 @@ ROVER_MASS_KG = 7.0  # longitudinal model effective mass, not measured lateral m
 class LiveYaw:
     def __init__(self, c):
         self.c=c
+        self._mix_c=yaw_mix_function()
         self.plant_scales=(1.0,1.0,1.0)
         self.odometry=EncoderOdometry(c['radius'],c['cpr'],TRACK_WIDTH_M)
         self.enabled=False
@@ -85,37 +88,15 @@ class LiveYaw:
             resistance=YAW_DAMPING_NM_S*estimated_rate+(SCRUB_TORQUE_NM+SCRUB_SPEED_COEFFICIENT_NM_S_M*abs(speed))*math.tanh(estimated_rate/.08)
             cap=self.controller.gains.max_yaw_moment_Nm
             self.requested_moment=max(-cap,min(cap,self.requested_moment+resistance))
-        # Convert requested yaw moment into per-side force difference, then
-        # per-motor current and differential terminal voltage.
-        per_side_force=self.requested_moment/TRACK_WIDTH_M
-        # Invert the differential motor force model, including back EMF
-        # and viscous motor drag. Preserve common-mode balance voltage.
-        half_speed_difference=self.rate*TRACK_WIDTH_M/(2*c['radius'])
-        compensation=(c['ke']+c['R']*c['b']/c['kt'])*half_speed_difference
-        desired_delta=(per_side_force*c['radius']*c['R']/(c['motors']/2*c['kt'])
-                       +compensation) if self.enabled and allow_yaw else 0.0
-        vmax=battery*c['duty_cap']
-        bounds=[]
-        for sign in (-1,1):
-            side_speed=speed+sign*self.rate*TRACK_WIDTH_M/2
-            emf=c['ke']*side_speed/c['radius']
-            lo=max(-vmax,emf-c['R']*c['current_cap'])
-            hi=min(vmax,emf+c['R']*c['current_cap'])
-            if lo>hi:raise ValueError('Yaw motor electrical headroom unavailable')
-            bounds.append((lo,hi))
-        # The base LQR command is sacrosanct: if its voltage is infeasible
-        # under side-speed back EMF, zero yaw and clamp for safe simulation.
-        if any(v<lo-1e-7 or v>hi+1e-7 for v,(lo,hi) in zip(base_voltages,bounds)):
-            self.voltages=[max(lo,min(hi,v)) for v,(lo,hi) in zip(base_voltages,bounds)]
-            self.limited=True
-        else:
-            lower=max(base_voltages[0]-bounds[0][1],bounds[1][0]-base_voltages[1])
-            upper=min(base_voltages[0]-bounds[0][0],bounds[1][1]-base_voltages[1])
-            delta=max(lower,min(upper,desired_delta))
-            self.voltages=[base_voltages[0]-delta,base_voltages[1]+delta]
-            self.limited=abs(delta-desired_delta)>1e-6
-        self.yaw_headroom_fraction=(abs(self.voltages[1]-self.voltages[0])/(2*vmax) if vmax>0 else 0.0)
-        self.limited=self.limited and self.enabled and allow_yaw
+        inputs=(ct.c_double*15)(*base_voltages,battery,speed,self.rate,
+            self.requested_moment,TRACK_WIDTH_M,c['radius'],c['ke'],c['R'],
+            c['b'],c['kt'],c['motors'],c['duty_cap'],c['current_cap'])
+        out=(ct.c_double*4)()
+        if not self._mix_c(inputs,self.enabled and allow_yaw,out):
+            raise ValueError('Yaw motor electrical headroom unavailable')
+        self.voltages=list(out[:2])
+        self.yaw_headroom_fraction=out[2]
+        self.limited=bool(out[3])
         self.applied_moment=0.0  # updated from actual modeled side forces in advance
         return self.voltages
 

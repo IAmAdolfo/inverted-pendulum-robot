@@ -1,3 +1,4 @@
+#include "rover_yaw.h"
 #include "demo_core.h"
 #include <assert.h>
 #include <math.h>
@@ -287,10 +288,10 @@ int main(void) {
             c=command(&t,3,0);c.v[6]=(float)warp_mode;c.v[7]=.2f;c.v[8]=8;
             demo_core_receive(&s,&c,ms);demo_core_tick(&s,0,ms,&t);
             assert(s.mode==3);
-            double x[4]={s.dynamics.x[0],s.dynamics.x[1],s.dynamics.x[2],s.dynamics.x[3]};
-            float w[2]={s.dynamics.x[1]/DEMO_CONFIG.radius_m,s.dynamics.x[1]/DEMO_CONFIG.radius_m};
-            assert(rover_time_warp_step(&expected,(double).2f,8,warp_mode==2,x,(double)(10*.001f),
-                saturated||rover_needs_early_stop(&DEMO_CONFIG,w,s.battery)));
+            double warp_state[4]={s.dynamics.x[0],s.dynamics.x[1],s.dynamics.x[2],s.dynamics.x[3]};
+            float warp_wheels[2]={s.dynamics.x[1]/DEMO_CONFIG.radius_m,s.dynamics.x[1]/DEMO_CONFIG.radius_m};
+            assert(rover_time_warp_step(&expected,(double).2f,8,warp_mode==2,warp_state,(double)(10*.001f),
+                saturated||rover_needs_early_stop(&DEMO_CONFIG,warp_wheels,s.battery)));
             assert(fabs(s.trajectory_ref_p-expected.p)<1e-6);
             assert(fabs(s.trajectory_ref_v-expected.v)<1e-6);
             assert(fabs(s.trajectory_ref_accel-expected.a)<1e-6);
@@ -304,6 +305,17 @@ int main(void) {
         demo_core_tick(&s,0,250,&t);
         assert(s.mode==0 && s.fault==4 && s.applied==0);
     }
+    double mix_in[15]={1,1,12,0,0,0.1,.4,.05,.1,2,.01,.2,4,.9,2};
+    double mix_out[4];
+    assert(rover_yaw_mix(mix_in,true,mix_out));
+    assert(fabs(mix_out[0]+mix_out[1]-2)<1e-9 && mix_out[1]>mix_out[0]);
+    mix_in[5]=100;
+    assert(rover_yaw_mix(mix_in,true,mix_out) && mix_out[3]==1);
+    assert(fabs(mix_out[0]+mix_out[1]-2)<1e-9 && fabs(mix_out[1])<=4);
+    assert(rover_yaw_mix(mix_in,false,mix_out) && mix_out[0]==1 && mix_out[1]==1);
+    mix_in[3]=100;
+    assert(!rover_yaw_mix(mix_in,true,mix_out));
+    puts("Shared yaw voltage allocation and headroom tests passed");
     puts("Shared trajectory integration, reset and fault rejection passed");
     puts("Derived force, ideal and encoder modes, and unloaded motor emulation safety passed");
 }

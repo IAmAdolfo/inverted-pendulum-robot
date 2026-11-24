@@ -132,3 +132,10 @@ def yaw_function(allocation=False):
     fn.argtypes=[ct.c_double]*(6 if allocation else 9)+[ct.POINTER(ct.c_double)]
     fn.restype=ct.c_int
     return fn
+
+def yaw_mix_function():
+    fn=odometry_library().sim_yaw_mix
+    ptr=ct.POINTER(ct.c_double)
+    fn.argtypes=[ptr,ct.c_int,ptr]
+    fn.restype=ct.c_int
+    return fn
