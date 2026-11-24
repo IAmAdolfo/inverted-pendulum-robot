@@ -44,13 +44,19 @@ class LiveYaw:
         self.plant_scales=scales
         self.c['tire_scrub_scale']=scrub
 
+    def configure_tires(self, wheelbase=.381, mu=.65):
+        if not (.15<=wheelbase<=.8 and .05<=mu<=1.5):
+            raise ValueError('Invalid wheelbase or tire friction')
+        self.c['wheelbase_m']=wheelbase
+        self.c['tire_mu']=mu
+
     def reset(self):
         self.psi=0.0;self.rate=0.0;self.time=0.0
         self.left_m=0.0;self.right_m=0.0
         self.left_counts=0;self.right_counts=0
         self.voltages=[0.0,0.0];self.requested_moment=0.0
         self.applied_moment=0.0;self.limited=False
-        self.scrub_resistance=0.0;self.lateral_acceleration=0.0
+        self.wheels=[];self.scrub_resistance=0.0;self.lateral_acceleration=0.0
         self.left_force_N=0.0;self.right_force_N=0.0
         self.longitudinal_force_N=0.0;self.yaw_headroom_fraction=0.0
         self.traction_limited=False;self.longitudinal_grip_per_side_N=0.0
@@ -120,6 +126,7 @@ class LiveYaw:
         speeds=[v-self.rate*TRACK_WIDTH_M/2,v+self.rate*TRACK_WIDTH_M/2]
         forces,currents,traction=traction_forces([0.0,v,0.0,0.0],self.voltages,c,
                          yaw_rate=self.rate,track_width=TRACK_WIDTH_M)
+        self.wheels=traction['wheels']
         self.traction_limited=traction['traction_limited']
         self.longitudinal_grip_per_side_N=traction['longitudinal_grip_per_side_N']
         self.lateral_grip_saturated=traction['lateral_grip_saturated']
@@ -159,6 +166,7 @@ class LiveYaw:
                     applied_yaw_moment_Nm=self.applied_moment,
                     turning_limited=self.limited,
                     model='four_contact_quasistatic',
+                    wheelbase_m=self.c.get('wheelbase_m',.381),tire_mu=self.c.get('tire_mu',.65),wheel_contacts=self.wheels,
                     yaw_inertia_kg_m2=YAW_INERTIA_KG_M2*self.plant_scales[0],
                     plant_inertia_scale=self.plant_scales[0],plant_damping_scale=self.plant_scales[1],plant_scrub_scale=self.plant_scales[2],
                     scrub_torque_Nm=SCRUB_TORQUE_NM,
