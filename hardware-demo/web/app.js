@@ -111,7 +111,7 @@ function reset(){
   const lean=finiteInput('initial',-Infinity,Infinity);battery=finiteInput('battery',10,12.7);
   if(config&&config.v[6]>0&&Math.abs(lean/rad)>=config.v[6])throw Error('Initial lean exceeds the compiled tilt limit');
   clearHardwareCourse();
-  stop();viewState=null;boardState=null;electricalFrame=null;origin=last?last.v[0]:0;pendulum.reset(lean);history=[];elapsed=0;clearTrajectory();priorHardwareSpeed=null;
+  stop();viewState=null;electricalFrame=null;origin=last?last.v[0]:0;pendulum.reset(lean);history=[];elapsed=0;clearTrajectory();priorHardwareSpeed=null;
   say('Reset. Travel origin is the current encoder position.');
 }
 function ready(){
@@ -182,7 +182,7 @@ function sample(f){
     say(f.flags&32?'Balance failed: virtual state frozen; physical motor slowing.':'Automatic slowdown: measured motor speed leaves too little voltage headroom. Balancing disengaged.');
   }
   if((mode===3||mode===4||mode===7) && (!boardState || ((f.ms-boardState.ms)>>>0)>60)){if(boardArmed || (f.flags&1) || now-runAt>60){stop('Board state telemetry stale: motor stopped.');return;}}
-  if((boardArmed || ((mode===3||mode===4||mode===7) && boardState && boardState.flags===mode)) && boardState && ((f.ms-boardState.ms)>>>0)<=60){
+  if((mode===3||mode===4||mode===7||mode===5) && boardState && boardState.flags===mode && ((f.ms-boardState.ms)>>>0)<=60){
     viewState=boardState;pendulum.theta=boardState.v[0];pendulum.omega=boardState.v[1];pendulum.accel=boardState.v[2];pendulum.time=boardState.v[9];
   }
   encoderDiagnostic=reconstructEncoderSample(last,f);
