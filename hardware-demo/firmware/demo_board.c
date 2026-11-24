@@ -200,8 +200,8 @@ void demo_board_poll(void) {
         DemoFrame electrical;demo_core_electrical(&core,&electrical);
         /* At 230400 baud, transmit at most TWO 64-byte frames per
            10-ms control period (about 5.56 ms on the wire).
-           State: 100 Hz. Virtual state: 60 Hz. Trajectory and
-           electrical diagnostics: 20 Hz each. Config once/second
+           State: 100 Hz. Virtual state: nominal 70 Hz. Trajectory,
+           electrical and course diagnostics: 10 Hz each. Config once/second
            replaces an auxiliary packet; never adds a third frame. */
         /* Send the auxiliary frame FIRST. The dashboard consumes
            the state frame as the commit marker for a sample, so the
@@ -213,10 +213,10 @@ void demo_board_poll(void) {
             DemoFrame config;demo_core_config(&config);
             sent=transmit(&config);
         } else {
-            unsigned slot=core.seq%5u;
-            if(slot==0u)sent=transmit(&trajectory);
-            else if(slot==4u)sent=transmit(&electrical);
-            else if(slot==2u){DemoFrame course;demo_core_course(&core,&course);course.flags|=64u;course.v[4]=left;course.v[5]=right;sent=transmit(&course);}
+            unsigned slot=core.seq%10u;
+            if(slot==2u)sent=transmit(&trajectory);
+            else if(slot==6u)sent=transmit(&electrical);
+            else if(slot==8u){DemoFrame course;demo_core_course(&core,&course);course.flags|=64u;course.v[4]=left;course.v[5]=right;sent=transmit(&course);}
             else sent=transmit(&virtual_state);
         }
         sent=sent && transmit(&state);
