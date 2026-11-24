@@ -351,6 +351,53 @@ int main(void) {
     c=command(&t,0,0);demo_core_receive(&s,&c,s.tick);
     assert(s.mode==0 && s.course.stage==0 && !s.yaw_enabled && s.applied==0);
     puts("Full firmware course traversal passed");
+    /* Mode 7 course requires both encoders. */
+    assert(demo_core_init(&s,0,0));demo_core_tick(&s,0,10,&t);
+    c=command(&t,0,0);demo_core_receive(&s,&c,10);
+    demo_core_tick(&s,0,20,&t);
+    c=command(&t,7,0);c.v[6]=3;c.v[7]=5;c.v[8]=8;
+    demo_core_receive(&s,&c,20);
+    assert(s.mode==0 && s.fault==4);
+    /* Synthetic perfect wheel feedback: exercise the actual mode 7 course
+       and tracking code, not a physical motor plant or gain validation. */
+    RoverOdometry od={0};
+    assert(demo_core_init(&s,0,0));
+    assert(demo_core_dual_feedback(&s,&od));
+    demo_core_tick(&s,0,10,&t);
+    c=command(&t,0,0);demo_core_receive(&s,&c,10);
+    demo_core_tick(&s,0,20,&t);
+    c=command(&t,7,0);c.v[6]=3;c.v[7]=5;c.v[8]=8;
+    demo_core_receive(&s,&c,20);
+    assert(s.mode==7 && s.course.stage==1);
+    bool differential=false;
+    for(unsigned ms=30;ms<=600020 && s.course.stage!=6;ms+=10){
+        od.position=s.target_dynamics.x[0];od.speed=s.target_dynamics.x[1];
+        od.heading=(float)s.heading;od.yaw_rate=(float)s.yaw_rate;
+        for(unsigned j=0;j<2;j++){
+            float sign=j?1.f:-1.f;
+            od.wheel[j].position_m=od.position+sign*od.heading*.4064f/2;
+            od.velocity[j]=od.speed+sign*od.yaw_rate*.4064f/2;
+            od.wheel[j].velocity_m_s=od.velocity[j];
+        }
+        assert(demo_core_dual_feedback(&s,&od));
+        c=command(&t,7,0);c.v[6]=3;c.v[7]=5;c.v[8]=8;
+        demo_core_receive(&s,&c,ms);demo_core_tick(&s,0,ms,&t);
+        if(s.mode!=7){printf("Mode 7 fault at %u ms: mode=%u fault=%u stage=%u\n",ms,s.mode,s.fault,s.course.stage);fflush(stdout);}
+        assert(s.mode==7);
+        for(unsigned j=0;j<2;j++){
+            assert(isfinite(s.cmd.duty[j]));
+            assert(fabsf(s.cmd.duty[j])<=DEMO_CONFIG.max_duty+1e-5f);
+            assert(fabsf(s.cmd.current_A[j])<=DEMO_CONFIG.model_current_limit_A+1e-4f);
+        }
+        if(fabsf(s.cmd.duty[0]-s.cmd.duty[1])>.01f)differential=true;
+    }
+    assert(s.course.stage==6 && differential);
+    assert(fabs(s.target_dynamics.x[0]-13)<=.05);
+    assert(fabs(s.heading+3.141592653589793)<=.07);
+    c=command(&t,0,0);demo_core_receive(&s,&c,s.tick);
+    assert(s.mode==0 && s.cmd.duty[0]==0 && s.cmd.duty[1]==0);
+    puts("Dual motor course with synthetic encoder feedback passed");
+
     puts("Shared yaw voltage allocation and headroom tests passed");
     puts("Shared trajectory integration, reset and fault rejection passed");
     puts("Derived force, ideal and encoder modes, and unloaded motor emulation safety passed");
