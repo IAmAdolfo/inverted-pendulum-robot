@@ -298,3 +298,9 @@ assert.equal(alignedRow[64],0,'physical motor estimate must not contain a text f
 assert.equal(alignedRow[69],.11,'nominal position must remain aligned');
 assert.equal(alignedRow[72],.1,'effective position must remain aligned');
 console.log('Standardized CSV trajectory alignment regression passed');
+
+const courseUI=await dashboard('hardware');
+courseUI.api.sample({type:7,seq:1,ms:10,count:0,flags:18,v:[-1,-1.57,-.1,-.9,.1,-.1,.2,-.2,.03,-.03]});
+assert.match(courseUI.element('hardwareCourseLive').textContent,/Right turn 1/);
+assert.match(courseUI.element('hardwareCourseLive').textContent,/Modeled current/);
+console.log('Hardware course telemetry display passed');

@@ -4,6 +4,8 @@ import {recordTrajectory,recordHardwareTrajectory,clearTrajectory,renderTrajecto
 const simulation=new URLSearchParams(location.search).get('mode')!=='hardware';
 let simState=null,simBusy=false,simPolling=false,switching=false,retryAt=0;
 const yawSamples=[];
+let hardwareYaw=null,hardwareCourseRows=[],coursePose=[0,0,0,0],courseStamp=null;
+function clearHardwareCourse(){hardwareYaw=null;hardwareCourseRows=[];coursePose=[0,0,0,0];courseStamp=null;yawSamples.length=0;}
 const $=id=>document.getElementById(id),rad=180/Math.PI;
 const faults={1:'PC state timed out',2:'STM32 control timing missed',3:'Encoder speed/count invalid',4:'Invalid virtual state',7:'Firmware is monitor-only',8:'UART error',9:'Board STOP latched; reset board',11:'Invalid C configuration',12:'Invalid C input',13:'C timing check',14:'Tilt limit',15:'No feasible modeled force; output is zero-PWM brake, not coast',16:'Normal stop timed out; output is zero-PWM brake'};
 const metrics=[['rawEncoderSpeed','Raw encoder speed (reconstructed)','m/s'],['encoderCountDelta','Encoder count change / sample','counts'],['encoderVelocityResidual','Raw − filtered encoder speed','m/s'],['position','Encoder travel','m'],['speed','Encoder speed','m/s'],['rpm','Wheel speed','RPM'],['count','Raw TIM2 counter','counts'],['theta','Virtual lean','°'],['omega','Virtual lean rate','°/s'],['duty','Applied PWM','%'],['forceValue','Requested / limited force','N'],['current','Controller model current','A'],['accel','Filtered base acceleration','m/s²'],['disturbance','Virtual disturbance','N'],['rate','Telemetry rate','Hz'],['voltage','Commanded motor voltage','V'],['requestedPWM','Requested PWM L / R','%'],['plantForce','Predicted wheel force','N'],['rightCurrent','Predicted right motor current','A'],['physicalPWM','Physical output',''],['torque','Modeled shaft torque','N·m'],['measuredPosition','Measured encoder travel','m'],['measuredSpeed','Measured encoder speed','m/s'],['availableForce','Calculated force range','N'],['commandCurrent','Command current L / R','A'],['peakCurrent','Predicted run peak current','A'],['brakeCurrent','Zero-PWM brake estimate L / R','A'],['measuredCurrent','Measured motor current','A']];
@@ -107,6 +109,7 @@ function reset(){
   if(simulation)return simAction(simSetup('configure_reset'));
   const lean=finiteInput('initial',-Infinity,Infinity);battery=finiteInput('battery',10,12.7);
   if(config&&config.v[6]>0&&Math.abs(lean/rad)>=config.v[6])throw Error('Initial lean exceeds the compiled tilt limit');
+  clearHardwareCourse();
   stop();viewState=null;boardState=null;electricalFrame=null;origin=last?last.v[0]:0;pendulum.reset(lean);history=[];elapsed=0;clearTrajectory();priorHardwareSpeed=null;
   say('Reset. Travel origin is the current encoder position.');
 }
@@ -143,6 +146,15 @@ function sample(f){
   if(f.type===7){
     if(!f.v.every(Number.isFinite)){stop('Invalid course telemetry');return;}
     const stage=f.flags&15, dual=!!(f.flags&16), deg=x=>(x*180/Math.PI).toFixed(1);
+    if(stage&&mode){
+      const v=(f.count|0)/1e6,rate=f.v[2],dt=courseStamp===null?0:((f.ms-courseStamp)>>>0)/1000;
+      if(dt>0&&dt<.15){coursePose[0]+=v*Math.cos(f.v[0])*dt;coursePose[1]+=v*Math.sin(f.v[0])*dt;if(dual){const speed=(f.v[8]+f.v[9])/2;coursePose[2]+=speed*Math.cos(f.v[3])*dt;coursePose[3]+=speed*Math.sin(f.v[3])*dt;}}
+      courseStamp=f.ms;
+      hardwareYaw={x_m:coursePose[0],y_m:coursePose[1],heading_rad:f.v[0],heading_deg:f.v[0]*180/Math.PI};
+      const point={t:f.ms/1000,ref:f.v[1]*180/Math.PI,heading:hardwareYaw.heading_deg,x:coursePose[0],y:coursePose[1],ex:dual?coursePose[2]:null,ey:dual?coursePose[3]:null,lt:v-rate*.2032,rt:v+rate*.2032,lm:dual?f.v[8]:null,rm:dual?f.v[9]:null,lv:f.v[4]*battery,rv:f.v[5]*battery,la:f.v[6],ra:f.v[7],lp:f.v[4]*100,rp:f.v[5]*100};
+      yawSamples.push(point);if(yawSamples.length>1500)yawSamples.shift();
+      hardwareCourseRows.push([f.ms,stage,point.ref,point.heading,dual?f.v[3]*180/Math.PI:null,point.lt,point.rt,point.lm,point.rm,point.lv,point.rv,point.la,point.ra,point.lp,point.rp,point.x,point.y,point.ex,point.ey]);if(hardwareCourseRows.length>24000)hardwareCourseRows.shift();
+    }
     $('hardwareCourseLive').textContent=([ 'Idle','Forward 5 m','Right turn 1','Forward 5 m','Right turn 2','Forward 3 m','Final hold'][stage]||'Unknown')+
       ' | Virtual heading '+deg(f.v[0])+'° / '+deg(f.v[1])+'° | yaw '+deg(f.v[2])+'°/s'+
       (dual?' | Encoder heading '+deg(f.v[3])+'° | L/R speed '+f.v[8].toFixed(2)+' / '+f.v[9].toFixed(2)+' m/s':' | No dual feedback')+
@@ -251,6 +263,7 @@ async function connect(){
   try{
     if(!navigator.serial)throw Error('Use desktop Chrome or Edge; this browser does not expose Web Serial');
     port=await navigator.serial.requestPort();await port.open({baudRate:230400,bufferSize:4096});
+    clearHardwareCourse();
     parser=new Parser();last=null;config=null;boardState=null;electricalFrame=null;viewState=null;encoderDiagnostic=null;mode=0;history=[];lastAt=0;rate=0;rateN=0;rateAt=performance.now();
     writer=port.writable.getWriter();reader=port.readable.getReader();reading=readLoop();
     say('Connected. Waiting for firmware telemetry…');
@@ -321,6 +334,7 @@ function telemetryExportData(){
       orderedHeaders.some(name=>!headers.includes(name)))throw Error('Telemetry export schema mismatch');
   const indices=orderedHeaders.map(name=>headers.indexOf(name));
   const orderedRows=rows.map(row=>indices.map(i=>row[i]));
+  if(!simulation){const extra='hardware_course_stage,hardware_heading_target_deg,hardware_virtual_heading_deg,hardware_encoder_heading_deg,wheel_target_left_m_s,wheel_target_right_m_s,wheel_measured_left_m_s,wheel_measured_right_m_s,wheel_requested_left_V,wheel_requested_right_V,wheel_modeled_left_A,wheel_modeled_right_A,wheel_requested_left_percent,wheel_requested_right_percent,virtual_path_x_m,virtual_path_y_m,encoder_path_x_m,encoder_path_y_m'.split(',');const ti=orderedHeaders.indexOf('board_ms');let k=-1;for(const row of orderedRows){while(k+1<hardwareCourseRows.length&&hardwareCourseRows[k+1][0]<=row[ti])k++;row.push(...(k>=0&&row[ti]-hardwareCourseRows[k][0]<=100?hardwareCourseRows[k].slice(1):Array(extra.length).fill('')));}orderedHeaders.push(...extra);}
   const now=new Date(),pad=n=>String(n).padStart(2,'0');
   const timestamp=`${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
   return {headers:orderedHeaders,rows:orderedRows,filename:`rover-${simulation?'simulation':'hardware'}_${timestamp}`};
@@ -411,7 +425,7 @@ function render(){
         $(id).disabled=!editable;
       syncTrajectoryWarpAvailability();
     }
-    const yaw=simState.yaw_odometry;
+    const yaw=simulation?simState.yaw_odometry:hardwareYaw;
     if(yaw){
       $('courseStatus').textContent='Course phase: '+(simState.course_phase||'off');
       $('motionMode').disabled=!available||simState.running||simState.post_control||simState.building;
@@ -462,25 +476,26 @@ function render(){
     for(const [id,value] of Object.entries(values))$(id).textContent=value;
   }
   if(!last)for(const [id] of metrics)$(id).textContent='—';
-  if(simulation){drawYawCharts();drawYawRover();}
+  if(simulation||hardwareYaw){drawYawCharts();drawYawRover();}
   draw();plot('angle',5,simulation?'Predicted lean (°)':'Virtual lean (°)');plot('travel',3,simulation||feedback==='ideal'||feedback==='emulation'?'Predicted travel (m)':'Encoder travel (m)');renderTrajectoryCharts();
 }
 function drawYawRover(){
   const canvas=$('yawRoverView'),rect=canvas.getBoundingClientRect();
-  if(!rect.width||!rect.height||!simState?.yaw_odometry)return;
+  if(!rect.width||!rect.height||!(simulation?simState?.yaw_odometry:hardwareYaw))return;
   const dpr=Math.min(2,window.devicePixelRatio||1),w=Math.round(rect.width*dpr),h=Math.round(rect.height*dpr);
   if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
   const ctx=canvas.getContext('2d'),yaw=simState.yaw_odometry;
   ctx.clearRect(0,0,w,h);
   const margin=24*dpr;
   const pts=yawSamples.length?yawSamples:[{x:0,y:0}];
-  const xs=pts.map(p=>p.x),ys=pts.map(p=>p.y);
+  const xs=pts.flatMap(p=>[p.x,p.ex].filter(Number.isFinite)),ys=pts.flatMap(p=>[p.y,p.ey].filter(Number.isFinite));
   const range=Math.max(1,Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys));
   const scale=Math.min(w-2*margin,h-2*margin)/range;
   const cx=(Math.max(...xs)+Math.min(...xs))/2,cy=(Math.max(...ys)+Math.min(...ys))/2;
   const px=x=>w/2+(x-cx)*scale,py=y=>h/2-(y-cy)*scale;
   ctx.strokeStyle='#0d9488';ctx.lineWidth=2*dpr;ctx.beginPath();
   pts.forEach((p,i)=>i?ctx.lineTo(px(p.x),py(p.y)):ctx.moveTo(px(p.x),py(p.y)));ctx.stroke();
+  if(!simulation){ctx.strokeStyle='#e87945';ctx.beginPath();let started=false;pts.forEach(p=>{if(!Number.isFinite(p.ex)||!Number.isFinite(p.ey))return;if(started)ctx.lineTo(px(p.ex),py(p.ey));else{ctx.moveTo(px(p.ex),py(p.ey));started=true;}});ctx.stroke();}
   const x=px(yaw.x_m),y=py(yaw.y_m),angle=-(yaw.heading_rad??yaw.heading_deg*Math.PI/180);
   ctx.save();ctx.translate(x,y);ctx.rotate(angle);
   const len=38*dpr,width=29*dpr;
@@ -494,6 +509,7 @@ function drawYawRover(){
   ctx.fillStyle='#94a3b8';ctx.font=(11*dpr)+'px sans-serif';
   ctx.fillText('Heading '+yaw.heading_deg.toFixed(1)+'°',8*dpr,16*dpr);
   ctx.fillText('Scale '+range.toFixed(1)+' m span',8*dpr,h-8*dpr);
+  if(!simulation){$('yawPhysics').textContent='Virtual path and encoder dead reckoning; motor currents are modeled.';return;}
   $('yawPhysics').textContent='Left '+(yaw.left_wheel_force_N??0).toFixed(1)+' N / '+simState.currents[0].toFixed(2)+' A · Right '+(yaw.right_wheel_force_N??0).toFixed(1)+' N / '+simState.currents[1].toFixed(2)+' A · scrub '+(yaw.modeled_scrub_resistance_Nm??0).toFixed(2)+' N·m · lateral '+(yaw.estimated_chassis_lateral_force_N??0).toFixed(1)+' N (diagnostic only)'+(yaw.turning_limited?' · YAW LIMITED':'');
   const m=simState.yaw_balance_metrics;
   if(m){
@@ -509,19 +525,20 @@ function drawYawCharts(){
     if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
     const ctx=canvas.getContext('2d');ctx.clearRect(0,0,w,h);
     if(yawSamples.length<2)return;
-    const margin=28*dpr,values=yawSamples.flatMap(p=>yKeys.map(k=>p[k])),xs=yawSamples.map(p=>p[xKey]);
+    const margin=28*dpr,values=yawSamples.flatMap(p=>yKeys.map(k=>p[k])).filter(Number.isFinite),xs=yawSamples.map(p=>p[xKey]);
     let xmin=Math.min(...xs),xmax=Math.max(...xs),ymin=Math.min(...values),ymax=Math.max(...values);
     if(xmax-xmin<1e-6){xmin-=.5;xmax+=.5;}
     if(ymax-ymin<1e-6){ymin-=.5;ymax+=.5;}
     const px=x=>margin+(x-xmin)/(xmax-xmin)*(w-2*margin),py=y=>h-margin-(y-ymin)/(ymax-ymin)*(h-2*margin);
     ctx.strokeStyle='#8894a5';ctx.lineWidth=dpr;ctx.beginPath();ctx.moveTo(margin,margin);ctx.lineTo(margin,h-margin);ctx.lineTo(w-margin,h-margin);ctx.stroke();
-    const colors=['#3b82f6','#e87945'];
+    const colors=['#3b82f6','#e87945','#0d9488','#a855f7'];
     yKeys.forEach((key,j)=>{ctx.beginPath();ctx.strokeStyle=colors[j];ctx.lineWidth=2*dpr;
-      yawSamples.forEach((p,i)=>{if(i===0)ctx.moveTo(px(p[xKey]),py(p[key]));else ctx.lineTo(px(p[xKey]),py(p[key]));});ctx.stroke();});
+      let started=false;yawSamples.forEach(p=>{if(!Number.isFinite(p[key])){started=false;return;}if(!started){ctx.moveTo(px(p[xKey]),py(p[key]));started=true;}else ctx.lineTo(px(p[xKey]),py(p[key]));});ctx.stroke();});
     ctx.fillStyle='#8894a5';ctx.font=(10*dpr)+'px sans-serif';ctx.fillText(ymax.toFixed(1),2,margin);ctx.fillText(ymin.toFixed(1),2,h-margin);
   };
   renderOne('yawHeadingChart','t',['ref','heading']);
   renderOne('yawPathChart','x',['y']);
+  if(!simulation){renderOne('wheelTrackingChart','t',['lt','rt','lm','rm']);renderOne('wheelVoltageChart','t',['lv','rv']);renderOne('wheelCurrentChart','t',['la','ra']);renderOne('wheelPWMChart','t',['lp','rp']);}
 }
 function acceptSimulation(s){
   if(switching)return;
@@ -589,7 +606,9 @@ if(simulation){
   $('run').parentElement.appendChild($('reset'));
 }
 $('headroomControls').hidden=!simulation;
- $('yawControls').hidden=!simulation;
+ $('yawControls').hidden=false;
+ $('hardwareWheelCharts').hidden=simulation;
+ $('yawSimulationSetup').hidden=!simulation;
  $('trajectoryControls').hidden=false;
  $('trajectoryApply').hidden=simulation;
 $('trajectoryHeading').textContent=simulation?'Position trajectory · Simulation':'Position trajectory · STM32';
@@ -656,7 +675,7 @@ $('feedbackMode').onchange=guarded(()=>{
   const next=$('feedbackMode').value;
   if(next!=='ideal'&&next!=='encoder'&&next!=='emulation')throw Error('Unknown feedback source');
   stop('Feedback changed. Reset and re-enable before running.');
-  feedback=next;viewState=null;boardState=null;trajectoryFrame=null;electricalFrame=null;history=[];elapsed=0;clearTrajectory();priorHardwareSpeed=null;
+  clearHardwareCourse();feedback=next;viewState=null;boardState=null;trajectoryFrame=null;electricalFrame=null;history=[];elapsed=0;clearTrajectory();priorHardwareSpeed=null;
   pendulum.reset(finiteInput('initial',-Infinity,Infinity));origin=last?last.v[0]:0;
   $('reviewed').checked=false;describeFeedback();
 });

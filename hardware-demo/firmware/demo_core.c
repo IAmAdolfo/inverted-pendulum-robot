@@ -460,6 +460,7 @@ void demo_core_config(DemoFrame *out) {
     out->flags|=32u; /* new Mode C speed bias built into STM32 virtual demo */
     out->flags|=64u; /* unloaded motor rover-motion emulation */
     out->flags|=256u; /* course telemetry */
+    out->flags|=256u;
     out->flags|=128u; /* onboard quintic trajectory selector */
 #endif
     /* Type 3 count carries jog duty in basis points; type 2 remains encoder count. */
@@ -488,6 +489,8 @@ void demo_core_state(const DemoCore *s,DemoFrame *out) {
 
 void demo_core_course(const DemoCore *s,DemoFrame *out){
     memset(out,0,sizeof(*out));out->type=7;out->seq=s->seq;out->ms=s->tick;
+    /* Signed virtual forward velocity in micrometres/s, carried in count. */
+    out->count=(uint32_t)(int32_t)(1e6f*(s->mode==7?s->target_dynamics.x[1]:s->dynamics.x[1]));
     out->flags=s->course.stage|(s->dual_feedback?16u:0u)|(s->yaw_limited?32u:0u);
     out->v[0]=(float)s->heading;out->v[1]=(float)s->heading_target;out->v[2]=(float)s->yaw_rate;
     out->v[3]=s->odometry.heading;
