@@ -42,6 +42,7 @@ class LiveYaw:
         if not all(math.isfinite(v) and .25<=v<=3.0 for v in scales):
             raise ValueError('Plant yaw scales must be between 0.25 and 3')
         self.plant_scales=scales
+        self.c['tire_scrub_scale']=scrub
 
     def reset(self):
         self.psi=0.0;self.rate=0.0;self.time=0.0
@@ -125,7 +126,7 @@ class LiveYaw:
         self.left_force_N,self.right_force_N=forces
         self.longitudinal_force_N=sum(forces)
         self.applied_moment=(forces[1]-forces[0])*TRACK_WIDTH_M/2
-        self.scrub_resistance=self.plant_scales[2]*(SCRUB_TORQUE_NM+SCRUB_SPEED_COEFFICIENT_NM_S_M*abs(v))*math.tanh(self.rate/.08)
+        self.scrub_resistance=-traction['scrub_moment_Nm']
         resist=self.plant_scales[1]*YAW_DAMPING_NM_S*self.rate+self.scrub_resistance
         J=5.0/3.0
         inertia=self.plant_scales[0]*YAW_INERTIA_KG_M2+J*math.sin(theta)**2
@@ -157,7 +158,7 @@ class LiveYaw:
                     requested_yaw_moment_Nm=self.requested_moment,
                     applied_yaw_moment_Nm=self.applied_moment,
                     turning_limited=self.limited,
-                    model='provisional_traction_inertia_coupled',
+                    model='four_contact_quasistatic',
                     yaw_inertia_kg_m2=YAW_INERTIA_KG_M2*self.plant_scales[0],
                     plant_inertia_scale=self.plant_scales[0],plant_damping_scale=self.plant_scales[1],plant_scrub_scale=self.plant_scales[2],
                     scrub_torque_Nm=SCRUB_TORQUE_NM,
