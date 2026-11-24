@@ -247,6 +247,11 @@ static void demo_mode_c_reference(DemoCore *s,RoverState *reference,
  * Commission gains and current model before powered tests.
  */
 static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,float dt) {
+    /* Outer pitch-error feedback: request corrective base velocity relative
+       to the loaded reference. Provisional gains, bounded before motor PI. */
+    float pitch_error=s->dynamics.x[2]-s->target_dynamics.x[2];
+    float rate_error=s->dynamics.x[3]-s->target_dynamics.x[3];
+    float correction=fmaxf(-.6f,fminf(.6f,3.0f*pitch_error+.65f*rate_error));
     if(s->dual_feedback){
         RoverCommand next=s->virtual_cmd;
         for(unsigned j=0;j<2;j++){
@@ -254,7 +259,7 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
             float p=virtual_x->p+sign*(float)s->heading*.4064f/2;
             float v=virtual_x->v+sign*(float)s->yaw_rate*.4064f/2;
             float ep=p-(s->odometry.wheel[j].position_m-s->side_origin[j]);
-            float target=v+fmaxf(-.15f,fminf(.15f,1.2f*ep));
+            float target=v+correction+fmaxf(-.15f,fminf(.15f,1.2f*ep));
             float ev=target-s->odometry.velocity[j];
             s->side_error_s[j]=(fabsf(ep)>.25f||fabsf(ev)>.50f)?s->side_error_s[j]+dt:0;
             if(s->side_error_s[j]>.25f)return ROVER_BAD_SAMPLE;
@@ -278,7 +283,7 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
     const float physical_p=s->enc.position_m-s->reference;
     const float physical_v=s->velocity;
     const float pos_error=virtual_x->p-physical_p;
-    const float target=virtual_x->v+fmaxf(-0.15f,fminf(0.15f,1.2f*pos_error));
+    const float target=virtual_x->v+correction+fmaxf(-0.15f,fminf(0.15f,1.2f*pos_error));
     const float speed_error=target-physical_v;
     s->tracking_pos_error_m=pos_error;
     s->tracking_speed_error_m_s=speed_error;
