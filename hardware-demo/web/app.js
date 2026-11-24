@@ -539,7 +539,7 @@ function drawYawCharts(){
   };
   renderOne('yawHeadingChart','t',['ref','heading']);
   renderOne('yawPathChart','x',['y']);
-  if(!simulation){renderOne('wheelTrackingChart','t',['lt','rt','lm','rm']);renderOne('wheelVoltageChart','t',['lv','rv']);renderOne('wheelCurrentChart','t',['la','ra']);renderOne('wheelPWMChart','t',['lp','rp']);}
+  {renderOne('wheelTrackingChart','t',['lt','rt','lm','rm']);renderOne('wheelVoltageChart','t',['lv','rv']);renderOne('wheelCurrentChart','t',['la','ra']);renderOne('wheelPWMChart','t',['lp','rp']);}
 }
 function acceptSimulation(s){
   if(switching)return;
@@ -548,7 +548,12 @@ function acceptSimulation(s){
   simState=s;last=simulationFrame(s);lastAt=performance.now();
   const y=s.yaw_odometry;
   if(y&&(!yawSamples.length||s.t>yawSamples[yawSamples.length-1].t)){
-    yawSamples.push({t:s.t,ref:y.reference_heading_deg,heading:y.heading_deg,x:y.x_m,y:y.y_m});
+    const halfTrack=$('wheelbaseM').valueAsNumber/2;
+    const refSpeed=s.trajectory?.velocity_ref_m_s,refRate=y.reference_yaw_rate_deg_s*Math.PI/180;
+    yawSamples.push({t:s.t,ref:y.reference_heading_deg,heading:y.heading_deg,x:y.x_m,y:y.y_m,
+      lt:refSpeed-refRate*halfTrack,rt:refSpeed+refRate*halfTrack,
+      lm:s.x[1]-y.yaw_rate_rad_s*halfTrack,rm:s.x[1]+y.yaw_rate_rad_s*halfTrack,
+      lv:s.command[2],rv:s.command[3],la:s.currents[0],ra:s.currents[1],lp:s.command[4]*100,rp:s.command[5]*100});
     if(yawSamples.length>1500)yawSamples.shift();
   }
   if(s.t<previous||s.t===0)lastWarningEvent=0;
@@ -608,7 +613,7 @@ if(simulation){
 }
 $('headroomControls').hidden=!simulation;
  $('yawControls').hidden=false;
- $('hardwareWheelCharts').hidden=simulation;
+ $('hardwareWheelCharts').hidden=false;
  $('yawSimulationSetup').hidden=!simulation;
  $('trajectoryControls').hidden=false;
  $('trajectoryApply').hidden=simulation;
