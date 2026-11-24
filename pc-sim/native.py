@@ -1,4 +1,4 @@
-"""Build and load the SAME C calculations used by the firmware review package.
+"""Build and load the SAME C calculations used by the STM32 firmware.
 
 Only the Python standard library and Visual Studio C build tools are required.
 Every DLL is content-addressed so Windows never overwrites a loaded library.
@@ -58,7 +58,7 @@ def build(force=False):
         script.write_text('@echo off\ncall "'+str(setup)+'" >nul\nif errorlevel 1 exit /b 1\n'
             'cl /nologo /LD /std:c11 /O2 /fp:precise /W3 '
             '/I"'+str(FIRMWARE)+'" /I"'+str(HERE)+'" '
-            '"'+str(HERE/'native_bridge.c')+'" "'+str(FIRMWARE/'rover_control.c')+'" '
+            '"'+str(HERE/'native_bridge.c')+'" '+ ' '.join('"'+str(p)+'"' for p in SOURCES if p.parent==FIRMWARE and p.suffix=='.c')+' '
             '/Fe:"'+str(dll)+'" /link /INCREMENTAL:NO\n', encoding='utf-8')
         result = subprocess.run(['cmd.exe','/d','/c',str(script)],cwd=BUILD,
             capture_output=True,text=True,timeout=90)
