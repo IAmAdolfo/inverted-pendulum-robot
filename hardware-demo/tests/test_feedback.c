@@ -18,7 +18,38 @@ static void begin_stop(DemoCore *s,DemoFrame *t) {
     DemoFrame c=command(t,5,0);demo_core_receive(s,&c,30);
     assert(s->mode==5);
 }
+static void commissioning_transitions(void) {
+    DemoCore s; DemoFrame t,c;
+    assert(demo_core_init(&s,0,0));
+    unsigned ms=10;
+    demo_core_tick(&s,0,ms,&t);
+    for(unsigned repeat=0;repeat<4;repeat++){
+        for(unsigned side=0;side<2;side++){
+            c=command(&t,0,0);demo_core_receive(&s,&c,ms);
+            ms+=10;demo_core_tick(&s,0,ms,&t);
+            c=command(&t,2,0);c.v[4]=.10f;c.v[6]=(float)side;
+            demo_core_receive(&s,&c,ms);
+            assert(s.mode==2 && s.jog_side==side);
+            ms+=10;demo_core_tick(&s,0,ms,&t);
+            assert(fabsf(s.applied-.10f)<1e-6f);
+            c=command(&t,0,0);demo_core_receive(&s,&c,ms);
+            assert(s.mode==0 && s.applied==0);
+        }
+        ms+=10;demo_core_tick(&s,0,ms,&t);
+        c=command(&t,7,0);demo_core_receive(&s,&c,ms);
+        assert(s.mode==7);
+        for(unsigned k=0;k<100;k++){
+            ms+=10;demo_core_tick(&s,0,ms,&t);
+            assert(s.mode==7 && s.fault==0);
+            c=command(&t,7,0);demo_core_receive(&s,&c,ms);
+        }
+        c=command(&t,0,0);demo_core_receive(&s,&c,ms);
+        assert(s.mode==0 && s.applied==0);
+    }
+    puts("Repeated controller-profile left/right jog, zero-lean run and STOP passed");
+}
 int main(void) {
+    commissioning_transitions();
     DemoCore s;DemoFrame t,c,state,cfg;
     demo_core_config(&cfg);assert((cfg.flags&3)==3);
     assert((cfg.flags&32u)==32u); /* compiled Mode C hardware demo */
