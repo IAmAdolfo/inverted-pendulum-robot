@@ -89,7 +89,7 @@ static void motor_surrogate(void){
   double peak_current=0,peak_duty=0;
   for(ms=30;ms<=30020 && s.mode==7;ms+=10){
    for(unsigned j=0;j<2;j++){
-    double duty=fmax(-.1,fmin(.1,s.cmd.duty[j]));
+    double duty=fmax(-DEMO_CONFIG.max_duty,fmin(DEMO_CONFIG.max_duty,s.cmd.duty[j]));
     double current=(12*duty-DEMO_CONFIG.ke_V_s_rad*w[j])/DEMO_CONFIG.resistance_ohm;
     double steady=12*duty/(DEMO_CONFIG.ke_V_s_rad+DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.viscous_Nm_s_rad/DEMO_CONFIG.kt_Nm_A);
     w[j]+=(steady-w[j])*(1-exp(-.01/.08));
