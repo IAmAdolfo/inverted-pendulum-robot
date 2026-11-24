@@ -181,7 +181,7 @@ function sample(f){
     mode=5;force=0;forceUntil=0;jog=0;
     say(f.flags&32?'Balance failed: virtual state frozen; physical motor slowing.':'Automatic slowdown: measured motor speed leaves too little voltage headroom. Balancing disengaged.');
   }
-  if((mode===3||mode===4||mode===7) && (!boardState || ((f.ms-boardState.ms)>>>0)>60)){stop('Board state telemetry stale: motor stopped.');return;}
+  if((mode===3||mode===4||mode===7) && (!boardState || ((f.ms-boardState.ms)>>>0)>60)){if(boardArmed || (f.flags&1) || now-runAt>60){stop('Board state telemetry stale: motor stopped.');return;}}
   if((boardArmed || ((mode===3||mode===4||mode===7) && boardState && boardState.flags===mode)) && boardState && ((f.ms-boardState.ms)>>>0)<=60){
     viewState=boardState;pendulum.theta=boardState.v[0];pendulum.omega=boardState.v[1];pendulum.accel=boardState.v[2];pendulum.time=boardState.v[9];
   }
