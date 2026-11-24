@@ -2,6 +2,8 @@
 #define DEMO_CORE_H
 #include "rover_control.h"
 #include "rover_time_warp.h"
+#include "rover_odometry.h"
+#include "rover_yaw.h"
 #include "demo_config.h"
 #include "demo_dynamics.h"
 #include "rover_stop.h"
@@ -17,6 +19,12 @@ typedef struct {
 } DemoFrame;
 typedef struct {
     RoverEncoder enc;
+    RoverOdometry odometry;
+    bool dual_feedback;
+    float heading_origin, forward_origin;
+    double heading, yaw_rate, heading_target, heading_duration, heading_phase;
+    bool yaw_enabled, yaw_limited;
+    float virtual_duty[2];
     RoverCommand cmd, virtual_cmd;
     float virtual_applied;
     /* Unloaded-motor emulation: ideal rover supplies target wheel motion. */
@@ -49,6 +57,8 @@ void demo_core_trajectory(const DemoCore *s,DemoFrame *out);
 void demo_core_electrical(const DemoCore *s,DemoFrame *out);
 void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now);
 void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out);
+bool demo_core_dual_feedback(DemoCore *s,const RoverOdometry *o);
+bool demo_core_heading(DemoCore *s,double angle,double duration);
 void demo_core_config(DemoFrame *out);
 void demo_core_state(const DemoCore *s,DemoFrame *out);
 #endif

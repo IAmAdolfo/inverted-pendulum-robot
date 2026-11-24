@@ -36,7 +36,39 @@ bool demo_core_init(DemoCore *s,uint32_t count,uint32_t ms) {
     memset(s,0,sizeof(*s));s->tick=ms;s->battery=11.1f;
     return rover_config_valid(&DEMO_CONFIG)&&rover_encoder_init(&s->enc,count,UINT32_MAX,DEMO_ENCODER_SIGN);
 }
+bool demo_core_dual_feedback(DemoCore *s,const RoverOdometry *o) {
+    if(!s||!o||!isfinite(o->speed)||!isfinite(o->position)||!isfinite(o->heading)||!isfinite(o->yaw_rate))return false;
+    for(unsigned j=0;j<2;j++)if(!isfinite(o->velocity[j]))return false;
+    s->odometry=*o;s->dual_feedback=true;return true;
+}
+/* Internal heading command for the future course supervisor; no wire protocol change. */
+bool demo_core_heading(DemoCore *s,double angle,double duration) {
+    if(!s||!s->dual_feedback||s->mode!=3||!isfinite(angle)||fabs(angle)>3.141592653589793||!isfinite(duration)||duration<1||duration>120)return false;
+    s->heading_target=s->heading+angle;s->heading_origin=(float)s->heading;
+    s->heading_duration=duration;s->heading_phase=0;s->yaw_enabled=true;return true;
+}
+static RoverStatus yaw_step(DemoCore *s,const RoverState *x,float dt) {
+    if(!s->yaw_enabled)return ROVER_OK;
+    RoverTrajectoryReference ref;
+    double moment,out[4];
+    s->heading_phase=fmin(s->heading_duration,s->heading_phase+dt);
+    if(!rover_trajectory_evaluate(s->heading_origin,s->heading_target-s->heading_origin,s->heading_duration,0,s->heading_phase,&ref)
+       ||!rover_yaw_command(1.8,1.7,.65,1.2,ref.position,ref.velocity,ref.acceleration,s->heading,s->yaw_rate,&moment))return ROVER_BAD_SAMPLE;
+    double in[15]={s->virtual_cmd.voltage_V[0],s->virtual_cmd.voltage_V[1],s->battery,x->v,s->yaw_rate,moment,.4064,DEMO_CONFIG.radius_m,
+        DEMO_CONFIG.ke_V_s_rad,DEMO_CONFIG.resistance_ohm,DEMO_CONFIG.viscous_Nm_s_rad,DEMO_CONFIG.kt_Nm_A,
+        DEMO_CONFIG.motors[0]+DEMO_CONFIG.motors[1],DEMO_CONFIG.max_duty,DEMO_CONFIG.model_current_limit_A};
+    bool allow=fabs(x->theta)<.0523598776 && fabs(x->omega)<.5235987756 && !s->virtual_cmd.saturated;
+    if(!rover_yaw_mix(in,allow,out))return ROVER_BAD_SAMPLE;
+    s->yaw_limited=out[3]!=0||!allow;
+    for(unsigned j=0;j<2;j++){
+        s->virtual_cmd.voltage_V[j]=(float)out[j];
+        s->virtual_cmd.duty[j]=(float)(out[j]/s->battery);
+        s->virtual_cmd.current_A[j]=(float)((out[j]-DEMO_CONFIG.ke_V_s_rad*(x->v+(j?1:-1)*s->yaw_rate*.4064/2)/DEMO_CONFIG.radius_m)/DEMO_CONFIG.resistance_ohm);
+    }
+    return ROVER_OK;
+}
 void demo_core_stop(DemoCore *s,unsigned fault) {
+    s->yaw_enabled=false;s->yaw_limited=false;s->virtual_duty[0]=s->virtual_duty[1]=0;
     s->mode=0;s->applied=0;s->virtual_applied=0;s->fault=fault;s->stop_seen=false;s->disturbance=0;
     s->balance_assist_force_N=0;s->balance_assist_reference_m=0;
     s->tracking_integral=s->tracking_error_s=s->tracking_target_m_s=0;
@@ -96,6 +128,8 @@ void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
     if(s->mode==0) {
         if(f->flags!=2 && fabsf(f->v[0])>=ROVER_BALANCE_FAILED_RAD){demo_core_stop(s,4);return;}
         if(!s->stop_seen)return; /* Faults require STOP before a new Run. */
+        s->yaw_enabled=false;s->heading=s->yaw_rate=0;s->virtual_duty[0]=s->virtual_duty[1]=0;
+        s->forward_origin=s->odometry.position;
         s->auto_stopping=false;s->balance_failed=false;s->virtual_applied=0;memset(&s->virtual_cmd,0,sizeof(s->virtual_cmd));s->fault=0;s->mode=f->flags;s->stop_seen=false;s->jog_start=now;
         s->balance_assist_force_N=0;s->balance_assist_reference_m=0;
         s->tracking_integral=s->tracking_error_s=s->tracking_target_m_s=0;
@@ -127,7 +161,7 @@ static void begin_failed_balance(DemoCore *s) {
     s->balance_assist_force_N=0;s->balance_assist_reference_m=0;
 }
 static void slowdown_output(DemoCore *s,float dt) {
-    float w[2]={s->enc.velocity_m_s/DEMO_CONFIG.radius_m,s->enc.velocity_m_s/DEMO_CONFIG.radius_m};
+    float w[2]={(s->dual_feedback?s->odometry.velocity[0]:s->enc.velocity_m_s)/DEMO_CONFIG.radius_m,(s->dual_feedback?s->odometry.velocity[1]:s->enc.velocity_m_s)/DEMO_CONFIG.radius_m};
     bool done=false;
     RoverStatus status=rover_normal_stop(&DEMO_CONFIG,&s->normal_stop,w,s->battery,dt,&s->cmd,&done);
     if(status!=ROVER_OK)demo_core_stop(s,10+(unsigned)status);
@@ -238,9 +272,10 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
     }
     /* 30 ms velocity low-pass; position always uses accumulated raw counts. */
     float alpha=dt/(.03f+dt);s->velocity+=alpha*(s->enc.velocity_m_s-s->velocity);
+    if(s->dual_feedback)s->velocity=s->odometry.speed;
     if(s->mode && now-s->echo_ms>DEMO_TIMEOUT_MS)demo_core_stop(s,1);
     if(s->mode==1 || s->mode==3 || s->mode==4 || s->mode==7) {
-        float measured_w[2]={s->enc.velocity_m_s/DEMO_CONFIG.radius_m,s->enc.velocity_m_s/DEMO_CONFIG.radius_m};
+        float measured_w[2]={(s->dual_feedback?s->odometry.velocity[0]:s->enc.velocity_m_s)/DEMO_CONFIG.radius_m,(s->dual_feedback?s->odometry.velocity[1]:s->enc.velocity_m_s)/DEMO_CONFIG.radius_m};
         if(rover_needs_early_stop(&DEMO_CONFIG,measured_w,s->battery)) {
             s->stopping_source=s->mode;s->mode=5;s->auto_stopping=true;
             memset(&s->normal_stop,0,sizeof(s->normal_stop));s->disturbance=0;
@@ -257,6 +292,11 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
          * encoder-driven observed pendulum. Never report the reference
          * trajectory as actual hardware motion. */
         bool ideal=s->mode==3;
+        if(ideal && s->yaw_enabled){
+            double next[2];
+            if(!demo_dynamics_yaw(&s->dynamics,s->virtual_duty,s->battery,s->yaw_rate,dt,next)) {demo_core_stop(s,4);goto report;}
+            s->yaw_rate=next[0];s->heading+=next[1];
+        }
         if(s->mode==7) {
             bool target_ok=demo_dynamics_step(&s->target_dynamics,true,0,0,
                 s->virtual_applied,s->battery,s->disturbance,dt);
@@ -266,8 +306,8 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
                 slowdown_output(s,dt);
             }
         }
-        bool ok=s->mode==5 ? true : demo_dynamics_step(&s->dynamics,ideal,s->enc.position_m-s->reference,
-            s->velocity,ideal?s->virtual_applied:s->applied,s->battery,s->disturbance,dt);
+        bool ok=s->mode==5 ? true : demo_dynamics_step_dual(&s->dynamics,ideal,s->dual_feedback?s->odometry.position-s->forward_origin:s->enc.position_m-s->reference,
+            s->velocity,ideal?s->virtual_applied:s->applied,s->battery,s->disturbance,dt,s->yaw_enabled?s->virtual_duty:NULL,s->yaw_rate);
         if(s->mode==5) {
             /* Reference failed; stopping already initiated above. */
         } else if(!ok || (isfinite(s->dynamics.x[2]) &&
@@ -285,7 +325,7 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
             if(!trajectory_step(s,&trajectory_state,dt,&ref))demo_core_stop(s,4);
             else {
             demo_mode_c_reference(s,&ref,&x,dt);
-            float physical_w[2]={s->enc.velocity_m_s/DEMO_CONFIG.radius_m,s->enc.velocity_m_s/DEMO_CONFIG.radius_m};
+            float physical_w[2]={(s->dual_feedback?s->odometry.velocity[0]:s->enc.velocity_m_s)/DEMO_CONFIG.radius_m,(s->dual_feedback?s->odometry.velocity[1]:s->enc.velocity_m_s)/DEMO_CONFIG.radius_m};
             RoverStatus status;
             if(ideal || s->mode==7) {
                 RoverState target_x=x;
@@ -293,9 +333,11 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
                     target_x=(RoverState){s->target_dynamics.x[0],s->target_dynamics.x[1],
                         s->target_dynamics.x[2],s->target_dynamics.x[3]};
                 }
-                float virtual_w[2]={target_x.v/DEMO_CONFIG.radius_m,target_x.v/DEMO_CONFIG.radius_m};
+                float virtual_w[2]={(float)(target_x.v-s->yaw_rate*.4064/2)/DEMO_CONFIG.radius_m,(float)(target_x.v+s->yaw_rate*.4064/2)/DEMO_CONFIG.radius_m};
                 status=rover_step(&DEMO_CONFIG,&target_x,&ref,virtual_w,s->battery,dt,&s->virtual_cmd);
+                if(status==ROVER_OK && ideal)status=yaw_step(s,&target_x,dt);
                 if(status==ROVER_OK) {
+                    for(unsigned j=0;j<2;j++)s->virtual_duty[j]=s->virtual_cmd.duty[j];
                     s->virtual_applied=s->virtual_cmd.duty[0];
                     if(s->mode==7)status=emulation_output(s,&target_x,dt);
                     else status=rover_force_to_pwm(&DEMO_CONFIG,s->virtual_cmd.limited_force_N,physical_w,s->battery,&s->cmd);
@@ -310,11 +352,12 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
     } else if(s->mode==1) {
         RoverState x={s->enc.position_m,s->velocity,s->theta,s->omega};
         RoverState ref={s->reference,0,0,0};
-        float w[2]={s->enc.velocity_m_s/DEMO_CONFIG.radius_m,s->enc.velocity_m_s/DEMO_CONFIG.radius_m};
+        float w[2]={(s->dual_feedback?s->odometry.velocity[0]:s->enc.velocity_m_s)/DEMO_CONFIG.radius_m,(s->dual_feedback?s->odometry.velocity[1]:s->enc.velocity_m_s)/DEMO_CONFIG.radius_m};
         RoverStatus status=rover_step(&DEMO_CONFIG,&x,&ref,w,s->battery,dt,&s->cmd);
         if(status!=ROVER_OK)demo_core_stop(s,10+(unsigned)status);
         else s->applied=s->cmd.duty[0];
     }
+report:
     memset(out,0,sizeof(*out));out->type=2;out->seq=s->seq;out->ms=now;out->count=count;
     out->flags=(s->mode?1u:0u)|(DEMO_MOTOR_ALLOWED?2u:0u)|(s->cmd.saturated?4u:0u)|(s->mode==2?8u:0u)|(s->auto_stopping?16u:0u)|(s->balance_failed?32u:0u)|((s->mode==3||s->mode==4||s->mode==7) && fabsf(s->balance_assist_force_N)>0.05f?64u:0u)|(s->fault<<8);
     float values[10]={s->enc.position_m,s->velocity,s->cmd.requested_force_N,s->cmd.limited_force_N,s->applied,s->cmd.current_A[0],s->battery,DEMO_CONFIG.counts_per_rev,DEMO_CONFIG.radius_m,dt};

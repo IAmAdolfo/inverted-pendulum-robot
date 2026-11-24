@@ -170,6 +170,7 @@ void demo_board_poll(void) {
                     demo_side_position_m[j]=odometry.wheel[j].position_m;
                     demo_side_velocity_m_s[j]=odometry.velocity[j];
                 }
+                if(!demo_core_dual_feedback(&core,&odometry)){demo_encoder_fault=true;demo_emergency_stop();}
                 demo_forward_position_m=odometry.position;
                 demo_forward_velocity_m_s=odometry.speed;
                 demo_heading_rad=odometry.heading;
