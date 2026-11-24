@@ -13,6 +13,7 @@ HERE = Path(__file__).resolve().parent
 FIRMWARE = HERE.parent / 'shared'
 SOURCES = [FIRMWARE/'rover_control.c', FIRMWARE/'rover_control.h',
            HERE/'controller_parameters.h', HERE/'native_bridge.c', HERE.parent/'shared/rover_config.h', HERE.parent/'shared/rover_stop.h']
+SOURCES += [FIRMWARE/name for name in ["rover_encoder.c","rover_encoder.h","rover_odometry.c","rover_odometry.h","rover_motor.c","rover_motor.h","rover_types.h"]]
 BUILD = HERE/'build'
 
 def fingerprint():
