@@ -188,7 +188,7 @@ void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
     s->jog=f->v[4];s->disturbance=f->v[5];
 }
 static void begin_failed_balance(DemoCore *s) {
-    s->balance_failed=true;s->auto_stopping=true;s->stopping_source=s->mode;s->mode=5;
+    s->fault=25;s->balance_failed=true;s->auto_stopping=true;s->stopping_source=s->mode;s->mode=5;
     s->virtual_applied=0;s->disturbance=0;memset(&s->normal_stop,0,sizeof(s->normal_stop));
     s->balance_assist_force_N=0;s->balance_assist_reference_m=0;
 }
@@ -197,7 +197,7 @@ static void slowdown_output(DemoCore *s,float dt) {
     bool done=false;
     RoverStatus status=rover_normal_stop(&DEMO_CONFIG,&s->normal_stop,w,s->battery,dt,&s->cmd,&done);
     if(status!=ROVER_OK)demo_core_stop(s,10+(unsigned)status);
-    else if(done)demo_core_stop(s,0);
+    else if(done)demo_core_stop(s,s->auto_stopping?s->fault:0);
     else s->applied=s->cmd.duty[0];
 }
 /* Demo-only 30-degree VIRTUAL tilt cutoff prevents extended driving of
@@ -301,7 +301,7 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
     float high=fminf(DEMO_CONFIG.max_duty,(emf+current_V)/s->battery);
     if(low>high) return ROVER_BAD_SAMPLE;
     float desired=fmaxf(low,fminf(high,v_request/s->battery));
-    float slew=03.0f*dt;
+    float slew=3.0f*dt;
     float applied=fmaxf(s->applied-slew,fminf(s->applied+slew,desired));
     /* Slew-constrained PWM must also satisfy the modeled-current envelope. */
     applied=fmaxf(low,fminf(high,applied));
@@ -335,6 +335,7 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
     if(s->mode==1 || s->mode==3 || s->mode==4 || s->mode==7) {
         float measured_w[2]={(s->dual_feedback?s->odometry.velocity[0]:s->enc.velocity_m_s)/DEMO_CONFIG.radius_m,(s->dual_feedback?s->odometry.velocity[1]:s->enc.velocity_m_s)/DEMO_CONFIG.radius_m};
         if(rover_needs_early_stop(&DEMO_CONFIG,measured_w,s->battery)) {
+            s->fault=24;
             s->stopping_source=s->mode;s->mode=5;s->auto_stopping=true;
             memset(&s->normal_stop,0,sizeof(s->normal_stop));s->disturbance=0;
         }
