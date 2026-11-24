@@ -129,6 +129,8 @@ void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
     /* Scope build permits only the configured bounded 200 ms jog.
        Never run closed-loop control without verified encoder feedback. */
     if(f->flags!=2) { demo_core_stop(s,7);return; }
+    if(f->v[6]!=0 && f->v[6]!=1){demo_core_stop(s,4);return;}
+    if(s->mode==2 && s->jog_side!=(unsigned)f->v[6]){demo_core_stop(s,4);return;}
 #endif
     /* Echo the latest board seq/time: old buffered packets cannot renew the
        watchdog. Sequence comparison is modular across uint32 wrap. */
@@ -155,6 +157,7 @@ void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
         s->forward_origin=s->odometry.position;
         for(unsigned j=0;j<2;j++){s->side_origin[j]=s->odometry.wheel[j].position_m;s->side_integral[j]=s->side_error_s[j]=0;}
         s->auto_stopping=false;s->balance_failed=false;s->virtual_applied=0;memset(&s->virtual_cmd,0,sizeof(s->virtual_cmd));s->fault=0;s->mode=f->flags;s->stop_seen=false;s->jog_start=now;
+        s->jog_side=f->v[6]==1?1u:0u;
         s->balance_assist_force_N=0;s->balance_assist_reference_m=0;
         s->tracking_integral=s->tracking_error_s=s->tracking_target_m_s=0;
         s->tracking_pos_error_m=s->tracking_speed_error_m_s=0;
@@ -462,6 +465,9 @@ void demo_core_config(DemoFrame *out) {
     out->flags|=256u; /* course telemetry */
     out->flags|=256u;
     out->flags|=128u; /* onboard quintic trajectory selector */
+#endif
+    #if defined(DEMO_SCOPE_TEST) && DEMO_SCOPE_TEST && DEMO_SCOPE_SIDE == 2
+    out->flags|=512u; /* selectable commissioning channel */
 #endif
     /* Type 3 count carries jog duty in basis points; type 2 remains encoder count. */
     out->count=DEMO_JOG_BASIS_POINTS;
