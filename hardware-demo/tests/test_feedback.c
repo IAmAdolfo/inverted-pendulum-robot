@@ -64,7 +64,7 @@ static void dual_balance_regression(void){
    assert(demo_core_dual_feedback(&s,&od));
    c=command(&t,7,0);c.v[5]=(ms>=3000 && ms<3100)?2.f:0.f;
    demo_core_receive(&s,&c,ms);demo_core_tick(&s,0,ms,&t);
-   if(s.mode!=7){printf("Dual balance fault: angle=%d ms=%u fault=%u\n",angle,ms,s.fault);fflush(stdout);}
+   if(s.mode!=7){printf("Stop diagnostic: auto=%d source=%u speed=%g left=%g right=%g target_speed=%g\n",s.auto_stopping,s.stopping_source,od.speed,od.velocity[0],od.velocity[1],s.target_dynamics.x[1]);printf("Dual balance fault: angle=%d ms=%u fault=%u\n",angle,ms,s.fault);fflush(stdout);}
    assert(s.mode==7);
    for(unsigned j=0;j<2;j++){assert(isfinite(s.cmd.duty[j]));assert(fabsf(s.cmd.duty[j])<=DEMO_CONFIG.max_duty+1e-5f);assert(fabsf(s.cmd.current_A[j])<=DEMO_CONFIG.model_current_limit_A+1e-4f);}
   }
@@ -102,6 +102,7 @@ static void motor_surrogate(void){
    assert(demo_core_dual_feedback(&s,&od));
    c=command(&t,7,0);demo_core_receive(&s,&c,ms);demo_core_tick(&s,counts[0],ms,&t);
    assert(isfinite(s.dynamics.x[2]));
+   if(ms%100==0 && angle!=0 && ms<=1000)printf("Motor trace ms=%u speed=%g target=%g duty=%g error=%g mode=%u\n",ms,od.speed,s.target_dynamics.x[1],s.cmd.duty[0],s.tracking_speed_error_m_s,s.mode);
   }
   printf("Motor surrogate angle=%d elapsed_ms=%u mode=%u fault=%u observed_deg=%.3f target_deg=%.3f peak_A=%.3f peak_duty=%.3f\n",angle,ms-30,s.mode,s.fault,s.dynamics.x[2]*57.2957795,s.target_dynamics.x[2]*57.2957795,peak_current,peak_duty);
   fflush(stdout);
