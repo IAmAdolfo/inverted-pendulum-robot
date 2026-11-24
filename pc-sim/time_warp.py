@@ -1,4 +1,4 @@
-"""PC-only minimum-jerk time warp with a separate smooth LQR reference.
+"""Shared C minimum-jerk time warp with a separate smooth LQR reference.
 
 The raw quintic is mathematically correct; it is evaluated at virtual phase
 tau, where tau_dot = clock_rate in [0, 1]. Its physical-time derivatives:
@@ -17,10 +17,12 @@ command alpha_dot*(q-x). Here the two concerns are separate:
 The rate/acceleration/jerk limits and filtering constants are provisional,
 NOT tuned for final rover mass, motor limits or pendulum recovery dynamics.
 Only position/velocity references go to the shared compiled C LQR.
-No feedforward force; no physical motor commands; no STM32 changes.
+No feedforward force; no physical motor commands from this Python wrapper.
 """
 from dataclasses import dataclass
 import math
+import ctypes as ct
+from native import time_warp_function
 from minimum_jerk import MinimumJerk
 
 
@@ -76,6 +78,7 @@ class TimeWarpedTrajectory:
         self.reset()
 
     def reset(self):
+        self._step_c = time_warp_function()
         self.profile = MinimumJerk(0.0, self.distance_m, self.duration_s)
         self.phase_s = 0.0
         self.rate = 0.0
@@ -130,91 +133,13 @@ class TimeWarpedTrajectory:
         if not self.enabled:
             return (0.0, 0.0, 0.0, 0.0)
 
-        if not self.time_warp_enabled:
-            # Unwarped baseline: evaluate the same quintic at real simulation
-            # time; do not gate or blend its reference by pendulum conditions.
-            self.phase_s = min(self.duration_s, self.phase_s + dt)
-            raw = self.profile.evaluate(self.phase_s)
-            self.rate = 0.0 if self.phase_s >= self.duration_s else 1.0
-            self.rate_dot = self.rate_ddot = 0.0
-            self.raw_position_ref_m = self.position_ref_m = raw.position
-            self.raw_velocity_ref_m_s = self.velocity_ref_m_s = raw.velocity
-            self.raw_acceleration_ref_m_s2 = self.acceleration_ref_m_s2 = raw.acceleration
-            self.tracking_weight = 1.0
-            self.frozen_for_balance = False
-            return (raw.position, raw.velocity, 0.0, 0.0)
-
-        lean = abs(math.degrees(x[2]))
-        lean_rate = abs(math.degrees(x[3]))
-        angle_gate = self._clip((8.0-lean)/5.0, 0.0, 1.0)
-        rate_gate = self._clip((100.0-lean_rate)/70.0, 0.0, 1.0)
-        desired_clock_rate = min(angle_gate, rate_gate)
-        if saturation or headroom:
-            desired_clock_rate = min(desired_clock_rate, 0.25)
-
-        # Smooth the virtual clock, retaining the ability to freeze.
-        prior_rate = self.rate
-        w = self.CLOCK_NATURAL_FREQUENCY_RAD_S
-        desired_ddot = w*w*(desired_clock_rate-self.rate) - 2*w*self.rate_dot
-        next_dot = self._clip(
-            self.rate_dot + dt*desired_ddot,
-            -self.CLOCK_MAX_RATE_DOT_PER_S,
-            self.CLOCK_MAX_RATE_DOT_PER_S)
-        next_rate = self._clip(
-            self.rate + 0.5*dt*(self.rate_dot+next_dot), 0.0, 1.0)
-        if ((next_rate <= 0.0 and next_dot < 0.0) or
-                (next_rate >= 1.0 and next_dot > 0.0)):
-            next_dot = 0.0
-        self.rate_ddot = (next_dot-self.rate_dot)/dt
-        self.rate_dot = next_dot
-        self.rate = next_rate
-        if self.phase_s < self.duration_s:
-            self.phase_s = min(
-                self.duration_s, self.phase_s + dt*0.5*(prior_rate+self.rate))
-
-        raw = self.profile.evaluate(self.phase_s)
-        self.raw_position_ref_m = raw.position
-        self.raw_velocity_ref_m_s = raw.velocity*self.rate
-        self.raw_acceleration_ref_m_s2 = (
-            raw.acceleration*self.rate**2 + raw.velocity*self.rate_dot)
-
-        # The tracking/blending decision is NOT the trajectory clock itself.
-        # Smooth separately; inhibited tracking moves the target toward
-        # the current simulated rover, but NEVER directly forces LQR p/v.
-        desired_weight = min(angle_gate, rate_gate)
-        if saturation or headroom:
-            desired_weight = min(desired_weight, 0.25)
-        smoothing = dt/(self.TRACKING_WEIGHT_TAU_S+dt)
-        self.tracking_weight += smoothing*(desired_weight-self.tracking_weight)
-        weight = self._clip(self.tracking_weight, 0.0, 1.0)
-        target_position = weight*raw.position+(1.0-weight)*x[0]
-        target_velocity = (
-            weight*self.raw_velocity_ref_m_s + (1.0-weight)*x[1])
-
-        # Separate, explicitly rate-limited reference manager.
-        target_velocity += self.POSITION_CATCHUP_GAIN_S_INV * (
-            target_position-self.position_ref_m)
-        target_velocity = self._clip(
-            target_velocity,
-            -self.MAX_REFERENCE_SPEED_M_S,
-            self.MAX_REFERENCE_SPEED_M_S)
-        desired_accel = self._clip(
-            (target_velocity-self.velocity_ref_m_s)/self.VELOCITY_RESPONSE_S,
-            -self.MAX_REFERENCE_ACCEL_M_S2,
-            self.MAX_REFERENCE_ACCEL_M_S2)
-        previous_accel = self.acceleration_ref_m_s2
-        new_accel = self._clip(
-            desired_accel,
-            previous_accel-self.MAX_REFERENCE_JERK_M_S3*dt,
-            previous_accel+self.MAX_REFERENCE_JERK_M_S3*dt)
-        old_velocity = self.velocity_ref_m_s
-        new_velocity = old_velocity+dt*new_accel
-        # Desired speed is capped before the acceleration/jerk filters.
-        # A small transient overshoot is preferable to abruptly zeroing
-        # acceleration and violating the jerk continuity constraint.
-        self.position_ref_m += 0.5*dt*(old_velocity+new_velocity)
-        self.velocity_ref_m_s = new_velocity
-        self.acceleration_ref_m_s2 = (
-            (new_velocity-old_velocity)/dt)
-        self.frozen_for_balance = self.rate < 0.05
-        return (self.position_ref_m, self.velocity_ref_m_s, 0.0, 0.0)
+        names=('phase_s','rate','rate_dot','rate_ddot','tracking_weight',
+               'raw_position_ref_m','raw_velocity_ref_m_s','raw_acceleration_ref_m_s2',
+               'position_ref_m','velocity_ref_m_s','acceleration_ref_m_s2')
+        state=(ct.c_double*12)(*(getattr(self,k) for k in names),0)
+        if not self._step_c(state,self.distance_m,self.duration_s,self.time_warp_enabled,
+                            (ct.c_double*4)(*x[:4]),dt,bool(saturation or headroom)):
+            raise ValueError('Shared time warp rejected sample')
+        for k,v in zip(names,state): setattr(self,k,v)
+        self.frozen_for_balance=bool(state[11])
+        return (self.position_ref_m,self.velocity_ref_m_s,0.0,0.0)

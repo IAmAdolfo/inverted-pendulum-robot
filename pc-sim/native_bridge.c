@@ -77,3 +77,11 @@ EXPORT int sim_trajectory(double start,double end,double duration,double start_t
     if(!rover_trajectory_evaluate(start,end,duration,start_time,time,&r))return 0;
     out[0]=r.position;out[1]=r.velocity;out[2]=r.acceleration;out[3]=r.jerk;return 1;
 }
+
+#include "rover_time_warp.h"
+EXPORT int sim_time_warp(double *v,double distance,double duration,int warped,const double *x,double dt,int limited){
+    RoverTimeWarp s={v[0],v[1],v[2],v[3],v[4],v[5],v[6],v[7],v[8],v[9],v[10],false};
+    if(!rover_time_warp_step(&s,distance,duration,warped!=0,x,dt,limited!=0))return 0;
+    double out[]={s.phase,s.rate,s.rate_dot,s.rate_ddot,s.weight,s.raw_p,s.raw_v,s.raw_a,s.p,s.v,s.a,s.frozen?1:0};
+    for(int i=0;i<12;i++)v[i]=out[i];return 1;
+}

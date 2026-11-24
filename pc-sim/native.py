@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent
 FIRMWARE = HERE.parent / 'shared'
 SOURCES = [FIRMWARE/'rover_control.c', FIRMWARE/'rover_control.h',
            HERE/'controller_parameters.h', HERE/'native_bridge.c', HERE.parent/'shared/rover_config.h', HERE.parent/'shared/rover_stop.h']
-SOURCES += [FIRMWARE/name for name in ["rover_encoder.c","rover_encoder.h","rover_odometry.c","rover_odometry.h","rover_motor.c","rover_motor.h","rover_types.h","rover_trajectory.c","rover_trajectory.h"]]
+SOURCES += [FIRMWARE/name for name in ["rover_encoder.c","rover_encoder.h","rover_odometry.c","rover_odometry.h","rover_motor.c","rover_motor.h","rover_types.h","rover_trajectory.c","rover_trajectory.h","rover_time_warp.c","rover_time_warp.h"]]
 BUILD = HERE/'build'
 
 def fingerprint():
@@ -116,5 +116,12 @@ def trajectory_function():
     dll=odometry_library()
     fn=dll.sim_trajectory
     fn.argtypes=[ct.c_double]*5+[ct.POINTER(ct.c_double)]
+    fn.restype=ct.c_int
+    return fn
+
+def time_warp_function():
+    fn=odometry_library().sim_time_warp
+    ptr=ct.POINTER(ct.c_double)
+    fn.argtypes=[ptr,ct.c_double,ct.c_double,ct.c_int,ptr,ct.c_double,ct.c_int]
     fn.restype=ct.c_int
     return fn
