@@ -34,11 +34,12 @@ async function dashboard(mode){
     elements.set(id,e);return e;
   };
   element('battery').valueAsNumber=11.1;
+  for(const [id,value] of Object.entries({wheelbaseM:.381,tireMu:.65,yawDuration:5,trajectoryDuration:8,trajectoryDistance:5}))element(id).valueAsNumber=value;
   const context=vm.createContext({URLSearchParams,performance,console,Uint8Array,DataView,Math,Number,Error,Promise,
     location:{search:'?mode='+mode},navigator:{serial:{requestPort(){serialRequests++;throw Error('No board');}}},
     document:{documentElement:{},getElementById:element,createElement:()=>element('temp'+Math.random()),createElementNS:()=>element('svg'+Math.random()),querySelector:()=>({content:'token'}),addEventListener:(k,v)=>events[k]=v},window:{devicePixelRatio:1,addEventListener(){}},
     setInterval:fn=>timers.push(fn),setTimeout,devicePixelRatio:1,getComputedStyle:()=>({color:'#000',getPropertyValue:()=>''}),
-    fetch:async(url,options)=>{requests.push({url,options});const action=options?.body?JSON.parse(options.body).action:null;if(action==='run')s.running=true;if(action==='pause')s.running=false;return {ok:true,json:async()=>structuredClone(s)};}});
+    fetch:async(url,options)=>{requests.push({url,options});const action=options?.body?JSON.parse(options.body).action:null;if(action==='run'||action==='configure_run')s.running=true;if(action==='pause'||action==='stop'||action==='configure_reset')s.running=false;return {ok:true,json:async()=>structuredClone(s)};}});
   const modules=new Map();
   async function load(name){
     if(modules.has(name))return modules.get(name);
