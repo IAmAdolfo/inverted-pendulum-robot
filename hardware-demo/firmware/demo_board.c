@@ -201,6 +201,7 @@ void demo_board_poll(void) {
             unsigned slot=core.seq%5u;
             if(slot==0u)sent=transmit(&trajectory);
             else if(slot==4u)sent=transmit(&electrical);
+            else if(slot==2u){DemoFrame course;demo_core_course(&core,&course);sent=transmit(&course);}
             else sent=transmit(&virtual_state);
         }
         sent=sent && transmit(&state);

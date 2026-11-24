@@ -125,6 +125,7 @@ function start(next,jogDuty=0){
     if(!config || (config.flags&3)!==3)throw Error('Controller firmware required; this board is monitor-only or pulse-only');
     if(hardwareTrajectory.mode && !(config.flags&128))throw Error('Trajectory-capable STM32 firmware required. Build and flash the updated controller.');
     if(feedback==='emulation' && !(config.flags&64))throw Error('Updated emulation firmware required: build and flash the new controller image.');
+    if(hardwareTrajectory.mode===3 && (!(config.flags&256)||feedback==='encoder'))throw Error('Course requires updated firmware and Ideal or Unloaded Motor feedback mode.');
     next=feedback==='ideal'?3:feedback==='emulation'?7:4;
   }
   reset();mode=next;jog=jogDuty;runAt=performance.now();boardArmed=false;
@@ -138,6 +139,15 @@ function sample(f){
     $('jogLeft').textContent=pulse ? `−${pulse}% pulse · 200 ms` : 'Update firmware for pulses';
     $('jogRight').textContent=pulse ? `+${pulse}% pulse · 200 ms` : 'Update firmware for pulses';
     $('config').textContent=`K = [${f.v.slice(0,4).map(v=>v.toFixed(3)).join(', ')}] · ${(1/f.v[7]).toFixed(0)} Hz · ${(100*f.v[4]).toFixed(0)}% PWM cap · force range derived from voltage, speed and current · ${f.v[8].toFixed(3)} A/motor model cap · ${f.v[9]} modeled motors / 1 physical demo motor`;return;
+  }
+  if(f.type===7){
+    if(!f.v.every(Number.isFinite)){stop('Invalid course telemetry');return;}
+    const stage=f.flags&15, dual=!!(f.flags&16), deg=x=>(x*180/Math.PI).toFixed(1);
+    $('hardwareCourseLive').textContent=([ 'Idle','Forward 5 m','Right turn 1','Forward 5 m','Right turn 2','Forward 3 m','Final hold'][stage]||'Unknown')+
+      ' | Virtual heading '+deg(f.v[0])+'° / '+deg(f.v[1])+'° | yaw '+deg(f.v[2])+'°/s'+
+      (dual?' | Encoder heading '+deg(f.v[3])+'° | L/R speed '+f.v[8].toFixed(2)+' / '+f.v[9].toFixed(2)+' m/s':' | No dual feedback')+
+      ' | Requested PWM '+(100*f.v[4]).toFixed(1)+' / '+(100*f.v[5]).toFixed(1)+'% | Modeled current '+f.v[6].toFixed(2)+' / '+f.v[7].toFixed(2)+' A';
+    return;
   }
   if(f.type===6){if(!f.v.every(Number.isFinite)){stop('Invalid electrical telemetry');return;}electricalFrame=f;return;}
   if(f.type===5){if(!f.v.every(Number.isFinite)){stop('Invalid trajectory telemetry');return;}trajectoryFrame=f;return;}
@@ -376,9 +386,9 @@ function render(){
       'STM32 Mode C enabled in firmware; bias currently inactive. Existing encoder headroom stop remains active.';
   }
   $('feedbackMode').disabled=connecting||disconnecting||switching||!!mode;
-  if(!simulation){for(const id of ['trajectoryEnabled','trajectoryTimeWarp','trajectoryDistance','trajectoryDuration','trajectoryApply'])$(id).disabled=!!mode||connecting||disconnecting||switching;
+  if(!simulation){for(const id of ['hardwareCourse','trajectoryEnabled','trajectoryTimeWarp','trajectoryDistance','trajectoryDuration','trajectoryApply'])$(id).disabled=!!mode||connecting||disconnecting||switching;
     syncTrajectoryWarpAvailability();
-    $('trajectoryStatus').textContent=['Balance in place','Normal-time minimum jerk','Time-warped minimum jerk'][hardwareTrajectory.mode]+' · '+hardwareTrajectory.distance+' m / '+hardwareTrajectory.duration+' s';}
+    $('trajectoryStatus').textContent=['Balance in place','Normal-time minimum jerk','Time-warped minimum jerk','Full autonomous course'][hardwareTrajectory.mode]+' · '+hardwareTrajectory.distance+' m / '+hardwareTrajectory.duration+' s';}
   for(const id of ['jogLeft','jogRight'])$(id).disabled=!canRun || !(config.count>0 && config.count<=2500);
   $('normalStop').disabled=!fresh||!controllerActive()||!config||(config.flags&4)!==4;
   $('push').disabled=$('wind').disabled=!controllerActive();
@@ -593,6 +603,8 @@ function syncTrajectoryWarpAvailability(){
     : !!mode || connecting || disconnecting || switching);
 }
 function syncSimulationSetupVisibility(){
+  $('hardwareCourseField').hidden=simulation;
+  $('hardwareCourseLive').hidden=simulation;
   $('motionModeField').hidden=!simulation;
   $('trajectoryEnabled').closest('label').hidden=simulation;
   $('courseEnabled').closest('label').hidden=true;
@@ -620,7 +632,7 @@ $('trajectoryApply').onclick=guarded(async()=>{
   const distance=finiteInput('trajectoryDistance',-20,20);
   const duration=finiteInput('trajectoryDuration',1,120);
   if(!simulation){
-    hardwareTrajectory={mode:!$('trajectoryEnabled').checked?0:$('trajectoryTimeWarp').checked?2:1,distance,duration};
+    hardwareTrajectory={mode:$('hardwareCourse').checked?3:!$('trajectoryEnabled').checked?0:$('trajectoryTimeWarp').checked?2:1,distance,duration};
     reset();say('STM32 trajectory configured. Press Run to start; firmware capability checked on Run.');return;
   }
   throw Error('Simulation settings apply on Run or Reset');

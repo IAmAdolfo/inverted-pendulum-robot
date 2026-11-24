@@ -66,5 +66,6 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out);
 bool demo_core_dual_feedback(DemoCore *s,const RoverOdometry *o);
 bool demo_core_heading(DemoCore *s,double angle,double duration);
 void demo_core_config(DemoFrame *out);
+void demo_core_course(const DemoCore *s,DemoFrame *out);
 void demo_core_state(const DemoCore *s,DemoFrame *out);
 #endif
