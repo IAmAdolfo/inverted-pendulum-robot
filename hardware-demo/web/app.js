@@ -484,7 +484,7 @@ function drawYawRover(){
   if(!rect.width||!rect.height||!(simulation?simState?.yaw_odometry:hardwareYaw))return;
   const dpr=Math.min(2,window.devicePixelRatio||1),w=Math.round(rect.width*dpr),h=Math.round(rect.height*dpr);
   if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
-  const ctx=canvas.getContext('2d'),yaw=simState.yaw_odometry;
+  const ctx=canvas.getContext('2d'),yaw=simulation?simState.yaw_odometry:hardwareYaw;
   ctx.clearRect(0,0,w,h);
   const margin=24*dpr;
   const pts=yawSamples.length?yawSamples:[{x:0,y:0}];
@@ -524,8 +524,9 @@ function drawYawCharts(){
     const dpr=Math.min(2,window.devicePixelRatio||1),w=Math.max(1,Math.round(rect.width*dpr)),h=Math.max(1,Math.round(rect.height*dpr));
     if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
     const ctx=canvas.getContext('2d');ctx.clearRect(0,0,w,h);
-    if(yawSamples.length<2)return;
+    if(yawSamples.length<2||w<=56*dpr||h<=56*dpr)return;
     const margin=28*dpr,values=yawSamples.flatMap(p=>yKeys.map(k=>p[k])).filter(Number.isFinite),xs=yawSamples.map(p=>p[xKey]);
+    if(!values.length||!xs.every(Number.isFinite))return;
     let xmin=Math.min(...xs),xmax=Math.max(...xs),ymin=Math.min(...values),ymax=Math.max(...values);
     if(xmax-xmin<1e-6){xmin-=.5;xmax+=.5;}
     if(ymax-ymin<1e-6){ymin-=.5;ymax+=.5;}
