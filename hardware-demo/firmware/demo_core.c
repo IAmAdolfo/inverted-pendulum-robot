@@ -261,7 +261,7 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
             float ep=p-(s->odometry.wheel[j].position_m-s->side_origin[j]);
             float target=v+correction+fmaxf(-.15f,fminf(.15f,1.2f*ep));
             float ev=target-s->odometry.velocity[j];
-            s->side_error_s[j]=(fabsf(ep)>.25f||fabsf(ev)>.50f)?s->side_error_s[j]+dt:0;
+            s->side_error_s[j]=(fabsf(ep)>.25f||fabsf(v-s->odometry.velocity[j])>.50f)?s->side_error_s[j]+dt:0;
             if(s->side_error_s[j]>.25f){s->fault=26;return ROVER_BAD_SAMPLE;}
             float integral=fmaxf(-.5f,fminf(.5f,s->side_integral[j]+.6f*dt*ev));
             float emf=DEMO_CONFIG.ke_V_s_rad*s->odometry.wheel[j].velocity_m_s/DEMO_CONFIG.radius_m;
@@ -289,7 +289,7 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
     s->tracking_speed_error_m_s=speed_error;
     s->tracking_target_m_s=target;
     /* Persistently losing track disarms; a brief target transition is allowed. */
-    s->tracking_error_s=(fabsf(pos_error)>0.25f || fabsf(speed_error)>0.50f)
+    s->tracking_error_s=(fabsf(pos_error)>0.25f || fabsf(virtual_x->v-physical_v)>0.50f)
         ?s->tracking_error_s+dt:0.0f;
     if(s->tracking_error_s>0.25f){s->fault=26;return ROVER_BAD_SAMPLE;}
     /* Conservative, provisional voltage PI; anti-windup and slew limiting. */
