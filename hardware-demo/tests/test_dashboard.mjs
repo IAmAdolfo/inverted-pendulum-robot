@@ -30,7 +30,7 @@ async function dashboard(mode){
   const elements=new Map(),timers=[],requests=[],events={};let serialRequests=0;
   const element=id=>{
     if(elements.has(id))return elements.get(id);
-    const e={id,valueAsNumber:1,value:'',checked:false,style:{},clientWidth:500,clientHeight:320,textContent:'',previousElementSibling:{},append(...children){children.forEach((c,i)=>{if(c.id){elements.set(c.id,c);c.previousElementSibling=children[i-1];}});},setAttribute(){},replaceChildren(){},getBoundingClientRect(){return {width:this.clientWidth,height:this.clientHeight,left:0,top:0,right:this.clientWidth,bottom:this.clientHeight};},getContext(){return new Proxy({},{get:()=>()=>{}});}};
+    const e={id,valueAsNumber:1,value:'',checked:false,style:{},clientWidth:500,clientHeight:320,textContent:'',previousElementSibling:{},parentElement:{appendChild(child){return child;}},closest(){return this.parentElement;},append(...children){children.forEach((c,i)=>{if(c.id){elements.set(c.id,c);c.previousElementSibling=children[i-1];}});},setAttribute(){},replaceChildren(){},getBoundingClientRect(){return {width:this.clientWidth,height:this.clientHeight,left:0,top:0,right:this.clientWidth,bottom:this.clientHeight};},getContext(){return new Proxy({},{get:()=>()=>{}});}};
     elements.set(id,e);return e;
   };
   element('battery').valueAsNumber=11.1;
