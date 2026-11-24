@@ -117,7 +117,27 @@ static void motor_surrogate(void){
  }
 }
 }
+/* Independent RHS consistency: prescribing the coupled model's instantaneous
+ * acceleration must reproduce its pitch acceleration, including disturbance. */
+static void dynamics_consistency(void) {
+    for(int angle=-10;angle<=10;angle+=5)
+    for(int speed=-1;speed<=1;speed++)
+    for(int duty=-1;duty<=1;duty++)
+    for(int push=-2;push<=2;push+=2) {
+        float x[4]={0,(float)speed,angle*.0174532925f,.2f};
+        float a[4],b[4];
+        demo_rhs(x,.2f*duty,12.f,(float)push,true,0,a,NULL,0);
+        demo_rhs(x,0,12.f,(float)push,false,a[1],b,NULL,0);
+        if(fabsf(a[3]-b[3])>.001f)
+            printf("Dynamics mismatch angle=%d speed=%d duty=%d push=%d coupled=%g prescribed=%g\n",angle,speed,duty,push,a[3],b[3]);
+        fflush(stdout);
+        assert(isfinite(a[3]) && isfinite(b[3]));
+        assert(fabsf(a[3]-b[3])<.001f);
+    }
+    puts("Coupled and prescribed acceleration pitch RHS consistency passed");
+}
 int main(void) {
+    dynamics_consistency();
     motor_surrogate();
     commissioning_transitions();
     dual_balance_regression();
