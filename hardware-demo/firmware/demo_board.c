@@ -80,7 +80,7 @@ static float output_side(unsigned side,float duty) {
     if(!core.dual_feedback || demo_encoder_fault || uart_fault)duty=0;
     else if(core.mode==2){if(side!=core.jog_side || fabsf(duty)>DEMO_JOG_DUTY+0.000001f)duty=0;}
     else if(core.mode!=7)duty=0;
-    duty=fmaxf(-0.10f,fminf(0.10f,duty));
+    /* Mode 7 uses the core's modeled-current envelope; jog remains capped. */
 #endif
     duty=fmaxf(-DEMO_CONFIG.max_duty,fminf(DEMO_CONFIG.max_duty,duty));
     int next=duty*DEMO_MOTOR_SIGN>=0?1:-1;
