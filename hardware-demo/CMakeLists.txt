@@ -36,7 +36,7 @@ if(DEMO_SCOPE_TEST)
     endif()
     target_compile_definitions(encoder_demo.elf PRIVATE DEMO_SCOPE_TEST=1 DEMO_MOTOR_ALLOWED=1 DEMO_SCOPE_SIDE=${DEMO_SCOPE_SIDE})
 endif()
-target_compile_options(encoder_demo.elf PRIVATE ${MCU} -Os -g3 -Wall -Wextra -ffunction-sections -fdata-sections)
+target_compile_options(encoder_demo.elf PRIVATE ${MCU} -O2 -g3 -Wall -Wextra -ffunction-sections -fdata-sections)
 target_link_options(encoder_demo.elf PRIVATE ${MCU} --specs=nano.specs --specs=nosys.specs
     -T${BASE}/STM32G431xx_FLASH.ld -Wl,--gc-sections -Wl,-Map=encoder_demo.map -Wl,--print-memory-usage)
 target_link_libraries(encoder_demo.elf PRIVATE m)
