@@ -58,8 +58,13 @@ static void dual_balance_regression(void){
   demo_core_tick(&s,0,10,&t);c=command(&t,0,0);demo_core_receive(&s,&c,10);
   demo_core_tick(&s,0,20,&t);c=command(&t,7,angle*.0174532925f);demo_core_receive(&s,&c,20);
   assert(s.mode==7);
-  for(unsigned ms=30;ms<=12020;ms+=10){
-   od.position=s.target_dynamics.x[0];od.speed=s.target_dynamics.x[1];
+  for(unsigned ms=30;ms<=30020;ms+=10){
+   /* Advance a copy with the same held input as the upcoming target step.
+      This supplies end-of-interval ideal encoder samples without copying pitch. */
+   DemoDynamics predicted=s.target_dynamics;
+   float push=(ms>=3000 && ms<3100)?2.f:0.f;
+   assert(demo_dynamics_step_dual(&predicted,true,0,0,s.virtual_applied,s.battery,push,.01f,s.yaw_enabled?s.virtual_duty:NULL,s.yaw_rate));
+   od.position=predicted.x[0];od.speed=predicted.x[1];
    for(unsigned j=0;j<2;j++){od.wheel[j].position_m=od.position;od.velocity[j]=od.speed;od.wheel[j].velocity_m_s=od.speed;}
    assert(demo_core_dual_feedback(&s,&od));
    c=command(&t,7,0);c.v[5]=(ms>=3000 && ms<3100)?2.f:0.f;
@@ -71,7 +76,7 @@ static void dual_balance_regression(void){
   printf("Dual balance angle=%d target lean=%g observed lean=%g\n",angle,s.target_dynamics.x[2],s.dynamics.x[2]);fflush(stdout);
   assert(fabsf(s.target_dynamics.x[2])<.00872665f);
   assert(fabsf(s.dynamics.x[2])<.00872665f);
-  c=command(&t,0,0);demo_core_receive(&s,&c,12020);assert(s.mode==0 && s.cmd.duty[0]==0 && s.cmd.duty[1]==0);
+  c=command(&t,0,0);demo_core_receive(&s,&c,30020);assert(s.mode==0 && s.cmd.duty[0]==0 && s.cmd.duty[1]==0);
  }
 }
 /* Independent first-order unloaded motor surrogate. Diagnostic only:
