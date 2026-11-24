@@ -5,12 +5,14 @@ ROOT=Path(__file__).resolve().parents[1]
 BUILD=ROOT/'build';BUILD.mkdir(exist_ok=True)
 FW=ROOT/'firmware';CONTROL=ROOT.parent/'shared'
 setup=Path(r'C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat')
-for enabled, scope, feedback in ((0,0,0),(1,0,0),(1,1,0),(1,0,1),(0,0,2)):
+for enabled, scope, feedback, embedded in [(e,s,f,p) for p in (0,1) for e,s,f in ((0,0,0),(1,0,0),(1,1,0),(1,0,1),(0,0,2))]:
+    print(f'Host regression: enabled={enabled} scope={scope} feedback={feedback} embedded_precision={embedded}',flush=True)
+    precision='/DSTM32G431xx' if embedded else ''
     test_source='test_odometry.c' if feedback==2 else 'test_feedback.c' if feedback else 'test_scope.c' if scope else 'test_core.c'
-    exe=BUILD/f'core_test_{enabled}_{scope}_{feedback}.exe'
+    exe=BUILD/f'core_test_{enabled}_{scope}_{feedback}_{embedded}.exe'
     script=BUILD/'host-test.cmd'
     script.write_text(f'@echo off\ncall "{setup}" >nul\nif errorlevel 1 exit /b 1\n'
-        f'cl /nologo /std:c11 /W4 /D_CRT_SECURE_NO_WARNINGS /DDEMO_MOTOR_ALLOWED={enabled} /DDEMO_SCOPE_TEST={scope} /I"{FW}" /I"{CONTROL}" '
+        f'cl /nologo /std:c11 /W4 /D_CRT_SECURE_NO_WARNINGS {precision} /DDEMO_MOTOR_ALLOWED={enabled} /DDEMO_SCOPE_TEST={scope} /I"{FW}" /I"{CONTROL}" '
         f'"{FW / "demo_core.c"}" "{CONTROL / "rover_control.c"}" "{CONTROL / "rover_encoder.c"}" "{CONTROL / "rover_odometry.c"}" "{CONTROL / "rover_motor.c"}" "{CONTROL / "rover_trajectory.c"}" "{CONTROL / "rover_time_warp.c"}" "{CONTROL / "rover_yaw.c"}" "{CONTROL / "rover_dynamics.c"}" "{ROOT / "tests" / test_source}" /Fe:"{exe}"\n')
     subprocess.run(['cmd','/d','/c',str(script)],cwd=BUILD,check=True)
     subprocess.run([str(exe)],cwd=BUILD,check=True)
