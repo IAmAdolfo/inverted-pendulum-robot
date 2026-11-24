@@ -18,6 +18,9 @@ volatile float demo_side_position_m[2],demo_side_velocity_m_s[2];
 volatile float demo_forward_position_m,demo_forward_velocity_m_s;
 volatile float demo_heading_rad,demo_yaw_rate_rad_s;
 volatile bool demo_encoder_fault;
+static unsigned odometry_fault_code=20;
+volatile float demo_fault_dt;
+volatile uint32_t demo_fault_counts[2],demo_fault_previous[2];
 #define DEMO_TRACK_WIDTH_M 0.4064f
 #define DEMO_RIGHT_ENCODER_SIGN 1 /* Provisional until forward-sign test. */
 static TIM_HandleTypeDef *enc;
@@ -169,7 +172,7 @@ void demo_board_poll(void) {
             } else { memmove(rx,rx+1,63);used=63; }
         }
     }
-    if(emergency) { demo_core_stop(&core,demo_encoder_fault?20:9);output(0); }
+    if(emergency) { demo_core_stop(&core,demo_encoder_fault?odometry_fault_code:9);output(0); }
     if(now-core.tick>=DEMO_PERIOD_MS) {
         demo_right_encoder_raw=(uint16_t)__HAL_TIM_GET_COUNTER(&right_enc);
         uint32_t left_count=__HAL_TIM_GET_COUNTER(enc);
@@ -177,6 +180,12 @@ void demo_board_poll(void) {
         if(!demo_encoder_fault) {
             const uint32_t counts[2]={left_count,demo_right_encoder_raw};
             if(!rover_odometry_update(&odometry,counts,dt,DEMO_TRACK_WIDTH_M,.03f,&DEMO_CONFIG)) {
+                demo_fault_dt=dt;
+                for(unsigned j=0;j<2;j++){demo_fault_counts[j]=counts[j];demo_fault_previous[j]=odometry.wheel[j].previous;}
+                RoverEncoder probe=odometry.wheel[0];
+                if(dt>2*DEMO_CONFIG.sample_s)odometry_fault_code=21;
+                else if(!rover_encoder_update(&probe,counts[0],dt,&DEMO_CONFIG))odometry_fault_code=22;
+                else {probe=odometry.wheel[1];if(!rover_encoder_update(&probe,counts[1],dt,&DEMO_CONFIG))odometry_fault_code=23;}
                 demo_encoder_fault=true;
                 demo_emergency_stop();
             } else {
@@ -191,7 +200,7 @@ void demo_board_poll(void) {
                 demo_yaw_rate_rad_s=odometry.yaw_rate;
             }
         }
-        if(demo_encoder_fault)demo_core_stop(&core,20);
+        if(demo_encoder_fault)demo_core_stop(&core,odometry_fault_code);
         DemoFrame state;demo_core_tick(&core,left_count,now,&state);
         const float left=output_side(0,core.mode==2 ? core.jog : core.mode==7 ? core.cmd.duty[0] : 0);
         const float right=output_side(1,core.mode==2 ? core.jog : core.mode ? core.cmd.duty[1] : 0);
