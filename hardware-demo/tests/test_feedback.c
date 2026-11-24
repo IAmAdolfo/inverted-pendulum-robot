@@ -315,6 +315,42 @@ int main(void) {
     assert(rover_yaw_mix(mix_in,false,mix_out) && mix_out[0]==1 && mix_out[1]==1);
     mix_in[3]=100;
     assert(!rover_yaw_mix(mix_in,true,mix_out));
+    /* Full virtual course, with diagnostics before timeout. */
+    assert(demo_core_init(&s,0,0));demo_core_tick(&s,0,10,&t);
+    c=command(&t,0,0);demo_core_receive(&s,&c,10);
+    demo_core_tick(&s,0,20,&t);
+    c=command(&t,3,0);c.v[6]=3;c.v[7]=5;c.v[8]=8;
+    demo_core_receive(&s,&c,20);
+    assert(s.mode==3 && s.course.stage==1);
+    unsigned previous_stage=1;
+    for(unsigned ms=30;ms<=600020 && s.course.stage!=6;ms+=10){
+        c=command(&t,3,0);c.v[6]=3;c.v[7]=5;c.v[8]=8;
+        demo_core_receive(&s,&c,ms);
+        if(s.course.stage==4 && ms%5000==0){
+            printf("TURN t=%.2f p=%.4f v=%.4f theta=%.3f omega=%.3f heading=%.3f target=%.3f rate=%.3f phase=%.3f limited=%d saturated=%d dwell=%.3f\n",
+                ms/1000.0,s.dynamics.x[0],s.dynamics.x[1],s.dynamics.x[2]*57.2957795,s.dynamics.x[3]*57.2957795,s.heading*57.2957795,s.heading_target*57.2957795,s.yaw_rate*57.2957795,s.heading_phase,s.yaw_limited,s.virtual_cmd.saturated,s.course.dwell);
+            fflush(stdout);
+        }
+        demo_core_tick(&s,0,ms,&t);
+        if(s.mode!=3){printf("Course fault: ms=%u stage=%u fault=%u\n",ms,previous_stage,s.fault);fflush(stdout);}
+        assert(s.mode==3);
+        assert(s.course.stage>=previous_stage && s.course.stage<=previous_stage+1);
+        for(unsigned j=0;j<2;j++){
+            assert(isfinite(s.virtual_cmd.current_A[j]));
+            assert(fabsf(s.virtual_cmd.current_A[j])<=DEMO_CONFIG.model_current_limit_A+1e-4f);
+            assert(fabsf(s.virtual_cmd.duty[j])<=DEMO_CONFIG.max_duty+1e-5f);
+        }
+        if(s.course.stage!=previous_stage){
+            printf("Stage %u time %.2f p=%.3f heading=%.2f\n",s.course.stage,ms/1000.0,s.dynamics.x[0],s.heading*57.2957795);
+            fflush(stdout);previous_stage=s.course.stage;
+        }
+    }
+    assert(s.course.stage==6);
+    assert(fabs(s.dynamics.x[0]-13)<=.05);
+    assert(fabs(s.heading+3.141592653589793)<=.07);
+    c=command(&t,0,0);demo_core_receive(&s,&c,s.tick);
+    assert(s.mode==0 && s.course.stage==0 && !s.yaw_enabled && s.applied==0);
+    puts("Full firmware course traversal passed");
     puts("Shared yaw voltage allocation and headroom tests passed");
     puts("Shared trajectory integration, reset and fault rejection passed");
     puts("Derived force, ideal and encoder modes, and unloaded motor emulation safety passed");
