@@ -476,7 +476,7 @@ function render(){
     for(const [id,value] of Object.entries(values))$(id).textContent=value;
   }
   if(!last)for(const [id] of metrics)$(id).textContent='—';
-  if(simulation||hardwareYaw){drawYawCharts();drawYawRover();}
+  if(simulation||hardwareYaw){const now=performance.now();if(now-lastYawPaint>=150){lastYawPaint=now;drawYawCharts();drawYawRover();}}
   draw();plot('angle',5,simulation?'Predicted lean (°)':'Virtual lean (°)');plot('travel',3,simulation||feedback==='ideal'||feedback==='emulation'?'Predicted travel (m)':'Encoder travel (m)');renderTrajectoryCharts();
 }
 function drawYawRover(){
@@ -517,6 +517,7 @@ function drawYawRover(){
     $('yawBalanceMetrics').textContent='Peak lean '+m.max_abs_lean_deg.toFixed(2)+'° · Peak motor current '+m.peak_current_A.toFixed(2)+' A · Traction-limited '+m.traction_limited_samples+'/'+m.total_control_samples+' samples ('+ratio.toFixed(1)+'%) · Yaw-limited '+m.yaw_limited_samples+' samples · Peak lateral load '+m.max_abs_lateral_force_N.toFixed(1)+' N'+(m.current_limit_exceeded?' · CURRENT LIMIT EXCEEDED':'');
   }
 }
+let lastYawPaint=-Infinity;
 function drawYawCharts(){
   const renderOne=(id,xKey,yKeys)=>{
     const canvas=$(id),rect=canvas.getBoundingClientRect();
@@ -532,9 +533,10 @@ function drawYawCharts(){
     if(ymax-ymin<1e-6){ymin-=.5;ymax+=.5;}
     const px=x=>margin+(x-xmin)/(xmax-xmin)*(w-2*margin),py=y=>h-margin-(y-ymin)/(ymax-ymin)*(h-2*margin);
     ctx.strokeStyle='#8894a5';ctx.lineWidth=dpr;ctx.beginPath();ctx.moveTo(margin,margin);ctx.lineTo(margin,h-margin);ctx.lineTo(w-margin,h-margin);ctx.stroke();
-    const colors=['#3b82f6','#e87945','#0d9488','#a855f7'];
-    yKeys.forEach((key,j)=>{ctx.beginPath();ctx.strokeStyle=colors[j];ctx.lineWidth=2*dpr;
-      let started=false;yawSamples.forEach(p=>{if(!Number.isFinite(p[key])){started=false;return;}if(!started){ctx.moveTo(px(p[xKey]),py(p[key]));started=true;}else ctx.lineTo(px(p[xKey]),py(p[key]));});ctx.stroke();});
+    const colors={lt:'#3b82f6',lm:'#3b82f6',lv:'#3b82f6',la:'#3b82f6',lp:'#3b82f6',rt:'#f97316',rm:'#f97316',rv:'#f97316',ra:'#f97316',rp:'#f97316',ref:'#a855f7',heading:'#0d9488',y:'#0d9488'};
+    const requested=new Set(['lt','rt','lv','rv','lp','rp','ref']);
+    yKeys.forEach((key,j)=>{ctx.beginPath();ctx.strokeStyle=colors[key];ctx.lineWidth=2*dpr;ctx.setLineDash(requested.has(key)?[6*dpr,4*dpr]:[]);
+      let started=false;yawSamples.forEach(p=>{if(!Number.isFinite(p[key])){started=false;return;}if(!started){ctx.moveTo(px(p[xKey]),py(p[key]));started=true;}else ctx.lineTo(px(p[xKey]),py(p[key]));});ctx.stroke();});ctx.setLineDash([]);
     ctx.fillStyle='#8894a5';ctx.font=(10*dpr)+'px sans-serif';ctx.fillText(ymax.toFixed(1),2,margin);ctx.fillText(ymin.toFixed(1),2,h-margin);
   };
   renderOne('yawHeadingChart','t',['ref','heading']);
