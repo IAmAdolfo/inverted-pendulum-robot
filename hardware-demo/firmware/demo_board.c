@@ -30,6 +30,7 @@ static uint8_t rx[64];
 /* UART RX and TX are interrupt driven; TX buffer lives until completion. */
 static uint8_t tx_bytes[128];
 static uint32_t tx_started;
+volatile uint32_t demo_cycle_interval_ms,demo_cycle_compute_us,demo_cycle_peak_us,demo_cycle_missed_interval_ms;
 volatile uint32_t demo_tx_busy_skips;
 static uint8_t rx_byte;
 static volatile uint8_t rx_queue[256];
@@ -147,6 +148,8 @@ bool demo_board_init(TIM_HandleTypeDef *encoder,UART_HandleTypeDef *uart) {
     uint32_t start=HAL_GetTick();
     while(IWDG->SR!=0)if(HAL_GetTick()-start>50u)return false;
     IWDG->KR=0xaaaa;
+    CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+    DWT->CYCCNT=0;DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
     initialized=true;return true;
 }
 static bool transmit_pair(const DemoFrame *aux,const DemoFrame *state) {
@@ -185,6 +188,9 @@ void demo_board_poll(void) {
     if(now-core.tick>=DEMO_PERIOD_MS) {
         demo_right_encoder_raw=(uint16_t)__HAL_TIM_GET_COUNTER(&right_enc);
         uint32_t left_count=__HAL_TIM_GET_COUNTER(enc);
+        uint32_t cycle_start=DWT->CYCCNT;
+        demo_cycle_interval_ms=now-core.tick;
+        if(demo_cycle_interval_ms>12u)demo_cycle_missed_interval_ms=demo_cycle_interval_ms;
         float dt=(now-core.tick)*.001f;
         if(!demo_encoder_fault) {
             const uint32_t counts[2]={left_count,demo_right_encoder_raw};
@@ -238,6 +244,8 @@ void demo_board_poll(void) {
             else if(slot==8u){demo_core_course(&core,&aux);aux.flags|=64u;aux.v[4]=left;aux.v[5]=right;}
             else aux=virtual_state;
         }
+        demo_cycle_compute_us=(uint32_t)(((uint64_t)(DWT->CYCCNT-cycle_start)*1000000u)/SystemCoreClock);
+        if(demo_cycle_compute_us>demo_cycle_peak_us)demo_cycle_peak_us=demo_cycle_compute_us;
         bool sent=transmit_pair(&aux,&state);
         if(!sent) { demo_core_stop(&core,8);core.applied=output(0); }
     }
