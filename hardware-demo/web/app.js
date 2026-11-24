@@ -402,7 +402,7 @@ function render(){
       'STM32 Mode C enabled in firmware; bias currently inactive. Existing encoder headroom stop remains active.';
   }
   $('feedbackMode').disabled=connecting||disconnecting||switching||!!mode;
-  if(!simulation){for(const id of ['hardwareCourse','trajectoryEnabled','trajectoryTimeWarp','trajectoryDistance','trajectoryDuration','trajectoryApply'])$(id).disabled=!!mode||connecting||disconnecting||switching;
+  if(!simulation){for(const id of ['motionMode','hardwareCourse','trajectoryEnabled','trajectoryTimeWarp','trajectoryDistance','trajectoryDuration','trajectoryApply'])$(id).disabled=!!mode||connecting||disconnecting||switching;
     syncTrajectoryWarpAvailability();
     $('trajectoryStatus').textContent=['Balance in place','Normal-time minimum jerk','Time-warped minimum jerk','Full autonomous course'][hardwareTrajectory.mode]+' · '+hardwareTrajectory.distance+' m / '+hardwareTrajectory.duration+' s';}
   for(const id of ['jogLeft','jogRight'])$(id).disabled=!canRun || !(config.count>0 && config.count<=2500);
@@ -632,13 +632,19 @@ function syncTrajectoryWarpAvailability(){
     : !!mode || connecting || disconnecting || switching);
 }
 function syncSimulationSetupVisibility(){
-  $('hardwareCourseField').hidden=simulation;
+  $('hardwareCourseField').hidden=true;
   $('hardwareCourseLive').hidden=simulation;
-  $('motionModeField').hidden=!simulation;
-  $('trajectoryEnabled').closest('label').hidden=simulation;
+  $('motionModeField').hidden=false;
+  $('trajectoryEnabled').closest('label').hidden=true;
   $('courseEnabled').closest('label').hidden=true;
   $('yawEnabled').closest('label').hidden=true;
-  if(!simulation){for(const id of ['trajectoryTimeWarp','trajectoryDistance','trajectoryDuration'])$(id).closest('label').hidden=false;return;}
+  if(!simulation){
+    const motion=$('motionMode').value;
+    $('hardwareCourse').checked=motion==='course';
+    $('trajectoryEnabled').checked=motion==='forward'||motion==='course';
+    for(const id of ['trajectoryTimeWarp','trajectoryDistance','trajectoryDuration'])$(id).closest('label').hidden=motion!=='forward';
+    syncTrajectoryWarpAvailability();return;
+  }
   const motion=$('motionMode').value;
   $('courseEnabled').checked=motion==='course';
   $('trajectoryEnabled').checked=['forward','course','combined'].includes(motion);
@@ -651,6 +657,7 @@ function syncSimulationSetupVisibility(){
     $(id).closest('label').hidden=!yawOn;
   $('yawStatus').hidden=!yawOn;
 }
+if(!simulation){for(const option of $('motionMode').options||[]){if(['turn','combined'].includes(option.value)){option.disabled=true;option.hidden=true;}}}
 $('motionMode').onchange=syncSimulationSetupVisibility;
 $('yawEnabled').onchange=syncSimulationSetupVisibility;
 $('trajectoryEnabled').onchange=()=>{syncTrajectoryWarpAvailability();syncSimulationSetupVisibility();};
