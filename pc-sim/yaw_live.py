@@ -10,7 +10,7 @@ from native import yaw_mix_function
 from minimum_jerk import MinimumJerk
 from yaw_guidance import MinimumJerkHeading, YawController, YawGains
 from yaw_odometry import EncoderOdometry
-from plant import motor, traction_forces
+from plant import motor, traction_forces, _call
 
 TRACK_WIDTH_M = 0.4064
 YAW_INERTIA_KG_M2 = 0.65  # unmeasured
@@ -115,13 +115,8 @@ class LiveYaw:
         self.longitudinal_force_N=sum(forces)
         self.applied_moment=(forces[1]-forces[0])*TRACK_WIDTH_M/2
         self.scrub_resistance=-traction['scrub_moment_Nm']
-        resist=self.plant_scales[1]*YAW_DAMPING_NM_S*self.rate+self.scrub_resistance
-        J=5.0/3.0
-        inertia=self.plant_scales[0]*YAW_INERTIA_KG_M2+J*math.sin(theta)**2
-        inertia_rate=2*J*math.sin(theta)*math.cos(theta)*theta_rate
-        acceleration=(self.applied_moment-resist-inertia_rate*self.rate)/inertia
-        next_rate=self.rate+dt*acceleration
-        dpsi=dt*(self.rate+next_rate)/2
+        next_rate,dpsi=_call('yaw_dynamics',2,self.rate,theta,theta_rate,
+            self.applied_moment,self.scrub_resistance,*self.plant_scales[:2],dt)
         self.psi+=dpsi;self.rate=next_rate
         self.lateral_acceleration=v*self.rate
         self.estimated_lateral_force=ROVER_MASS_KG*self.lateral_acceleration

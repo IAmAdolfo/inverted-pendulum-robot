@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent
 FIRMWARE = HERE.parent / 'shared'
 SOURCES = [FIRMWARE/'rover_control.c', FIRMWARE/'rover_control.h',
            HERE/'controller_parameters.h', HERE/'native_bridge.c', HERE.parent/'shared/rover_config.h', HERE.parent/'shared/rover_stop.h']
-SOURCES += [FIRMWARE/name for name in ["rover_encoder.c","rover_encoder.h","rover_odometry.c","rover_odometry.h","rover_motor.c","rover_motor.h","rover_types.h","rover_trajectory.c","rover_trajectory.h","rover_time_warp.c","rover_time_warp.h","rover_yaw.c","rover_yaw.h"]]
+SOURCES += [FIRMWARE/name for name in ["rover_encoder.c","rover_encoder.h","rover_odometry.c","rover_odometry.h","rover_motor.c","rover_motor.h","rover_types.h","rover_trajectory.c","rover_trajectory.h","rover_time_warp.c","rover_time_warp.h","rover_yaw.c","rover_yaw.h","rover_dynamics.c","rover_dynamics.h"]]
 BUILD = HERE/'build'
 
 def fingerprint():
@@ -139,3 +139,15 @@ def yaw_mix_function():
     fn.argtypes=[ptr,ct.c_int,ptr]
     fn.restype=ct.c_int
     return fn
+
+from functools import lru_cache
+@lru_cache(maxsize=8)
+def _dynamics_function(name,stamp):
+    fn=getattr(odometry_library(),'sim_'+name)
+    ptr=ct.POINTER(ct.c_double)
+    fn.argtypes=([ct.c_double]*8 if name=='yaw_dynamics' else [ptr]*3+[ct.c_double]*{'traction':1,'rhs':2,'rk4':3}[name])+[ptr]
+    fn.restype=ct.c_int
+    return fn
+
+def dynamics_function(name):
+    return _dynamics_function(name,fingerprint())

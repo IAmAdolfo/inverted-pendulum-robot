@@ -3,6 +3,19 @@ State order: position [m], velocity [m/s], lean [rad], lean rate [rad/s].
 The C core holds two voltages; equal side speeds imply straight travel.
 """
 import math
+import ctypes as ct
+from native import dynamics_function
+
+# Cache function pointers per loaded DLL; server rebuild reloads this cache.
+_functions={}
+def _call(name,size,*args):
+    if name not in _functions: _functions[name]=dynamics_function(name)
+    out=(ct.c_double*size)()
+    if not _functions[name](*args,out): raise ValueError('Invalid shared dynamics input')
+    return list(out)
+
+def _inputs(x,v,c,track=.4064):
+    return ((ct.c_double*4)(*x),(ct.c_double*2)(*v),(ct.c_double*10)(c['radius'],c['ke'],c['R'],c['kt'],c['b'],c['motors'],c.get('tire_mu',.65),c.get('wheelbase_m',.381),c.get('tire_scrub_scale',1.),track))
 
 # This Python plant is separate from the shared C controller: the C code
 # selects voltages, and this function predicts motor current and wheel force
@@ -24,33 +37,11 @@ def traction_forces(x,voltages,c,yaw_rate=0.0,track_width=0.4064):
     """
     if not all(math.isfinite(v) for v in (*voltages,yaw_rate,track_width)):
         raise ValueError('Nonfinite traction inputs')
-    speeds=[x[1]-yaw_rate*track_width/2,x[1]+yaw_rate*track_width/2]
-    omega=[v/c['radius'] for v in speeds]
-    currents=[(v-c['ke']*w)/c['R'] for v,w in zip(voltages,omega)]
-    requested=[(c['motors']/2)*(c['kt']*i-c['b']*w)/c['radius']
-               for i,w in zip(currents,omega)]
-    mu=c.get('tire_mu',TIRE_FRICTION_MU)
-    wheelbase=c.get('wheelbase_m',.381)
-    scrub_scale=c.get('tire_scrub_scale',1.)
-    grip=mu*EFFECTIVE_MASS_KG*GRAVITY_M_S2/4
-    demand=EFFECTIVE_MASS_KG*x[1]*yaw_rate/4
-    wheels=[]
-    for side,y in enumerate((track_width/2,-track_width/2)):
-        for longitudinal in (wheelbase/2,-wheelbase/2):
-            vy=yaw_rate*longitudinal
-            # Provisional regularized lateral sliding law plus centripetal demand.
-            fy=max(-grip,min(grip,demand-grip*math.tanh(scrub_scale*vy/.15)))
-            available=math.sqrt(max(0.,grip**2-fy**2))
-            fx=max(-available,min(available,requested[side]/2))
-            wheels.append(dict(x=longitudinal,y=y,fx=fx,fy=fy,vy=vy,available=available))
-    actual=[sum(w['fx'] for w in wheels[i:i+2]) for i in (0,2)]
-    return actual,currents,dict(requested_forces_N=requested,
-        lateral_demand_N=4*demand,
-        lateral_grip_saturated=any(abs(w['fy'])>=grip for w in wheels),
-        longitudinal_grip_per_side_N=min(sum(w['available'] for w in wheels[i:i+2]) for i in (0,2)),
-        traction_limited=any(abs(a-b)>1e-9 for a,b in zip(actual,requested)),
-        scrub_moment_Nm=sum(w['x']*w['fy'] for w in wheels),
-        wheels=wheels)
+    o=_call('traction',35,*_inputs(x,voltages,c,track_width),yaw_rate)
+    wheels=[dict(zip(('x','y','fx','fy','vy','available'),o[i:i+6])) for i in range(11,35,6)]
+    return o[:2],o[2:4],dict(requested_forces_N=o[4:6],lateral_demand_N=o[6],
+        lateral_grip_saturated=bool(o[7]),longitudinal_grip_per_side_N=o[8],
+        traction_limited=bool(o[9]),scrub_moment_Nm=o[10],wheels=wheels)
 
 def motor(x,voltages,c,yaw_rate=0.0,track_width=0.4064):
     """Two side-specific wheel speeds and currents (one motor equivalent per side).
@@ -63,24 +54,13 @@ def motor(x,voltages,c,yaw_rate=0.0,track_width=0.4064):
     return sum(forces),currents
 
 def rhs(x,voltages,c,push=0,yaw_rate=0.0):
-    M,m,L,J,g=5.0,2.0,0.875,5.0/3,9.81
-    sn,cs=math.sin(x[2]),math.cos(x[2])
-    force=motor(x,voltages,c,yaw_rate)[0]+push
-    den=J*(M+m)-m*m*L*L*cs*cs
-    pitch_torque=m*g*L*sn+J*yaw_rate**2*sn*cs
-    acceleration=(J*force+J*m*L*x[3]**2*sn-m*L*cs*pitch_torque)/den
-    alpha=(pitch_torque-m*L*acceleration*cs)/J
-    return [x[1],acceleration,x[3],alpha]
+    return _call('rhs',4,*_inputs(x,voltages,c),push,yaw_rate)
 
 # Fourth-order Runge-Kutta integrates the nonlinear motion between
 # controller samples using four derivative evaluations per small time step.
 # No actual hardware or sensor is involved in the PC-only simulation.
 def rk4(x,voltages,c,h,push=0,yaw_rate=0.0):
-    k1=rhs(x,voltages,c,push,yaw_rate)
-    k2=rhs([v+h*k/2 for v,k in zip(x,k1)],voltages,c,push,yaw_rate)
-    k3=rhs([v+h*k/2 for v,k in zip(x,k2)],voltages,c,push,yaw_rate)
-    k4=rhs([v+h*k for v,k in zip(x,k3)],voltages,c,push,yaw_rate)
-    return [v+h*(a+2*b+2*d+e)/6 for v,a,b,d,e in zip(x,k1,k2,k3,k4)]
+    return _call('rk4',4,*_inputs(x,voltages,c),h,push,yaw_rate)
 
 def advance(x,voltages,c,push=0,yaw_rate=0.0):
     """Hold voltage for exactly one C control sample. Locate a tilt stop.

@@ -91,3 +91,9 @@ EXPORT int sim_yaw_command(double kp,double kd,double inertia,double cap,double 
 EXPORT int sim_yaw_allocate(double f,double m,double lc,double rc,double track,double conversion,double *out){return rover_yaw_allocate(f,m,lc,rc,track,conversion,out);}
 
 EXPORT int sim_yaw_mix(const double *in,int enabled,double *out){return rover_yaw_mix(in,enabled!=0,out);}
+
+#include "rover_dynamics.h"
+EXPORT int sim_traction(const double*x,const double*v,const double*c,double rate,double*out){return rover_traction(x,v,c,rate,out);}
+EXPORT int sim_rhs(const double*x,const double*v,const double*c,double push,double rate,double*out){return rover_dynamics_rhs(x,v,c,push,rate,out);}
+EXPORT int sim_rk4(const double*x,const double*v,const double*c,double h,double push,double rate,double*out){return rover_dynamics_rk4(x,v,c,h,push,rate,out);}
+EXPORT int sim_yaw_dynamics(double rate,double theta,double omega,double moment,double scrub,double inertia,double damping,double dt,double*out){return rover_yaw_dynamics(rate,theta,omega,moment,scrub,inertia,damping,dt,out);}
