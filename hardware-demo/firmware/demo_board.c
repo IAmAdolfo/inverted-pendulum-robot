@@ -1,5 +1,6 @@
 /* NUCLEO-G431RB bench adapter. TIM2 PA0/PA1 stays an encoder.
-   TIM3 CH2 on PC7 / D9 (AF2) is 20 kHz PWM; PA9 / D8 is direction.
+   TIM3 PA6/PA7 right encoder; TIM1 PA8/PA9 PWM; PB5/PB10 DIR.
+   Commissioning only: both motor outputs locked.
    BSP LPUART1 on PA2/PA3 reaches ST-LINK USB VCP at 230400 8N1.
    Call poll continuously; do not add HAL_Delay or printf to this loop. */
 #include <stdbool.h>
@@ -9,6 +10,8 @@
 #include <math.h>
 #include <string.h>
 static TIM_HandleTypeDef pwm;
+static TIM_HandleTypeDef right_enc;
+volatile uint16_t demo_right_encoder_raw;
 static TIM_HandleTypeDef *enc;
 static UART_HandleTypeDef *serial;
 static DemoCore core;
@@ -24,7 +27,7 @@ static bool initialized;
 static int direction=1;
 void demo_emergency_stop(void) {
     emergency=true;
-    if(pwm.Instance) { pwm.Instance->CCR2=0;pwm.Instance->EGR=TIM_EGR_UG; }
+    if(pwm.Instance) { pwm.Instance->CCR1=0;pwm.Instance->CCR2=0;pwm.Instance->EGR=TIM_EGR_UG; }
 }
 /* Blue USER button latches stop until MCU reset; independent of PC messages. */
 void BSP_PB_Callback(Button_TypeDef button) { (void)button;demo_emergency_stop(); }
@@ -37,7 +40,7 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *uart) {
 }
 void HAL_UART_ErrorCallback(UART_HandleTypeDef *uart) { if(uart==serial)uart_fault=true; }
 /* SAFETY-CRITICAL OUTPUT BOUNDARY: turn the signed duty request into
- * timer compare (PWM) plus PA9 / D8 direction. If emergency stop is latched
+ * timer compare (PWM) plus PB5 direction. If emergency stop is latched
  * or motor enable is false, the commanded output is forced to zero.
  * MDD20A datasheet Table 3: PWM LOW means BRAKE (both outputs LOW),
  * not coast. Fault/STOP/blanking can therefore generate braking current.
@@ -48,17 +51,18 @@ void HAL_UART_ErrorCallback(UART_HandleTypeDef *uart) { if(uart==serial)uart_fau
 static float output(float duty) {
     uint32_t irq=__get_PRIMASK();__disable_irq();
     if(emergency || !DEMO_MOTOR_ALLOWED || !isfinite(duty))duty=0;
+    duty=0; /* commissioning lock, independent of build profile */
     duty=fmaxf(-DEMO_CONFIG.max_duty,fminf(DEMO_CONFIG.max_duty,duty));
     int next=duty*DEMO_MOTOR_SIGN>=0?1:-1;
     if(duty!=0 && next!=direction) {
         /* Drop output and force the compare update BEFORE changing DIR.
            Leave one full control interval blank on every direction reversal. */
-        __HAL_TIM_SET_COMPARE(&pwm,TIM_CHANNEL_2,0);
+        __HAL_TIM_SET_COMPARE(&pwm,TIM_CHANNEL_1,0);
         pwm.Instance->EGR=TIM_EGR_UG;
-        HAL_GPIO_WritePin(GPIOA,GPIO_PIN_9,next>0?GPIO_PIN_RESET:GPIO_PIN_SET);
+        HAL_GPIO_WritePin(GPIOB,GPIO_PIN_5,next>0?GPIO_PIN_RESET:GPIO_PIN_SET);
         direction=next;duty=0;
     }
-    __HAL_TIM_SET_COMPARE(&pwm,TIM_CHANNEL_2,(uint32_t)(fabsf(duty)*8500));
+    __HAL_TIM_SET_COMPARE(&pwm,TIM_CHANNEL_1,(uint32_t)(fabsf(duty)*8500));
     if(!irq)__enable_irq();
     return duty;
 }
@@ -68,20 +72,36 @@ static float output(float duty) {
  */
 bool demo_board_init(TIM_HandleTypeDef *encoder,UART_HandleTypeDef *uart) {
     enc=encoder;serial=uart;
-    __HAL_RCC_GPIOA_CLK_ENABLE();__HAL_RCC_GPIOC_CLK_ENABLE();__HAL_RCC_TIM3_CLK_ENABLE();
+    __HAL_RCC_GPIOA_CLK_ENABLE();__HAL_RCC_GPIOB_CLK_ENABLE();
+    __HAL_RCC_TIM1_CLK_ENABLE();__HAL_RCC_TIM3_CLK_ENABLE();
     GPIO_InitTypeDef pin={0};
-    HAL_GPIO_WritePin(GPIOA,GPIO_PIN_9,GPIO_PIN_RESET);
-    pin.Pin=GPIO_PIN_9;pin.Mode=GPIO_MODE_OUTPUT_PP;pin.Pull=GPIO_PULLDOWN;pin.Speed=GPIO_SPEED_FREQ_LOW;
+    HAL_GPIO_WritePin(GPIOB,GPIO_PIN_5|GPIO_PIN_10,GPIO_PIN_RESET);
+    pin.Pin=GPIO_PIN_5|GPIO_PIN_10;pin.Mode=GPIO_MODE_OUTPUT_PP;pin.Pull=GPIO_PULLDOWN;pin.Speed=GPIO_SPEED_FREQ_LOW;
+    HAL_GPIO_Init(GPIOB,&pin);
+    pin.Pin=GPIO_PIN_6|GPIO_PIN_7;pin.Mode=GPIO_MODE_AF_PP;pin.Pull=GPIO_NOPULL;pin.Alternate=GPIO_AF2_TIM3;
     HAL_GPIO_Init(GPIOA,&pin);
-    pin.Pin=GPIO_PIN_7;pin.Mode=GPIO_MODE_AF_PP;pin.Alternate=GPIO_AF2_TIM3;
-    HAL_GPIO_Init(GPIOC,&pin);
-    /* Existing project has 170 MHz APB1 timer clock: 170e6/(0+1)/(8499+1). */
-    if(HAL_RCC_GetPCLK1Freq()!=170000000u)return false;
-    pwm.Instance=TIM3;pwm.Init.Prescaler=0;pwm.Init.Period=8499;
+    right_enc.Instance=TIM3;
+    right_enc.Init.CounterMode=TIM_COUNTERMODE_UP;
+    right_enc.Init.Period=65535;
+    right_enc.Init.ClockDivision=TIM_CLOCKDIVISION_DIV1;
+    TIM_Encoder_InitTypeDef ec={0};
+    ec.EncoderMode=TIM_ENCODERMODE_TI12;
+    ec.IC1Polarity=TIM_ICPOLARITY_RISING;ec.IC2Polarity=TIM_ICPOLARITY_RISING;
+    ec.IC1Selection=TIM_ICSELECTION_DIRECTTI;ec.IC2Selection=TIM_ICSELECTION_DIRECTTI;
+    ec.IC1Prescaler=TIM_ICPSC_DIV1;ec.IC2Prescaler=TIM_ICPSC_DIV1;
+    if(HAL_TIM_Encoder_Init(&right_enc,&ec)!=HAL_OK)return false;
+    __HAL_TIM_SET_COUNTER(&right_enc,0);
+    if(HAL_TIM_Encoder_Start(&right_enc,TIM_CHANNEL_ALL)!=HAL_OK)return false;
+    pin.Pin=GPIO_PIN_8|GPIO_PIN_9;pin.Mode=GPIO_MODE_AF_PP;pin.Pull=GPIO_PULLDOWN;pin.Alternate=GPIO_AF6_TIM1;
+    HAL_GPIO_Init(GPIOA,&pin);
+    if(HAL_RCC_GetPCLK2Freq()!=170000000u)return false;
+    pwm.Instance=TIM1;pwm.Init.Prescaler=0;pwm.Init.Period=8499;
     pwm.Init.CounterMode=TIM_COUNTERMODE_UP;pwm.Init.ClockDivision=TIM_CLOCKDIVISION_DIV1;
     if(HAL_TIM_PWM_Init(&pwm)!=HAL_OK)return false;
     TIM_OC_InitTypeDef oc={0};oc.OCMode=TIM_OCMODE_PWM1;oc.OCPolarity=TIM_OCPOLARITY_HIGH;
+    if(HAL_TIM_PWM_ConfigChannel(&pwm,&oc,TIM_CHANNEL_1)!=HAL_OK)return false;
     if(HAL_TIM_PWM_ConfigChannel(&pwm,&oc,TIM_CHANNEL_2)!=HAL_OK)return false;
+    if(HAL_TIM_PWM_Start(&pwm,TIM_CHANNEL_1)!=HAL_OK)return false;
     if(HAL_TIM_PWM_Start(&pwm,TIM_CHANNEL_2)!=HAL_OK)return false;
     if(!demo_core_init(&core,__HAL_TIM_GET_COUNTER(enc),HAL_GetTick()))return false;
     HAL_NVIC_SetPriority(LPUART1_IRQn,1,0);HAL_NVIC_EnableIRQ(LPUART1_IRQn);
@@ -125,6 +145,7 @@ void demo_board_poll(void) {
     }
     if(emergency) { demo_core_stop(&core,9);output(0); }
     if(now-core.tick>=DEMO_PERIOD_MS) {
+        demo_right_encoder_raw=(uint16_t)__HAL_TIM_GET_COUNTER(&right_enc);
         DemoFrame state;demo_core_tick(&core,__HAL_TIM_GET_COUNTER(enc),now,&state);
         state.v[4]=core.applied=output(core.applied); /* Actual applied command, including reversal blank. */
         DemoFrame virtual_state;demo_core_state(&core,&virtual_state);
