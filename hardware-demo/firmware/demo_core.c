@@ -264,7 +264,9 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
             float lo=fmaxf(-DEMO_CONFIG.max_duty,(emf-bound)/s->battery);
             float hi=fminf(DEMO_CONFIG.max_duty,(emf+bound)/s->battery);
             if(lo>hi)return ROVER_BAD_SAMPLE;
-            float request=(DEMO_CONFIG.ke_V_s_rad*target/DEMO_CONFIG.radius_m+1.5f*ev+integral)/s->battery;
+            /* Provisional unloaded motor time constant, matched to host surrogate. */
+            float acceleration_ff=DEMO_CONFIG.ke_V_s_rad*.08f*s->target_dynamics.acceleration/DEMO_CONFIG.radius_m;
+            float request=(DEMO_CONFIG.ke_V_s_rad*target/DEMO_CONFIG.radius_m+acceleration_ff+1.5f*ev+integral)/s->battery;
             float duty=fmaxf(lo,fminf(hi,fmaxf(s->cmd.duty[j]-3.0f*dt,fminf(s->cmd.duty[j]+3.0f*dt,request))));
             if(fabsf(duty-request)<1e-6f||(duty<request&&ev<0)||(duty>request&&ev>0))s->side_integral[j]=integral;
             next.duty[j]=duty;next.voltage_V[j]=duty*s->battery;
@@ -288,6 +290,7 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
     /* Conservative, provisional voltage PI; anti-windup and slew limiting. */
     float integral=fmaxf(-0.5f,fminf(0.5f,s->tracking_integral+0.6f*dt*speed_error));
     float v_request=DEMO_CONFIG.ke_V_s_rad*target/DEMO_CONFIG.radius_m
+                   +DEMO_CONFIG.ke_V_s_rad*.08f*s->target_dynamics.acceleration/DEMO_CONFIG.radius_m
                    +1.5f*speed_error+integral;
     const float measured_w=s->enc.velocity_m_s/DEMO_CONFIG.radius_m;
     const float emf=DEMO_CONFIG.ke_V_s_rad*measured_w;
