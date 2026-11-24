@@ -64,7 +64,13 @@ static void dual_balance_regression(void){
    DemoDynamics predicted=s.target_dynamics;
    float push=(ms>=3000 && ms<3100)?2.f:0.f;
    assert(demo_dynamics_step_dual(&predicted,true,0,0,s.virtual_applied,s.battery,push,.01f,s.yaw_enabled?s.virtual_duty:NULL,s.yaw_rate));
-   od.position=predicted.x[0];od.speed=predicted.x[1];
+   /* Ideal velocity actuator follows the previous controller's bounded
+      pitch correction, not just the independent reference trajectory.
+      Integrate its own position; never copy the reference pitch. */
+   float correction=fmaxf(-.6f,fminf(.6f,3.f*(s.dynamics.x[2]-s.target_dynamics.x[2])+.65f*(s.dynamics.x[3]-s.target_dynamics.x[3])));
+   float previous_speed=od.speed;
+   od.speed=predicted.x[1]+correction;
+   od.position+=.005f*(previous_speed+od.speed);
    for(unsigned j=0;j<2;j++){od.wheel[j].position_m=od.position;od.velocity[j]=od.speed;od.wheel[j].velocity_m_s=od.speed;}
    assert(demo_core_dual_feedback(&s,&od));
    c=command(&t,7,0);c.v[5]=(ms>=3000 && ms<3100)?2.f:0.f;
