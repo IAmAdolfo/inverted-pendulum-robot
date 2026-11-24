@@ -64,7 +64,7 @@ static float output_side(unsigned side,float duty) {
     /* Only the dedicated scope image may energize one selected channel.
        Controller and monitor images remain physically locked. */
 #if defined(DEMO_SCOPE_TEST) && DEMO_SCOPE_TEST
-    if(core.mode!=2 || side!=DEMO_SCOPE_SIDE || fabsf(duty)>DEMO_JOG_DUTY+0.000001f)duty=0;
+    if(core.mode!=2 || side!=(DEMO_SCOPE_SIDE==2 ? core.jog_side : DEMO_SCOPE_SIDE) || fabsf(duty)>DEMO_JOG_DUTY+0.000001f)duty=0;
 #else
     duty=0;
 #endif
