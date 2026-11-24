@@ -37,6 +37,7 @@ function reconstructEncoderSample(previous,current){
 const controllerActive=()=>mode===1||mode===3||mode===4||mode===7;
 const displayedPosition=()=>viewState?viewState.v[3]:(last?last.v[0]-origin:0);
 const displayedSpeed=()=>viewState?viewState.v[4]:(last?last.v[1]:0);
+let jogSide=0;
 let mode=0,jog=0,origin=0,battery=11.1,pendulum=new Pendulum(),force=0,forceUntil=0;
 let history=[],elapsed=0,pending=null,writing=false,connecting=false,disconnecting=false,runAt=0,boardArmed=false;
 let rateN=0,rateAt=performance.now(),rate=0;
@@ -92,7 +93,7 @@ function logEvent(message){
 const say=text=>{const old=$('message').textContent;$('message').textContent=text;if(old!==text)logEvent(text);};
 $('clearLog').onclick=()=>{eventEntries.length=0;$('eventLog').textContent='Events cleared.';};
 function finiteInput(id,min,max){const v=$(id).valueAsNumber;if(!Number.isFinite(v)||v<min||v>max)throw Error(`${id}: enter a value from ${min} to ${max}`);return v;}
-function command(){return !simulation&&last?encode({type:1,seq:last.seq,ms:last.ms,flags:mode,v:[pendulum.theta,pendulum.omega,battery,origin,jog,controllerActive()&&pendulum.time<forceUntil?force:0,hardwareTrajectory.mode,hardwareTrajectory.distance,hardwareTrajectory.duration]}):null;}
+function command(){return !simulation&&last?encode({type:1,seq:last.seq,ms:last.ms,flags:mode,v:[pendulum.theta,pendulum.omega,battery,origin,jog,controllerActive()&&pendulum.time<forceUntil?force:0,mode===2?jogSide:hardwareTrajectory.mode,hardwareTrajectory.distance,hardwareTrajectory.duration]}):null;}
 // At most one write in flight plus one newest packet. Never queue old states.
 async function send(){
   pending=command();if(writing||!writer||!pending)return;
@@ -139,8 +140,8 @@ function sample(f){
     if(!f.v.every(Number.isFinite)||f.v[6]<0)return;
     config=f;
     const pulse=f.count>0 && f.count<=2500 ? f.count/100 : null;
-    $('jogLeft').textContent=pulse ? `−${pulse}% pulse · 200 ms` : 'Update firmware for pulses';
-    $('jogRight').textContent=pulse ? `+${pulse}% pulse · 200 ms` : 'Update firmware for pulses';
+    $('jogLeft').textContent=pulse ? (f.flags&512?`Left motor +${pulse}% · 200 ms`:`−${pulse}% pulse · 200 ms`) : 'Update firmware for pulses';
+    $('jogRight').textContent=pulse ? (f.flags&512?`Right motor +${pulse}% · 200 ms`:`+${pulse}% pulse · 200 ms`) : 'Update firmware for pulses';
     $('config').textContent=`K = [${f.v.slice(0,4).map(v=>v.toFixed(3)).join(', ')}] · ${(1/f.v[7]).toFixed(0)} Hz · ${(100*f.v[4]).toFixed(0)}% PWM cap · force range derived from voltage, speed and current · ${f.v[8].toFixed(3)} A/motor model cap · ${f.v[9]} modeled motors / 1 physical demo motor`;return;
   }
   if(f.type===7){
@@ -290,8 +291,9 @@ $('normalStop').onclick=guarded(()=>{
 });
 $('run').onclick=guarded(()=>start(1));$('stop').onclick=()=>stop();$('reset').onclick=guarded(reset);
 function jogPulse(sign){
+  jogSide=(config?.flags&512)&&sign>0?1:0;
   if(!config || !(config.count>0 && config.count<=2500))throw Error('Flash updated pulse firmware first');
-  return start(2,sign*config.count/10000);
+  return start(2,((config.flags&512)?1:sign)*config.count/10000);
 }
 $('jogLeft').onclick=guarded(()=>jogPulse(-1));$('jogRight').onclick=guarded(()=>jogPulse(1));
 $('reviewed').onchange=()=>{if(!$('reviewed').checked)stop('Motor enable unchecked.');};
