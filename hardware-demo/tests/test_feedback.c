@@ -82,21 +82,23 @@ static void dual_balance_regression(void){
 /* Independent first-order unloaded motor surrogate. Diagnostic only:
  * mechanical time constant is not yet measured on the bench. */
 static void motor_surrogate(void){
+ for(int supply=0;supply<2;supply++){
+ const float battery=supply?11.1f:12.f;
  for(int angle=-10;angle<=10;angle+=10){
   DemoCore s;DemoFrame t,c;RoverOdometry od;
   uint32_t counts[2]={0,0},arr[2]={UINT32_MAX,65535};int signs[2]={1,1};
   double w[2]={0},position[2]={0};unsigned ms;
   assert(rover_odometry_init(&od,counts,arr,signs));
   assert(demo_core_init(&s,0,0));assert(demo_core_dual_feedback(&s,&od));
-  demo_core_tick(&s,0,10,&t);c=command(&t,0,0);demo_core_receive(&s,&c,10);
-  demo_core_tick(&s,0,20,&t);c=command(&t,7,angle*.0174532925f);demo_core_receive(&s,&c,20);
+  demo_core_tick(&s,0,10,&t);c=command(&t,0,0);c.v[2]=battery;demo_core_receive(&s,&c,10);
+  demo_core_tick(&s,0,20,&t);c=command(&t,7,angle*.0174532925f);c.v[2]=battery;demo_core_receive(&s,&c,20);
   assert(s.mode==7);
   double peak_current=0,peak_duty=0;
   for(ms=30;ms<=30020 && s.mode==7;ms+=10){
    for(unsigned j=0;j<2;j++){
     double duty=fmax(-DEMO_CONFIG.max_duty,fmin(DEMO_CONFIG.max_duty,s.cmd.duty[j]));
-    double current=(12*duty-DEMO_CONFIG.ke_V_s_rad*w[j])/DEMO_CONFIG.resistance_ohm;
-    double steady=12*duty/(DEMO_CONFIG.ke_V_s_rad+DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.viscous_Nm_s_rad/DEMO_CONFIG.kt_Nm_A);
+    double current=(battery*duty-DEMO_CONFIG.ke_V_s_rad*w[j])/DEMO_CONFIG.resistance_ohm;
+    double steady=battery*duty/(DEMO_CONFIG.ke_V_s_rad+DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.viscous_Nm_s_rad/DEMO_CONFIG.kt_Nm_A);
     w[j]+=(steady-w[j])*(1-exp(-.01/.08));
     position[j]+=.01*w[j];
     int64_t ticks=(int64_t)llround(position[j]*DEMO_CONFIG.counts_per_rev/6.283185307179586);
@@ -105,14 +107,15 @@ static void motor_surrogate(void){
    }
    assert(rover_odometry_update(&od,counts,.01f,.4064f,.03f,&DEMO_CONFIG));
    assert(demo_core_dual_feedback(&s,&od));
-   c=command(&t,7,0);demo_core_receive(&s,&c,ms);demo_core_tick(&s,counts[0],ms,&t);
+   c=command(&t,7,0);c.v[2]=battery;demo_core_receive(&s,&c,ms);demo_core_tick(&s,counts[0],ms,&t);
    assert(isfinite(s.dynamics.x[2]));
    if(ms%100==0 && angle!=0 && ms<=1000)printf("Motor trace ms=%u speed=%g target=%g duty=%g error=%g mode=%u\n",ms,od.speed,s.target_dynamics.x[1],s.cmd.duty[0],s.tracking_speed_error_m_s,s.mode);
   }
-  printf("Motor surrogate angle=%d elapsed_ms=%u mode=%u fault=%u observed_deg=%.3f target_deg=%.3f peak_A=%.3f peak_duty=%.3f\n",angle,ms-30,s.mode,s.fault,s.dynamics.x[2]*57.2957795,s.target_dynamics.x[2]*57.2957795,peak_current,peak_duty);
+  printf("Motor surrogate battery=%.1f angle=%d elapsed_ms=%u mode=%u fault=%u observed_deg=%.3f target_deg=%.3f peak_A=%.3f peak_duty=%.3f\n",battery,angle,ms-30,s.mode,s.fault,s.dynamics.x[2]*57.2957795,s.target_dynamics.x[2]*57.2957795,peak_current,peak_duty);
   fflush(stdout);
-  c=command(&t,0,0);demo_core_receive(&s,&c,ms);assert(s.mode==0 && s.cmd.duty[0]==0 && s.cmd.duty[1]==0);
+  c=command(&t,0,0);c.v[2]=battery;demo_core_receive(&s,&c,ms);assert(s.mode==0 && s.cmd.duty[0]==0 && s.cmd.duty[1]==0);
  }
+}
 }
 int main(void) {
     motor_surrogate();
