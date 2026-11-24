@@ -21,7 +21,8 @@ bool rover_traction(const double x[4],const double v[2],const double c[10],doubl
   }
  }
  a[8]=fmin(available[0],available[1]);a[9]=fabs(a[0]-a[4])>1e-9||fabs(a[1]-a[5])>1e-9;
- for(int i=0;i<11;i++)out[i]=a[i];return finite_array(out,35);
+ for(int i=0;i<11;i++){out[i]=a[i];}
+ return finite_array(out,35);
 }
 bool rover_dynamics_rhs(const double x[4],const double v[2],const double c[10],double push,double rate,double out[4]){
  double t[35];if(!out||!isfinite(push)||!rover_traction(x,v,c,rate,t))return false;
@@ -34,7 +35,8 @@ bool rover_dynamics_rhs(const double x[4],const double v[2],const double c[10],d
 bool rover_dynamics_rk4(const double x[4],const double v[2],const double c[10],double h,double push,double rate,double out[4]){
  double k[4][4],z[4];if(!out||!isfinite(h)||h<0||!rover_dynamics_rhs(x,v,c,push,rate,k[0]))return false;
  for(int j=1;j<4;j++){for(int i=0;i<4;i++)z[i]=x[i]+h*k[j-1][i]*(j==3?1:.5);if(!rover_dynamics_rhs(z,v,c,push,rate,k[j]))return false;}
- for(int i=0;i<4;i++)out[i]=x[i]+h*(k[0][i]+2*k[1][i]+2*k[2][i]+k[3][i])/6;return finite_array(out,4);
+ for(int i=0;i<4;i++){out[i]=x[i]+h*(k[0][i]+2*k[1][i]+2*k[2][i]+k[3][i])/6;}
+ return finite_array(out,4);
 }
 bool rover_yaw_dynamics(double rate,double theta,double omega,double moment,double scrub,double inertia_scale,double damping_scale,double dt,double out[2]){
  double a[]={rate,theta,omega,moment,scrub,inertia_scale,damping_scale,dt};

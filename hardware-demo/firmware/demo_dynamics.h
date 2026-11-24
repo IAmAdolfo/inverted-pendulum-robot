@@ -1,6 +1,7 @@
 #ifndef DEMO_DYNAMICS_H
 #define DEMO_DYNAMICS_H
 #include "rover_control.h"
+#include "rover_dynamics.h"
 #include <math.h>
 /* Nominal rover mechanics: 5 kg chassis, 2 kg pendulum, .875 m COM, J=5/3.
  * Encoder mode prescribes base acceleration. Ideal mode solves the coupled
@@ -15,14 +16,21 @@ static inline void demo_rhs(const float x[4],float duty,float battery,float push
     const float M=5,m=2,L=.875f,J=5.0f/3,g=9.81f;
     float sn=sinf(x[2]),cs=cosf(x[2]);
     if(ideal) {
-        float w=x[1]/DEMO_CONFIG.radius_m;
-        float current=(duty*battery-DEMO_CONFIG.ke_V_s_rad*w)/DEMO_CONFIG.resistance_ohm;
-        float force=(DEMO_CONFIG.motors[0]+DEMO_CONFIG.motors[1])*
-           (DEMO_CONFIG.kt_Nm_A*current-DEMO_CONFIG.viscous_Nm_s_rad*w)/DEMO_CONFIG.radius_m;
-        float a=force+push+m*L*x[3]*x[3]*sn,b=m*g*L*sn+push*L*cs;
-        float den=J*(M+m)-m*m*L*L*cs*cs;
-        out[0]=x[1];out[1]=(J*a-m*L*cs*b)/den;
-        out[2]=x[3];out[3]=((M+m)*b-m*L*cs*a)/den;
+        const double state[4]={x[0],x[1],x[2],x[3]};
+        const double volts[2]={duty*battery,duty*battery};
+        const double params[10]={DEMO_CONFIG.radius_m,DEMO_CONFIG.ke_V_s_rad,
+            DEMO_CONFIG.resistance_ohm,DEMO_CONFIG.kt_Nm_A,DEMO_CONFIG.viscous_Nm_s_rad,
+            DEMO_CONFIG.motors[0]+DEMO_CONFIG.motors[1],.65,.381,1,.4064};
+        double result[4];
+        if(!rover_dynamics_rhs(state,volts,params,push,0,result)){
+            for(unsigned i=0;i<4;i++)out[i]=NAN;
+            return;
+        }
+        /* Preserve the firmware's disturbance applied at pendulum COM. */
+        double torque=push*L*cs,den=J*(M+m)-m*m*L*L*cs*cs;
+        result[1]-=m*L*cs*torque/den;
+        result[3]+=(M+m)*torque/den;
+        for(unsigned i=0;i<4;i++)out[i]=(float)result[i];
     } else {
         out[0]=out[1]=0;out[2]=x[3];
         out[3]=(m*g*L*sn-m*L*acceleration*cs+push*L*cs)/J;
@@ -30,6 +38,7 @@ static inline void demo_rhs(const float x[4],float duty,float battery,float push
 }
 static inline bool demo_dynamics_step(DemoDynamics *d,bool ideal,float measured_p,
                                       float measured_v,float duty,float battery,float push,float dt) {
+    if(!isfinite(dt)||dt<=0||dt>.1f)return false;
     if(!ideal) {
         float raw=(measured_v-d->previous_velocity)/dt;
         d->previous_velocity=measured_v;
