@@ -316,3 +316,18 @@ courseUI.api.sample({type:7,seq:2,ms:20,count:100000,flags:18,v:[-1,-1.57,-.1,-.
 assert.doesNotThrow(()=>courseUI.render());
 assert.match(courseUI.element('yawPhysics').textContent,/encoder dead reckoning/);
 console.log('Hardware course canvas and missing wheel telemetry rendering passed');
+
+// Selectable scope protocol: motor index is v[6], both pulses positive.
+const selectable=await dashboard('hardware');
+selectable.api.sample({...cfg,flags:512});
+selectable.api.sample({type:2,seq:1,ms:10,count:0,flags:2,v:[0,0,0,0,0,0,12,1920,.0485,.01]});
+selectable.element('reviewed').checked=true;selectable.render();
+for(const [id,side] of [['jogLeft',0],['jogRight',1]]){
+ selectable.element(id).onclick();
+ const p=selectable.api.command(), d=new DataView(p.buffer,p.byteOffset,p.byteLength);
+ assert.equal(p[12],2);assert.ok(Math.abs(d.getFloat32(36,true)-.1)<1e-6);assert.equal(d.getFloat32(44,true),side);
+ selectable.element('reset').onclick();assert.equal(selectable.api.command()[12],0);
+}
+selectable.api.sample({type:7,seq:2,ms:20,count:0,flags:80,v:[0,0,0,0,0,.1,0,0,0,0]});
+assert.match(selectable.element('hardwareCourseLive').textContent,/Applied PWM 0.0 \/ 10.0%/);
+console.log('Selectable motor command, reset STOP and applied PWM labeling passed');
