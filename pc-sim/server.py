@@ -42,6 +42,7 @@ class Simulation:
         self.trajectory.reset()
         self.yaw=LiveYaw(self.controller.config)
         self.yaw.configure_plant(*getattr(self,'yaw_plant_scales',(1.,1.,1.)))
+        self.yaw.configure_tires(*getattr(self,'yaw_tire_settings',(.381,.65)))
         self.yaw.configure(getattr(self,'yaw_enabled',False),getattr(self,'yaw_target_deg',-90.0),getattr(self,'yaw_duration_s',6.0))
         self.course_phase='stabilize' if getattr(self,'course_enabled',False) else 'off'
         self.course_dwell=0.0
@@ -306,10 +307,12 @@ class Simulation:
             if course:enabled=True;yaw_enabled=True
             # Validate using detached generators to avoid partial updates.
             validated_trajectory=TimeWarpedTrajectory(enabled,distance,duration,warp)
-            validated_yaw=LiveYaw(self.controller.config)
+            validated_yaw=LiveYaw(dict(self.controller.config))
             validated_yaw.configure(yaw_enabled,yaw_target,yaw_duration)
             scales=tuple(float(yaw.get(k,1.0)) for k in ('inertia_scale','damping_scale','scrub_scale'))
             validated_yaw.configure_plant(*scales)
+            tire=(float(yaw.get('wheelbase_m',.381)),float(yaw.get('tire_mu',.65)))
+            validated_yaw.configure_tires(*tire)
             c=self.controller.config
             if not math.isfinite(angle) or abs(math.radians(angle))>=c['balance_failure_angle'] or (c['angle_limit']>0 and abs(math.radians(angle))>=c['angle_limit']):
                 raise ValueError('Initial lean must be inside the compiled tilt limit')
@@ -324,6 +327,7 @@ class Simulation:
                 self.course_enabled=course
                 self.trajectory=validated_trajectory
                 self.yaw_plant_scales=scales
+                self.yaw_tire_settings=tire
                 self.yaw_enabled=yaw_enabled
                 self.yaw_target_deg=yaw_target
                 self.yaw_duration_s=yaw_duration
