@@ -16,3 +16,16 @@ for enabled, scope, feedback, embedded in [(e,s,f,p) for p in (0,1) for e,s,f in
         f'"{FW / "demo_core.c"}" "{CONTROL / "rover_control.c"}" "{CONTROL / "rover_encoder.c"}" "{CONTROL / "rover_odometry.c"}" "{CONTROL / "rover_motor.c"}" "{CONTROL / "rover_trajectory.c"}" "{CONTROL / "rover_time_warp.c"}" "{CONTROL / "rover_yaw.c"}" "{CONTROL / "rover_dynamics.c"}" "{ROOT / "tests" / test_source}" /Fe:"{exe}"\n')
     subprocess.run(['cmd','/d','/c',str(script)],cwd=BUILD,check=True)
     subprocess.run([str(exe)],cwd=BUILD,check=True)
+
+# Link both precision implementations into one executable for direct comparison.
+script=BUILD/'precision-test.cmd'
+names=('rover_traction','rover_dynamics_rhs','rover_dynamics_rk4','rover_yaw_dynamics')
+rename=' '.join(f'/D{n}={n}_embedded' for n in names)
+source=CONTROL/'rover_dynamics.c'
+test=ROOT/'tests'/'test_precision.c'
+script.write_text(f'@echo off\ncall "{setup}" >nul\nif errorlevel 1 exit /b 1\n'
+    f'cl /nologo /std:c11 /O2 /c /DSTM32G431xx {rename} "{source}" /Fo:embedded.obj\nif errorlevel 1 exit /b 1\n'
+    f'cl /nologo /std:c11 /O2 /c "{source}" /Fo:desktop.obj\nif errorlevel 1 exit /b 1\n'
+    f'cl /nologo /std:c11 /O2 /I"{CONTROL}" "{test}" desktop.obj embedded.obj /Fe:precision_test.exe\n')
+subprocess.run(['cmd','/d','/c',str(script)],cwd=BUILD,check=True)
+subprocess.run([str(BUILD/'precision_test.exe')],cwd=BUILD,check=True)
