@@ -274,5 +274,36 @@ int main(void) {
             assert(s.mode==0 && s.fault==4);
         }
     }
+    /* Compare active firmware reference to the shared generator at each tick. */
+    for(unsigned warp_mode=1;warp_mode<=2;warp_mode++) {
+        assert(demo_core_init(&s,0,0));demo_core_tick(&s,0,10,&t);
+        c=command(&t,0,0);demo_core_receive(&s,&c,10);
+        demo_core_tick(&s,0,20,&t);c=command(&t,3,0);
+        c.v[6]=(float)warp_mode;c.v[7]=.2f;c.v[8]=8;
+        demo_core_receive(&s,&c,20);
+        RoverTimeWarp expected={0};
+        for(unsigned ms=30;ms<=230;ms+=10) {
+            bool saturated=s.virtual_cmd.saturated;
+            c=command(&t,3,0);c.v[6]=(float)warp_mode;c.v[7]=.2f;c.v[8]=8;
+            demo_core_receive(&s,&c,ms);demo_core_tick(&s,0,ms,&t);
+            assert(s.mode==3);
+            double x[4]={s.dynamics.x[0],s.dynamics.x[1],s.dynamics.x[2],s.dynamics.x[3]};
+            float w[2]={s.dynamics.x[1]/DEMO_CONFIG.radius_m,s.dynamics.x[1]/DEMO_CONFIG.radius_m};
+            assert(rover_time_warp_step(&expected,(double).2f,8,warp_mode==2,x,(double)(10*.001f),
+                saturated||rover_needs_early_stop(&DEMO_CONFIG,w,s.battery)));
+            assert(fabs(s.trajectory_ref_p-expected.p)<1e-6);
+            assert(fabs(s.trajectory_ref_v-expected.v)<1e-6);
+            assert(fabs(s.trajectory_ref_accel-expected.a)<1e-6);
+        }
+        c=command(&t,0,0);demo_core_receive(&s,&c,230);
+        demo_core_tick(&s,0,240,&t);c=command(&t,3,0);
+        c.v[6]=(float)warp_mode;c.v[7]=.2f;c.v[8]=8;
+        demo_core_receive(&s,&c,240);
+        assert(s.mode==3 && s.warp.phase==0 && s.warp.weight==0);
+        s.trajectory_duration_s=0;
+        demo_core_tick(&s,0,250,&t);
+        assert(s.mode==0 && s.fault==4 && s.applied==0);
+    }
+    puts("Shared trajectory integration, reset and fault rejection passed");
     puts("Derived force, ideal and encoder modes, and unloaded motor emulation safety passed");
 }

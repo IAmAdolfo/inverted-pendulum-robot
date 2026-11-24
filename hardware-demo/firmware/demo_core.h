@@ -1,6 +1,7 @@
 #ifndef DEMO_CORE_H
 #define DEMO_CORE_H
 #include "rover_control.h"
+#include "rover_time_warp.h"
 #include "demo_config.h"
 #include "demo_dynamics.h"
 #include "../../shared/rover_stop.h"
@@ -28,6 +29,7 @@ typedef struct {
 
     /* Trajectory configured at arm; 0 balance, 1 quintic, 2 warped. */
     unsigned trajectory_mode;
+    RoverTimeWarp warp;
     float trajectory_distance_m, trajectory_duration_s, trajectory_phase_s;
     float trajectory_rate, trajectory_rate_dot, trajectory_ref_p, trajectory_ref_v;
     float trajectory_ref_accel, trajectory_nominal_p, trajectory_nominal_v, trajectory_nominal_accel;

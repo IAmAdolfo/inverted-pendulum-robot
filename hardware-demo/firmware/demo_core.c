@@ -2,6 +2,7 @@
    Feedback is selected explicitly: measured encoder or on-board ideal plant.
    The PC selects the initial angle and disturbance, never physical p/v. */
 #include "demo_core.h"
+#include "rover_trajectory.h"
 #include "demo_config.h"
 #include <math.h>
 #include <string.h>
@@ -43,46 +44,28 @@ void demo_core_stop(DemoCore *s,unsigned fault) {
     memset(&s->cmd,0,sizeof(s->cmd));
 }
 /* Onboard reference: trajectory progress never depends on USB scheduling. */
-static float trajectory_clip(float x,float lo,float hi) {return fmaxf(lo,fminf(hi,x));}
-static void trajectory_step(DemoCore *s,const RoverState *x,float dt,RoverState *ref) {
-    if(!s->trajectory_mode)return;
-    float rate=1.0f;
-    if(s->trajectory_mode==2) {
-        float angle=trajectory_clip((0.13962634f-fabsf(x->theta))/0.08726646f,0,1);
-        float spin=trajectory_clip((1.74532925f-fabsf(x->omega))/1.22173048f,0,1);
-        float desired=fminf(angle,spin);
-        if(s->cmd.saturated)desired=fminf(desired,0.25f);
-        float ddot=64.0f*(desired-s->trajectory_rate)-16.0f*s->trajectory_rate_dot;
-        s->trajectory_rate_dot=trajectory_clip(s->trajectory_rate_dot+dt*ddot,-2,2);
-        s->trajectory_rate=trajectory_clip(s->trajectory_rate+dt*s->trajectory_rate_dot,0,1);
-        rate=s->trajectory_rate;
-    } else s->trajectory_rate=1.0f;
-    s->trajectory_phase_s=fminf(s->trajectory_duration_s,s->trajectory_phase_s+dt*rate);
-    float u=trajectory_clip(s->trajectory_phase_s/s->trajectory_duration_s,0,1);
-    float q=u*u*u*(10+u*(-15+6*u));
-    float v=(30*u*u*(1-u)*(1-u))*s->trajectory_distance_m/s->trajectory_duration_s*rate;
-    float p=s->trajectory_distance_m*q;
-    /* Smooth the effective reference in warped mode to prevent step changes
-       in LQR position/velocity when the adaptive clock freezes. */
-    if(s->trajectory_mode==2) {
-        float target_v=trajectory_clip(v+0.8f*(p-s->trajectory_ref_p),-0.8f,0.8f);
-        float accel=trajectory_clip((target_v-s->trajectory_ref_v)/0.4f,-0.6f,0.6f);
-        s->trajectory_ref_accel=accel;
-        s->trajectory_ref_v+=dt*accel;
-        s->trajectory_ref_p+=dt*s->trajectory_ref_v;
-    } else {
-        s->trajectory_ref_p=p;s->trajectory_ref_v=v;
-    }
-    float elapsed=s->dynamics.time;
-    float un=trajectory_clip(elapsed/s->trajectory_duration_s,0,1);
-    float qn=un*un*un*(10+un*(-15+6*un));
-    s->trajectory_nominal_p=s->trajectory_distance_m*qn;
-    s->trajectory_nominal_v=s->trajectory_distance_m/s->trajectory_duration_s*30*un*un*(1-un)*(1-un);
-    s->trajectory_nominal_accel=s->trajectory_distance_m/(s->trajectory_duration_s*s->trajectory_duration_s)*60*un*(1-un)*(1-2*un);
-    if(s->trajectory_mode==1)s->trajectory_ref_accel=s->trajectory_nominal_accel;
-    /* Warped mode already set trajectory_ref_accel to the filtered
-       velocity derivative above. Do not overwrite it with zero. */
+static bool trajectory_step(DemoCore *s,const RoverState *x,float dt,RoverState *ref) {
+    if(!s->trajectory_mode)return true;
+    const double state[4]={x->p,x->v,x->theta,x->omega};
+    const float wheels[2]={x->v/DEMO_CONFIG.radius_m,x->v/DEMO_CONFIG.radius_m};
+    const bool virtual_feedback=s->mode==3||s->mode==7;
+    const bool limited=(virtual_feedback?s->virtual_cmd.saturated:s->cmd.saturated)
+        ||rover_needs_early_stop(&DEMO_CONFIG,wheels,s->battery);
+    RoverTrajectoryReference nominal;
+    if(!rover_time_warp_step(&s->warp,s->trajectory_distance_m,s->trajectory_duration_s,
+                             s->trajectory_mode==2,state,dt,limited)
+       ||!rover_trajectory_evaluate(0,s->trajectory_distance_m,s->trajectory_duration_s,0,
+                 s->mode==7?s->target_dynamics.time:s->dynamics.time,&nominal))return false;
+    s->trajectory_phase_s=(float)s->warp.phase;
+    s->trajectory_rate=(float)s->warp.rate;
+    s->trajectory_rate_dot=(float)s->warp.rate_dot;
+    s->trajectory_ref_p=(float)s->warp.p;s->trajectory_ref_v=(float)s->warp.v;
+    s->trajectory_ref_accel=(float)s->warp.a;
+    s->trajectory_nominal_p=(float)nominal.position;
+    s->trajectory_nominal_v=(float)nominal.velocity;
+    s->trajectory_nominal_accel=(float)nominal.acceleration;
     ref->p+=s->trajectory_ref_p;ref->v+=s->trajectory_ref_v;
+    return true;
 }
 
 void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
@@ -119,6 +102,7 @@ void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
         s->tracking_pos_error_m=s->tracking_speed_error_m_s=0;
         s->trajectory_mode=(s->mode==3||s->mode==4||s->mode==7)?(unsigned)f->v[6]:0;
         s->trajectory_distance_m=f->v[7];s->trajectory_duration_s=f->v[8];
+        memset(&s->warp,0,sizeof(s->warp));
         s->trajectory_phase_s=s->trajectory_rate=s->trajectory_rate_dot=0;
         s->trajectory_ref_p=s->trajectory_ref_v=s->trajectory_ref_accel=0;
         s->trajectory_nominal_p=s->trajectory_nominal_v=s->trajectory_nominal_accel=0;
@@ -298,7 +282,8 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
             RoverState ref={0};
             RoverState trajectory_state=x;
             if(s->mode==7)trajectory_state=(RoverState){s->target_dynamics.x[0],s->target_dynamics.x[1],s->target_dynamics.x[2],s->target_dynamics.x[3]};
-            trajectory_step(s,&trajectory_state,dt,&ref);
+            if(!trajectory_step(s,&trajectory_state,dt,&ref))demo_core_stop(s,4);
+            else {
             demo_mode_c_reference(s,&ref,&x,dt);
             float physical_w[2]={s->enc.velocity_m_s/DEMO_CONFIG.radius_m,s->enc.velocity_m_s/DEMO_CONFIG.radius_m};
             RoverStatus status;
@@ -318,6 +303,7 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
             } else status=rover_step(&DEMO_CONFIG,&x,&ref,physical_w,s->battery,dt,&s->cmd);
             if(status!=ROVER_OK)demo_core_stop(s,10+(unsigned)status);
             else s->applied=s->cmd.duty[0];
+            }
         }
     } else if(s->mode==1 && fabsf(s->theta)>=ROVER_BALANCE_FAILED_RAD) {
         begin_failed_balance(s);slowdown_output(s,dt);
