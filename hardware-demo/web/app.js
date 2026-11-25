@@ -18,7 +18,8 @@ const metricGroups=[
  ['Hardware diagnostics',['leftGPIO','leftEdges','count','leftTimer','rightGPIO','rightEdges','rightRawCount','rightTimer']]
 ];
 const metricRoot=$('metrics');metricRoot.className='';
-for(const [heading,ids] of metricGroups){
+for(const [heading,groupIds] of metricGroups){
+ const ids=simulation&&heading==='Encoder feedback'?[...groupIds,'count']:simulation&&heading==='Hardware diagnostics'?groupIds.filter(id=>id!=='count'):groupIds;
  const section=document.createElement(heading==='Hardware diagnostics'?'details':'section');
  section.className='data-summary';if(heading==='Hardware diagnostics')section.id='hardwareDiagnostics';
  const title=document.createElement(heading==='Hardware diagnostics'?'summary':'h3');title.textContent=heading;
@@ -737,7 +738,6 @@ if(simulation){
   $('controllerHelp').textContent='Edit shared/rover_config.h or shared rover_control.c, then Rebuild C controller. Paused values describe the last simulated interval; no physical PWM is sent.';
   $('forceHelp').textContent='Positive force points right, applied to the simulated chassis by the nonlinear plant. Hardware mode instead forces the virtual pendulum at its center of mass.';
   $('hardwareDiagnostics').hidden=true;
-  $('encoderCountDelta').parentElement.parentElement.append($('count').parentElement);
   const labels={position:'Predicted travel',speed:'Predicted speed',count:'Encoder-equivalent count',theta:'Predicted lean',omega:'Predicted lean rate',duty:'Last applied model PWM (left)',accel:'Predicted base acceleration',current:'Predicted left current (last sample)',voltage:'Last applied model voltage L / R',rate:'Model sample rate'};
   for(const [id,label] of Object.entries(labels))$(id).previousElementSibling.textContent=label;
   $('connect').hidden=$('disconnect').hidden=true;
