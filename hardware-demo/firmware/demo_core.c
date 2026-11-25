@@ -452,6 +452,17 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
         else s->applied=s->cmd.duty[0];
     }
 report:
+    /* Diagnostic 10-second I-squared average; not a calibrated thermal model.
+       Include estimated zero-PWM braking when stopped, rather than assuming zero current. */
+    if(dt>0 && dt<=.02f){
+        for(unsigned j=0;j<2;j++){
+            float speed=s->dual_feedback?s->odometry.wheel[j].velocity_m_s:s->enc.velocity_m_s;
+            float duty=(s->mode==7 || s->mode==5)?s->cmd.duty[j]:0.0f;
+            if(s->mode==2 && j==s->jog_side)duty=s->jog;
+            float amps=(duty*s->battery-DEMO_CONFIG.ke_V_s_rad*speed/DEMO_CONFIG.radius_m)/DEMO_CONFIG.resistance_ohm;
+            if(isfinite(amps))s->modeled_current_sq[j]+=dt/(10.0f+dt)*(amps*amps-s->modeled_current_sq[j]);
+        }
+    }
     memset(out,0,sizeof(*out));out->type=2;out->seq=s->seq;out->ms=now;out->count=count;
     out->flags=(s->mode?1u:0u)|(DEMO_MOTOR_ALLOWED?2u:0u)|(s->cmd.saturated?4u:0u)|(s->mode==2?8u:0u)|(s->auto_stopping?16u:0u)|(s->balance_failed?32u:0u)|((s->mode==3||s->mode==4||s->mode==7) && fabsf(s->balance_assist_force_N)>0.05f?64u:0u)|(s->fault<<8);
     float values[10]={s->enc.position_m,s->velocity,s->cmd.requested_force_N,s->cmd.limited_force_N,s->applied,s->cmd.current_A[0],s->battery,DEMO_CONFIG.counts_per_rev,DEMO_CONFIG.radius_m,dt};
