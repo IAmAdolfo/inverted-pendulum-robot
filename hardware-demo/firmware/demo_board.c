@@ -110,8 +110,11 @@ bool demo_board_init(TIM_HandleTypeDef *encoder,UART_HandleTypeDef *uart) {
     HAL_GPIO_WritePin(GPIOB,GPIO_PIN_5|GPIO_PIN_10,GPIO_PIN_RESET);
     pin.Pin=GPIO_PIN_5|GPIO_PIN_10;pin.Mode=GPIO_MODE_OUTPUT_PP;pin.Pull=GPIO_PULLDOWN;pin.Speed=GPIO_SPEED_FREQ_LOW;
     HAL_GPIO_Init(GPIOB,&pin);
-    pin.Pin=GPIO_PIN_6|GPIO_PIN_7;pin.Mode=GPIO_MODE_AF_PP;pin.Pull=GPIO_NOPULL;pin.Alternate=GPIO_AF2_TIM3;
-    HAL_GPIO_Init(GPIOA,&pin);
+    __HAL_RCC_GPIOC_CLK_ENABLE();
+    pin.Pin=GPIO_PIN_4;pin.Mode=GPIO_MODE_AF_PP;pin.Pull=GPIO_NOPULL;pin.Alternate=GPIO_AF2_TIM3;
+    HAL_GPIO_Init(GPIOB,&pin);
+    pin.Pin=GPIO_PIN_7;
+    HAL_GPIO_Init(GPIOC,&pin);
     right_enc.Instance=TIM3;
     right_enc.Init.CounterMode=TIM_COUNTERMODE_UP;
     right_enc.Init.Period=65535;
