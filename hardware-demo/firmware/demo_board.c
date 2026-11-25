@@ -79,7 +79,7 @@ static float output_side(unsigned side,float duty) {
     /* Initial unloaded bench operation only; all other modes locked. */
     if(!core.dual_feedback || demo_encoder_fault || uart_fault)duty=0;
     else if(core.mode==2){if(side!=core.jog_side || fabsf(duty)>DEMO_JOG_DUTY+0.000001f)duty=0;}
-    else if(core.mode!=7)duty=0;
+    else if(core.mode!=7 && !(core.mode==5 && core.stopping_source==7))duty=0;
     /* Mode 7 uses the core's modeled-current envelope; jog remains capped. */
 #endif
     duty=fmaxf(-DEMO_CONFIG.max_duty,fminf(DEMO_CONFIG.max_duty,duty));
@@ -232,8 +232,8 @@ void demo_board_poll(void) {
         DemoFrame state;demo_core_tick(&core,left_count,now,&state);
         record_peak(&demo_core_peak_us,core_start);
         uint32_t telemetry_start=DWT->CYCCNT;
-        const float left=output_side(0,core.mode==2 ? core.jog : core.mode==7 ? core.cmd.duty[0] : 0);
-        const float right=output_side(1,core.mode==2 ? core.jog : core.mode ? core.cmd.duty[1] : 0);
+        const float left=output_side(0,core.mode==2 ? core.jog : (core.mode==7 || (core.mode==5 && core.stopping_source==7)) ? core.cmd.duty[0] : 0);
+        const float right=output_side(1,core.mode==2 ? core.jog : (core.mode==7 || (core.mode==5 && core.stopping_source==7)) ? core.cmd.duty[1] : 0);
         state.v[4]=left; /* legacy telemetry reports left output only */
         (void)right; /* Actual applied command, including reversal blank. */
         /* At 230400 baud, transmit at most TWO 64-byte frames per
