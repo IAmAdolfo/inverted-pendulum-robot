@@ -9,7 +9,23 @@ function clearHardwareCourse(){hardwareYaw=null;hardwareCourseRows=[];coursePose
 const $=id=>document.getElementById(id),rad=180/Math.PI;
 const faults={26:'Motor tracking watchdog: position or velocity error persisted',27:'No feasible modeled current interval',1:'PC state timed out',2:'STM32 control timing missed',3:'Encoder speed/count invalid',4:'Invalid virtual state',7:'Firmware is monitor-only',8:'UART error',9:'Board STOP latched; reset board',20:'Encoder/odometry fault latched; reset board',21:'Odometry sample exceeded 20 ms; reset board',22:'Left encoder sample rejected; reset board',23:'Right encoder sample rejected; reset board',24:'Automatic stop: voltage headroom',25:'Automatic stop: virtual balance failed',11:'Invalid C configuration',12:'Invalid C input',13:'C timing check',14:'Tilt limit',15:'No feasible modeled force; output is zero-PWM brake, not coast',16:'Normal stop timed out; output is zero-PWM brake'};
 const metrics=[['leftGPIO','Left encoder PA0 / PA1 levels',''],['leftEdges','PA0 / PA1 sampled transitions',''],['leftTimer','TIM2 register readback',''],['rightGPIO','Right encoder PA6 / PA7 levels',''],['rightEdges','PA6 / PA7 sampled transitions',''],['rightTimer','TIM3 register readback',''],['rightRawCount','Raw TIM3 counter','counts'],['sideCounts','Raw TIM2 / TIM3','counts'],['sidePositions','Encoder position L / R','m'],['sideSpeeds','Encoder speed L / R','m/s'],['sideApplied','Applied PWM L / R','%'],['sideWatchdog','Tracking watchdog L / R','s'],['rawEncoderSpeed','Raw encoder speed (reconstructed)','m/s'],['encoderCountDelta','Encoder count change / sample','counts'],['encoderVelocityResidual','Raw − filtered encoder speed','m/s'],['position','Encoder travel','m'],['speed','Encoder speed','m/s'],['rpm','Wheel speed','RPM'],['count','Raw TIM2 counter','counts'],['theta','Virtual lean','°'],['omega','Virtual lean rate','°/s'],['duty','Applied PWM','%'],['forceValue','Requested / limited force','N'],['current','Controller model current','A'],['accel','Filtered base acceleration','m/s²'],['disturbance','Virtual disturbance','N'],['rate','Telemetry rate','Hz'],['voltage','Commanded motor voltage','V'],['requestedPWM','Requested PWM L / R','%'],['plantForce','Predicted wheel force','N'],['rightCurrent','Predicted right motor current','A'],['physicalPWM','Physical output',''],['torque','Modeled shaft torque','N·m'],['measuredPosition','Measured encoder travel','m'],['measuredSpeed','Measured encoder speed','m/s'],['availableForce','Calculated force range','N'],['commandCurrent','Command current L / R','A'],['peakCurrent','Predicted run peak current','A'],['brakeCurrent','Zero-PWM brake estimate L / R','A'],['measuredCurrent','Measured motor current','A']];
-for(const [id,label,unit] of metrics){const box=document.createElement('div');box.className='metric';const l=document.createElement('label');l.textContent=label;const strong=document.createElement('strong');strong.id=id;strong.textContent='—';const span=document.createElement('span');span.textContent=' '+unit;box.append(l,strong,span);$('metrics').append(box);}
+const metricGroups=[
+ ['Balance and motion',['theta','omega','position','speed','rpm','accel','disturbance']],
+ ['Encoder feedback',['sidePositions','sideSpeeds','sideCounts','measuredPosition','measuredSpeed','rawEncoderSpeed','encoderCountDelta','encoderVelocityResidual']],
+ ['Motor control',['requestedPWM','sideApplied','duty','voltage','forceValue','plantForce','torque','availableForce']],
+ ['Electrical protection',['current','rightCurrent','commandCurrent','peakCurrent','brakeCurrent','measuredCurrent']],
+ ['Safety and timing',['physicalPWM','sideWatchdog','rate']],
+ ['Hardware diagnostics',['leftGPIO','leftEdges','leftTimer','rightGPIO','rightEdges','rightTimer','count','rightRawCount']]
+];
+const metricRoot=$('metrics');metricRoot.className='';
+for(const [heading,ids] of metricGroups){
+ const section=document.createElement(heading==='Hardware diagnostics'?'details':'section');
+ section.className='data-summary';
+ const title=document.createElement(heading==='Hardware diagnostics'?'summary':'h3');title.textContent=heading;
+ const grid=document.createElement('div');grid.className='grid';
+ for(const id of ids){const [,label,unit]=metrics.find(m=>m[0]===id);const box=document.createElement('div');box.className='metric';const l=document.createElement('label');l.textContent=label;const strong=document.createElement('strong');strong.id=id;strong.textContent='—';const span=document.createElement('span');span.textContent=' '+unit;box.append(l,strong,span);grid.append(box);}
+ section.append(title,grid);metricRoot.append(section);
+}
 let port=null,reader=null,writer=null,reading=null,parser=new Parser(),last=null,config=null,lastAt=0;
 let hardwareTrajectory={mode:0,distance:5,duration:8};
 let feedback='encoder',boardState=null,trajectoryFrame=null,electricalFrame=null,viewState=null,encoderDiagnostic=null,priorHardwareSpeed=null;
