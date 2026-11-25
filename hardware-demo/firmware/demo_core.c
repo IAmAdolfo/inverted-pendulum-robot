@@ -349,7 +349,17 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
     if(s->mode && now-s->echo_ms>DEMO_TIMEOUT_MS)demo_core_stop(s,1);
     if(s->mode==1 || s->mode==3 || s->mode==4 || s->mode==7) {
         float measured_w[2]={(s->dual_feedback?s->odometry.velocity[0]:s->enc.velocity_m_s)/DEMO_CONFIG.radius_m,(s->dual_feedback?s->odometry.velocity[1]:s->enc.velocity_m_s)/DEMO_CONFIG.radius_m};
-        if(rover_needs_early_stop(&DEMO_CONFIG,measured_w,s->battery)) {
+        /* Emulation can operate with reduced motoring headroom; retain the
+         * conservative stop threshold for other modes. In mode 7 stop before
+         * back EMF reaches the available rail, preserving braking authority. */
+        bool headroom_stop=rover_needs_early_stop(&DEMO_CONFIG,measured_w,s->battery);
+        if(s->mode==7){
+            float rail=s->battery*DEMO_CONFIG.max_duty;
+            float reserve=.5f*DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.model_current_limit_A;
+            headroom_stop=!isfinite(rail)||rail<=reserve;
+            for(unsigned j=0;j<2;j++)if(!isfinite(measured_w[j])||fabsf(DEMO_CONFIG.ke_V_s_rad*measured_w[j])>=rail-reserve)headroom_stop=true;
+        }
+        if(headroom_stop) {
             s->fault=24;
             s->stopping_source=s->mode;s->mode=5;s->auto_stopping=true;
             memset(&s->normal_stop,0,sizeof(s->normal_stop));s->disturbance=0;
