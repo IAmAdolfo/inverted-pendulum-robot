@@ -534,6 +534,45 @@ int main(void) {
     c=command(&t,0,0);demo_core_receive(&s,&c,s.tick);
     assert(s.mode==0 && s.cmd.duty[0]==0 && s.cmd.duty[1]==0);
     puts("Dual motor course with synthetic encoder feedback passed");
+    /* Independent motor plant course diagnostic: never substitute target
+       position or speed for measured encoder feedback. */
+    {
+        uint32_t counts[2]={0,0},arr[2]={UINT32_MAX,65535};
+        int signs[2]={1,1};
+        double w[2]={0},position[2]={0},peak=0;
+        unsigned ms;
+        assert(rover_odometry_init(&od,counts,arr,signs));
+        assert(demo_core_init(&s,0,0));
+        assert(demo_core_dual_feedback(&s,&od));
+        demo_core_tick(&s,0,10,&t);
+        c=command(&t,0,0);c.v[2]=11.1f;demo_core_receive(&s,&c,10);
+        demo_core_tick(&s,0,20,&t);
+        c=command(&t,7,0);c.v[2]=11.1f;c.v[6]=3;c.v[7]=5;c.v[8]=8;
+        demo_core_receive(&s,&c,20);
+        assert(s.mode==7);
+        for(ms=30;ms<=600020 && s.mode==7 && s.course.stage!=6;ms+=10){
+            for(unsigned j=0;j<2;j++){
+                double volts=11.1*s.cmd.duty[j];
+                double amps=(volts-DEMO_CONFIG.ke_V_s_rad*w[j])/DEMO_CONFIG.resistance_ohm;
+                peak=fmax(peak,fabs(amps));
+                double steady=volts/(DEMO_CONFIG.ke_V_s_rad+DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.viscous_Nm_s_rad/DEMO_CONFIG.kt_Nm_A);
+                w[j]+=(steady-w[j])*(1-exp(-.01/.08));
+                position[j]+=.01*w[j];
+                counts[j]=(uint32_t)(int64_t)llround(position[j]*DEMO_CONFIG.counts_per_rev/6.283185307179586)&arr[j];
+            }
+            assert(rover_odometry_update(&od,counts,.01f,.4064f,.03f,&DEMO_CONFIG));
+            assert(demo_core_dual_feedback(&s,&od));
+            c=command(&t,7,0);c.v[2]=11.1f;c.v[6]=3;c.v[7]=5;c.v[8]=8;
+            demo_core_receive(&s,&c,ms);demo_core_tick(&s,counts[0],ms,&t);
+            for(unsigned j=0;j<2;j++)assert(isfinite(s.cmd.duty[j]) && fabsf(s.cmd.duty[j])<=DEMO_CONFIG.max_duty+1e-5f);
+        }
+        bool completed=s.mode==7 && s.course.stage==6 && fabs(od.position-13)<=.10 && fabs(od.heading+3.141592653589793)<=.10;
+        printf("Motor course acceptance: %s elapsed_ms=%u stage=%u fault=%u measured_p=%.3f measured_heading=%.3f peak_A=%.3f\n",completed?"PASS":"FAIL",ms-30,s.course.stage,s.fault,od.position,od.heading,peak);
+        fflush(stdout);
+        c=command(&t,0,0);c.v[2]=11.1f;demo_core_receive(&s,&c,ms);
+        assert(s.mode==0 && s.cmd.duty[0]==0 && s.cmd.duty[1]==0);
+    }
+
 
     puts("Shared yaw voltage allocation and headroom tests passed");
     puts("Shared trajectory integration, reset and fault rejection passed");
