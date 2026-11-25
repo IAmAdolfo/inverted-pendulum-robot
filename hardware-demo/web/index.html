@@ -207,6 +207,17 @@ h1{font-size:20px}
 @media(max-width:1049px){.main-layout{grid-template-columns:1fr}.sidebar{grid-template-columns:1fr 1fr}.sidebar .panel:last-child{grid-column:1/-1}.status-layout{grid-template-columns:1fr}#scene{height:300px}}
 @media(max-width:650px){.shell{padding:0 10px 30px}.topbar{flex-direction:column}.sidebar{grid-template-columns:1fr}.main-layout{grid-template-columns:1fr}.sidebar .panel:last-child{grid-column:auto}#metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.status-layout{grid-template-columns:1fr}.navigation{margin:0 -10px}.commandbar .row{width:100%}#scene{height:260px}}
 
+/* Telemetry: compact two-column groups, not six narrow vertical stacks. */
+#metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+#metrics>.data-summary{margin:0;padding:10px;border:1px solid var(--border, #34434c);border-radius:8px;min-width:0}
+#metrics h3{font-size:13px;margin:0 0 8px}
+#metrics .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+#metrics .metric{min-width:0;overflow-wrap:anywhere}
+#metrics .metric strong{font-size:16px}
+#metrics>details{grid-column:1/-1}
+#metrics>details:not([open])>.grid{display:none}
+#metrics>details>summary{padding:0}
+@media(max-width:850px){#metrics{grid-template-columns:1fr}#metrics .grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
 </head>
 <body>
