@@ -256,8 +256,11 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
     float position_error=s->dynamics.x[0]-s->target_dynamics.x[0];
     float velocity_error=s->dynamics.x[1]-s->target_dynamics.x[1];
     float accel=24.f*pitch_error+7.f*rate_error+2.f*position_error+3.f*velocity_error;
+    /* Feed forward only the correction actually admitted by the velocity bound. */
+    float previous_correction=correction;
     correction=fmaxf(-.6f,fminf(.6f,correction+dt*accel));
     s->pitch_velocity_correction=correction;
+    float correction_accel=(correction-previous_correction)/dt;
     if(s->dual_feedback){
         RoverCommand next=s->virtual_cmd;
         for(unsigned j=0;j<2;j++){
@@ -277,7 +280,7 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
             float hi=fminf(DEMO_CONFIG.max_duty,(emf+bound)/s->battery);
             if(lo>hi){s->fault=27;return ROVER_BAD_SAMPLE;}
             /* Provisional unloaded motor time constant, matched to host surrogate. */
-            float acceleration_ff=DEMO_CONFIG.ke_V_s_rad*.08f*s->target_dynamics.acceleration/DEMO_CONFIG.radius_m;
+            float acceleration_ff=DEMO_CONFIG.ke_V_s_rad*.08f*(s->target_dynamics.acceleration+correction_accel)/DEMO_CONFIG.radius_m;
             float request=(DEMO_CONFIG.ke_V_s_rad*target/DEMO_CONFIG.radius_m+acceleration_ff+1.5f*ev+integral)/s->battery;
             float duty=fmaxf(lo,fminf(hi,fmaxf(s->cmd.duty[j]-3.0f*dt,fminf(s->cmd.duty[j]+3.0f*dt,request))));
             if(fabsf(duty-request)<1e-6f||(duty<request&&ev<0)||(duty>request&&ev>0))s->side_integral[j]=integral;
@@ -302,7 +305,7 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
     /* Conservative, provisional voltage PI; anti-windup and slew limiting. */
     float integral=fmaxf(-0.5f,fminf(0.5f,s->tracking_integral+0.6f*dt*speed_error));
     float v_request=DEMO_CONFIG.ke_V_s_rad*target/DEMO_CONFIG.radius_m
-                   +DEMO_CONFIG.ke_V_s_rad*.08f*s->target_dynamics.acceleration/DEMO_CONFIG.radius_m
+                   +DEMO_CONFIG.ke_V_s_rad*.08f*(s->target_dynamics.acceleration+correction_accel)/DEMO_CONFIG.radius_m
                    +1.5f*speed_error+integral;
     const float measured_w=s->enc.velocity_m_s/DEMO_CONFIG.radius_m;
     const float emf=DEMO_CONFIG.ke_V_s_rad*measured_w;
