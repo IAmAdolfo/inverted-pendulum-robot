@@ -15,12 +15,12 @@ const metricGroups=[
  ['Motor control',['requestedPWM','sideApplied','duty','voltage','forceValue','plantForce','torque','availableForce']],
  ['Electrical protection',['current','rightCurrent','commandCurrent','peakCurrent','brakeCurrent','measuredCurrent']],
  ['Safety and timing',['physicalPWM','sideWatchdog','rate']],
- ['Hardware diagnostics',['leftGPIO','leftEdges','leftTimer','rightGPIO','rightEdges','rightTimer','count','rightRawCount']]
+ ['Hardware diagnostics',['leftGPIO','leftEdges','count','leftTimer','rightGPIO','rightEdges','rightRawCount','rightTimer']]
 ];
 const metricRoot=$('metrics');metricRoot.className='';
 for(const [heading,ids] of metricGroups){
  const section=document.createElement(heading==='Hardware diagnostics'?'details':'section');
- section.className='data-summary';
+ section.className='data-summary';if(heading==='Hardware diagnostics')section.id='hardwareDiagnostics';
  const title=document.createElement(heading==='Hardware diagnostics'?'summary':'h3');title.textContent=heading;
  const grid=document.createElement('div');grid.className='grid';
  for(const id of ids){const [,label,unit]=metrics.find(m=>m[0]===id);const box=document.createElement('div');box.className='metric';const l=document.createElement('label');l.textContent=label;const strong=document.createElement('strong');strong.id=id;strong.textContent='—';const span=document.createElement('span');span.textContent=' '+unit;box.append(l,strong,span);grid.append(box);}
@@ -736,6 +736,8 @@ if(simulation){
   say('Loading compiled C simulator…');$('config').textContent='Waiting for PC compiled settings…';
   $('controllerHelp').textContent='Edit shared/rover_config.h or shared rover_control.c, then Rebuild C controller. Paused values describe the last simulated interval; no physical PWM is sent.';
   $('forceHelp').textContent='Positive force points right, applied to the simulated chassis by the nonlinear plant. Hardware mode instead forces the virtual pendulum at its center of mass.';
+  $('hardwareDiagnostics').hidden=true;
+  $('encoderCountDelta').parentElement.parentElement.append($('count').parentElement);
   const labels={position:'Predicted travel',speed:'Predicted speed',count:'Encoder-equivalent count',theta:'Predicted lean',omega:'Predicted lean rate',duty:'Last applied model PWM (left)',accel:'Predicted base acceleration',current:'Predicted left current (last sample)',voltage:'Last applied model voltage L / R',rate:'Model sample rate'};
   for(const [id,label] of Object.entries(labels))$(id).previousElementSibling.textContent=label;
   $('connect').hidden=$('disconnect').hidden=true;
