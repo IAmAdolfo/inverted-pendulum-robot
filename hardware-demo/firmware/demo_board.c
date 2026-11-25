@@ -164,8 +164,13 @@ static bool transmit_pair(const DemoFrame *aux,const DemoFrame *state) {
     tx_started=HAL_GetTick();
     return HAL_UART_Transmit_IT(serial,tx_bytes,sizeof(tx_bytes))==HAL_OK;
 }
+static uint32_t gpio_edges[2],gpio_previous;
+static bool gpio_seen;
 void demo_board_poll(void) {
     if(!initialized)return;
+    uint32_t levels=(GPIOA->IDR>>6)&3u;
+    if(gpio_seen){uint32_t changed=levels^gpio_previous;gpio_edges[0]+=changed&1u;gpio_edges[1]+=(changed>>1)&1u;}
+    gpio_previous=levels;gpio_seen=true;
     uint32_t now=HAL_GetTick();
     if(uart_fault) {
         demo_core_stop(&core,8);output(0);used=0;
@@ -249,6 +254,7 @@ void demo_board_poll(void) {
             else if(slot==6u)demo_core_electrical(&core,&aux);
             else if(slot==4u){memset(&aux,0,sizeof(aux));aux.type=8;aux.seq=core.seq;aux.ms=core.tick;aux.v[0]=demo_cycle_interval_ms;aux.v[1]=demo_cycle_compute_us;aux.v[2]=demo_cycle_peak_us;aux.v[3]=demo_cycle_missed_interval_ms;aux.v[4]=demo_tx_busy_skips;aux.v[5]=demo_odometry_peak_us;aux.v[6]=demo_core_peak_us;aux.v[7]=demo_telemetry_peak_us;aux.v[8]=demo_rx_peak_us;}
             else if(slot==0u){memset(&aux,0,sizeof(aux));aux.type=9;aux.seq=core.seq;aux.ms=core.tick;aux.count=left_count;aux.flags=demo_right_encoder_raw;aux.v[0]=odometry.wheel[0].position_m;aux.v[1]=odometry.wheel[1].position_m;aux.v[2]=odometry.velocity[0];aux.v[3]=odometry.velocity[1];aux.v[4]=left;aux.v[5]=right;aux.v[6]=core.side_error_s[0];aux.v[7]=core.side_error_s[1];aux.v[8]=core.dual_feedback?1:0;}
+            else if(slot==1u){memset(&aux,0,sizeof(aux));aux.type=10;aux.seq=core.seq;aux.ms=core.tick;aux.flags=gpio_previous;aux.v[0]=(float)gpio_edges[0];aux.v[1]=(float)gpio_edges[1];aux.v[2]=(float)((GPIOA->MODER>>12)&15u);aux.v[3]=(float)((GPIOA->AFR[0]>>24)&255u);aux.v[4]=(float)TIM3->SMCR;aux.v[5]=(float)TIM3->CCMR1;aux.v[6]=(float)TIM3->CCER;aux.v[7]=(float)TIM3->CR1;aux.v[8]=(float)TIM3->ARR;}
             else if(slot==8u){demo_core_course(&core,&aux);aux.flags|=64u;aux.v[4]=left;aux.v[5]=right;}
             else demo_core_state(&core,&aux);
         }
