@@ -257,7 +257,7 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
     float velocity_error=s->dynamics.x[1]-s->target_dynamics.x[1];
     /* Course uses direct wheel position tracking; its pitch state is the
        virtual reference, not an independent measured pitch plant. */
-    float accel=s->course.stage?0.f:24.f*pitch_error+7.f*rate_error+2.f*position_error+3.f*velocity_error;
+    float accel=s->course.stage?0.f:27.41f*pitch_error+8.45f*rate_error+.728f*position_error+1.869f*velocity_error;
     if(s->course.stage)correction=0.f;
     /* Feed forward only the correction actually admitted by the velocity bound. */
     float previous_correction=correction;
