@@ -128,7 +128,7 @@ function reset(){
   const lean=finiteInput('initial',-Infinity,Infinity);battery=finiteInput('battery',10,12.7);
   if(config&&config.v[6]>0&&Math.abs(lean/rad)>=config.v[6])throw Error('Initial lean exceeds the compiled tilt limit');
   clearHardwareCourse();
-  stop();viewState=null;electricalFrame=null;origin=last?last.v[0]:0;pendulum.reset(lean);history=[];elapsed=0;clearTrajectory();priorHardwareSpeed=null;
+  stop();viewState=null;electricalFrame=null;origin=last?last.v[0]:0;pendulum.reset(lean);history=[];sideHistory=[];elapsed=0;clearTrajectory();priorHardwareSpeed=null;
   say('Reset. Travel origin is the current encoder position.');
 }
 function ready(){
@@ -152,7 +152,20 @@ function start(next,jogDuty=0){
   reset();mode=next;jog=jogDuty;runAt=performance.now();boardArmed=false;
   say(next!==2?'Starting controller on STM32…':'Starting bounded direction-check pulse…');void send();
 }
+const commissioningHeader='event,host_elapsed_ms,board_ms,sequence,pulse_id,selected_side,requested_pwm_percent,board_armed,fault,left_raw_count,right_raw_count,left_position_m,right_position_m,left_speed_m_s,right_speed_m_s,left_applied_pwm_percent,right_applied_pwm_percent,PA0_edges,PA1_edges,PA6_edges,PA7_edges,left_estimated_current_A,supply_config_V'.split(',');
+let commissioningRows=[],commissioningStart=null,commissioningPulse=0,commissioningSide='',commissioningDuty='',sideHistory=[];
+function commissioningRecord(event,f=null){
+  if(commissioningStart===null)return;
+  const row=[event,performance.now()-commissioningStart,f?.ms??'',f?.seq??'',commissioningPulse,commissioningSide,commissioningDuty,...Array(16).fill('')];
+  if(f?.type===2){row[7]=Number(!!(f.flags&1));row[8]=f.flags>>>8;row[21]=f.v[5];row[22]=f.v[6];}
+  if(f?.type===9)row.splice(9,8,f.count,f.flags&65535,...f.v.slice(0,4),f.v[4]*100,f.v[5]*100);
+  if(f?.type===11){row[17]=f.v[0];row[18]=f.v[1];}
+  if(f?.type===10){row[19]=f.v[0];row[20]=f.v[1];}
+  if(commissioningRows.length<60000)commissioningRows.push(row);
+}
 function sample(f){
+  if([2,9,10,11].includes(f.type)&&f.v.every(Number.isFinite))commissioningRecord('packet_'+f.type,f);
+  if(f.type===9&&f.v.every(Number.isFinite)){sideHistory.push([f.ms,f.count,f.flags&65535,...f.v.slice(0,4),f.v[4]*100,f.v[5]*100]);if(sideHistory.length>24000)sideHistory.shift();}
   if(f.type===12){if(!f.v.every(Number.isFinite)||f.v[0]<0||f.v[1]<0)return;$('rmsModel').textContent=`${Math.sqrt(f.v[0]).toFixed(3)} / ${Math.sqrt(f.v[1]).toFixed(3)}`;for(const [id,i] of [['trackingTarget',2],['trackingResidual',3],['trackingPosition',4],['pitchCorrection',5]])$(id).textContent=f.v[i].toFixed(3);return;}
   if(f.type===11){if(!f.v.every(Number.isFinite))return;$('leftGPIO').textContent=`${f.flags&1} / ${(f.flags>>1)&1}`;$('leftEdges').textContent=`${f.v[0]} / ${f.v[1]}`;const hex=n=>'0x'+(n>>>0).toString(16);$('leftTimer').textContent=`MODE ${hex(f.v[2])} AF ${hex(f.v[3])} SMCR ${hex(f.v[4])} CCMR1 ${hex(f.v[5])} CCER ${hex(f.v[6])} CR1 ${hex(f.v[7])} ARR ${f.v[8]}`;return;}
   if(f.type===10){if(!f.v.every(Number.isFinite))return;$('rightGPIO').textContent=`${f.flags&1} / ${(f.flags>>1)&1}`;$('rightEdges').textContent=`${f.v[0]} / ${f.v[1]}`;const hex=n=>'0x'+(n>>>0).toString(16);$('rightTimer').textContent=`MODE ${hex(f.v[2])} AF ${hex(f.v[3])} SMCR ${hex(f.v[4])} CCMR1 ${hex(f.v[5])} CCER ${hex(f.v[6])} CR1 ${hex(f.v[7])} ARR ${f.v[8]}`;return;}
@@ -317,7 +330,9 @@ $('run').onclick=guarded(()=>start(1));$('stop').onclick=()=>stop();$('reset').o
 function jogPulse(sign,reverse=false){
   jogSide=(config?.flags&512)&&sign>0?1:0;
   if(!config || !(config.count>0 && config.count<=2500))throw Error('Flash updated pulse firmware first');
-  return start(2,((config.flags&512)?(reverse?-1:1):sign)*config.count/10000);
+  const duty=((config.flags&512)?(reverse?-1:1):sign)*config.count/10000;
+  start(2,duty);
+  commissioningPulse++;commissioningSide=jogSide?'right':'left';commissioningDuty=duty*100;commissioningRecord('pulse_requested',last);
 }
 $('jogLeft').onclick=guarded(()=>jogPulse(-1));$('jogRight').onclick=guarded(()=>jogPulse(1));
 $('jogLeftReverse').onclick=guarded(()=>jogPulse(-1,true));$('jogRightReverse').onclick=guarded(()=>jogPulse(1,true));
@@ -362,10 +377,21 @@ function telemetryExportData(){
   const indices=orderedHeaders.map(name=>headers.indexOf(name));
   const orderedRows=rows.map(row=>indices.map(i=>row[i]));
   if(!simulation){const extra='hardware_course_stage,hardware_heading_target_deg,hardware_virtual_heading_deg,hardware_encoder_heading_deg,wheel_target_left_m_s,wheel_target_right_m_s,wheel_measured_left_m_s,wheel_measured_right_m_s,wheel_requested_left_V,wheel_requested_right_V,wheel_modeled_left_A,wheel_modeled_right_A,wheel_requested_left_percent,wheel_requested_right_percent,virtual_path_x_m,virtual_path_y_m,encoder_path_x_m,encoder_path_y_m'.split(',');const ti=orderedHeaders.indexOf('board_ms');let k=-1;for(const row of orderedRows){while(k+1<hardwareCourseRows.length&&hardwareCourseRows[k+1][0]<=row[ti])k++;row.push(...(k>=0&&row[ti]-hardwareCourseRows[k][0]<=100?hardwareCourseRows[k].slice(1):Array(extra.length).fill('')));}orderedHeaders.push(...extra);}
+  if(!simulation){const ti=orderedHeaders.indexOf('board_ms');let k=-1;for(const row of orderedRows){while(k+1<sideHistory.length&&sideHistory[k+1][0]<=row[ti])k++;const p=sideHistory[k];row.push(...(p&&row[ti]-p[0]<=150?[...p,row[ti]-p[0]]:Array(10).fill('')));}orderedHeaders.push(...'side_sample_board_ms,left_raw_count,right_raw_count,left_encoder_position_m,right_encoder_position_m,left_encoder_speed_m_s,right_encoder_speed_m_s,left_applied_pwm_percent,right_applied_pwm_percent,side_sample_age_ms'.split(','));}
   const now=new Date(),pad=n=>String(n).padStart(2,'0');
   const timestamp=`${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
   return {headers:orderedHeaders,rows:orderedRows,filename:`rover-${simulation?'simulation':'hardware'}_${timestamp}`};
 }
+$('commissionRecord').onclick=guarded(()=>{
+  if(simulation||mode||!last||performance.now()-lastAt>100)throw Error('Connect hardware and stop before recording');
+  if(commissioningStart!==null){commissioningRecord('record_stop',last);commissioningStart=null;$('commissionRecord').textContent='Start commissioning recording';return;}
+  commissioningRows=[];commissioningPulse=0;commissioningSide='';commissioningDuty='';commissioningStart=performance.now();commissioningRecord('record_start',last);$('commissionRecord').textContent='Stop commissioning recording';
+});
+$('commissionExport').onclick=guarded(()=>{
+  if(!commissioningRows.length)throw Error('Record commissioning first');
+  const blob=new Blob([commissioningHeader.join(',')+'\n'+commissioningRows.map(r=>r.join(',')).join('\n')],{type:'text/csv'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download='motor-commissioning_'+new Date().toISOString().replace(/[:.]/g,'-')+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+});
 $('export').onclick=()=>{
   const {headers,rows,filename}=telemetryExportData();
   const blob=new Blob([headers.join(',')+'\n'+rows.map(row=>row.join(',')).join('\n')],{type:'text/csv'}),url=URL.createObjectURL(blob),a=document.createElement('a');
