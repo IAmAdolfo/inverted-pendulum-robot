@@ -163,6 +163,7 @@ function sample(f){
     config=f;
     const pulse=f.count>0 && f.count<=2500 ? f.count/100 : null;
     $('jogLeft').textContent=pulse ? (f.flags&512?`Left motor +${pulse}% · 200 ms`:`−${pulse}% pulse · 200 ms`) : 'Update firmware for pulses';
+    for(const [id,side] of [['jogLeftReverse','Left'],['jogRightReverse','Right']]){ $(id).hidden=!(f.flags&512); $(id).textContent=pulse?`${side} motor −${pulse}% · 200 ms`:'Update firmware for pulses'; }
     $('jogRight').textContent=pulse ? (f.flags&512?`Right motor +${pulse}% · 200 ms`:`+${pulse}% pulse · 200 ms`) : 'Update firmware for pulses';
     $('config').textContent=`K = [${f.v.slice(0,4).map(v=>v.toFixed(3)).join(', ')}] · ${(1/f.v[7]).toFixed(0)} Hz · ${(100*f.v[4]).toFixed(0)}% PWM cap · force range derived from voltage, speed and current · ${f.v[8].toFixed(3)} A/motor model cap · ${f.v[9]} modeled motors / 1 physical demo motor`;return;
   }
@@ -313,12 +314,13 @@ $('normalStop').onclick=guarded(()=>{
   say('Slowing motor using estimated current. Balancing disengaged; STOP remains immediate.');void send();
 });
 $('run').onclick=guarded(()=>start(1));$('stop').onclick=()=>stop();$('reset').onclick=guarded(reset);
-function jogPulse(sign){
+function jogPulse(sign,reverse=false){
   jogSide=(config?.flags&512)&&sign>0?1:0;
   if(!config || !(config.count>0 && config.count<=2500))throw Error('Flash updated pulse firmware first');
-  return start(2,((config.flags&512)?1:sign)*config.count/10000);
+  return start(2,((config.flags&512)?(reverse?-1:1):sign)*config.count/10000);
 }
 $('jogLeft').onclick=guarded(()=>jogPulse(-1));$('jogRight').onclick=guarded(()=>jogPulse(1));
+$('jogLeftReverse').onclick=guarded(()=>jogPulse(-1,true));$('jogRightReverse').onclick=guarded(()=>jogPulse(1,true));
 $('reviewed').onchange=()=>{if(!$('reviewed').checked)stop('Motor enable unchecked.');};
 function disturb(continuous){
   if(simulation)return simAction({action:'force',force:finiteInput('force',-100,100),duration:finiteInput('duration',.01,10),continuous});
@@ -429,7 +431,7 @@ function render(){
   if(!simulation){for(const id of ['motionMode','hardwareCourse','trajectoryEnabled','trajectoryTimeWarp','trajectoryDistance','trajectoryDuration','trajectoryApply'])$(id).disabled=!!mode||connecting||disconnecting||switching;
     syncTrajectoryWarpAvailability();
     $('trajectoryStatus').textContent=['Balance in place','Normal-time minimum jerk','Time-warped minimum jerk','Full autonomous course'][hardwareTrajectory.mode]+' · '+hardwareTrajectory.distance+' m / '+hardwareTrajectory.duration+' s';}
-  for(const id of ['jogLeft','jogRight'])$(id).disabled=!canRun || !(config.count>0 && config.count<=2500);
+  for(const id of ['jogLeft','jogRight','jogLeftReverse','jogRightReverse'])$(id).disabled=!canRun || !(config.count>0 && config.count<=2500);
   $('normalStop').disabled=!fresh||!controllerActive()||!config||(config.flags&4)!==4;
   $('push').disabled=$('wind').disabled=!controllerActive();
   if(simulation && simState){
@@ -470,7 +472,7 @@ function render(){
     $('normalStop').disabled=!available||!simState.running||!!simState.stopping||!!simState.status||!!simState.auto_stop||!!simState.post_control;
     $('push').disabled=$('wind').disabled=!available||!simState.running||!!simState.stopping||!!simState.post_control;
     $('reset').disabled=$('rebuild').disabled=simBusy||switching;
-    $('connect').disabled=$('disconnect').disabled=$('jogLeft').disabled=$('jogRight').disabled=true;
+    $('connect').disabled=$('disconnect').disabled=$('jogLeft').disabled=$('jogRight').disabled=$('jogLeftReverse').disabled=$('jogRightReverse').disabled=true;
   }
   const d=simulation?simState?.current_diagnostics:null;
   $('currentWarning').textContent=simulation?(d?
