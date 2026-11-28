@@ -238,7 +238,7 @@ void demo_board_poll(void) {
         (void)right; /* Actual applied command, including reversal blank. */
         /* At 230400 baud, transmit at most TWO 64-byte frames per
            10-ms control period (about 5.56 ms on the wire).
-           State: 100 Hz. Virtual state: nominal 70 Hz. Trajectory,
+           State: 100 Hz. Virtual state: 40 Hz during closed-loop operation. Trajectory,
            electrical and course diagnostics: 10 Hz each. Config once/second
            replaces an auxiliary packet; never adds a third frame. */
         /* Send the auxiliary frame FIRST. The dashboard consumes
@@ -251,7 +251,11 @@ void demo_board_poll(void) {
             demo_core_config(&aux);
         } else {
             unsigned slot=core.seq%10u;
-            if(slot==2u)demo_core_trajectory(&core,&aux);
+            /* Active control needs board state within the dashboard's 60 ms watchdog.
+               Slots 1,3,7,9 give a maximum 40 ms scheduled gap; GPIO diagnostics
+               remain available while stopped or commissioning. */
+            if((core.mode==3 || core.mode==4 || core.mode==7 || core.mode==5) && (slot==1u || slot==3u))demo_core_state(&core,&aux);
+            else if(slot==2u)demo_core_trajectory(&core,&aux);
             else if(slot==6u)demo_core_electrical(&core,&aux);
             else if(slot==4u){memset(&aux,0,sizeof(aux));aux.type=8;aux.seq=core.seq;aux.ms=core.tick;aux.v[0]=demo_cycle_interval_ms;aux.v[1]=demo_cycle_compute_us;aux.v[2]=demo_cycle_peak_us;aux.v[3]=demo_cycle_missed_interval_ms;aux.v[4]=demo_tx_busy_skips;aux.v[5]=demo_odometry_peak_us;aux.v[6]=demo_core_peak_us;aux.v[7]=demo_telemetry_peak_us;aux.v[8]=demo_rx_peak_us;}
             else if(slot==0u){memset(&aux,0,sizeof(aux));aux.type=9;aux.seq=core.seq;aux.ms=core.tick;aux.count=left_count;aux.flags=demo_right_encoder_raw;aux.v[0]=odometry.wheel[0].position_m;aux.v[1]=odometry.wheel[1].position_m;aux.v[2]=odometry.velocity[0];aux.v[3]=odometry.velocity[1];aux.v[4]=left;aux.v[5]=right;aux.v[6]=core.side_error_s[0];aux.v[7]=core.side_error_s[1];aux.v[8]=core.dual_feedback?1:0;}
