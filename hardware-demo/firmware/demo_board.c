@@ -22,7 +22,9 @@ static unsigned odometry_fault_code=20;
 volatile float demo_fault_dt;
 volatile uint32_t demo_fault_counts[2],demo_fault_previous[2];
 #define DEMO_TRACK_WIDTH_M 0.4064f
-#define DEMO_RIGHT_ENCODER_SIGN 1 /* Provisional until forward-sign test. */
+#define DEMO_RIGHT_ENCODER_SIGN (-1) /* Forward commissioning: right raw counts decrease. */
+#define DEMO_LEFT_MOTOR_SIGN (-1) /* Left physical forward requires reversed DIR. */
+#define DEMO_RIGHT_MOTOR_SIGN 1
 static TIM_HandleTypeDef *enc;
 static UART_HandleTypeDef *serial;
 static DemoCore core;
@@ -83,7 +85,7 @@ static float output_side(unsigned side,float duty) {
     /* Mode 7 uses the core's modeled-current envelope; jog remains capped. */
 #endif
     duty=fmaxf(-DEMO_CONFIG.max_duty,fminf(DEMO_CONFIG.max_duty,duty));
-    int next=duty*DEMO_MOTOR_SIGN>=0?1:-1;
+    int next=duty*DEMO_MOTOR_SIGN*(side==0?DEMO_LEFT_MOTOR_SIGN:DEMO_RIGHT_MOTOR_SIGN)>=0?1:-1;
     if(duty!=0 && next!=direction[side]) {
         __HAL_TIM_SET_COMPARE(&pwm,channel,0);
         pwm.Instance->EGR=TIM_EGR_UG;
