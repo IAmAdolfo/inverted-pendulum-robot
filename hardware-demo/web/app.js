@@ -397,6 +397,14 @@ function telemetryExportData(){
   if(!simulation){const ti=orderedHeaders.indexOf('board_ms');let k=-1;for(const row of orderedRows){while(k+1<sideHistory.length&&sideHistory[k+1][0]<=row[ti])k++;const p=sideHistory[k];row.push(...(p&&row[ti]-p[0]<=150?[...p,row[ti]-p[0]]:Array(10).fill('')));}orderedHeaders.push(...'side_sample_board_ms,left_raw_count,right_raw_count,left_encoder_position_m,right_encoder_position_m,left_encoder_speed_m_s,right_encoder_speed_m_s,left_applied_pwm_percent,right_applied_pwm_percent,side_sample_age_ms'.split(','));}
   if(!simulation){const ti=orderedHeaders.indexOf('board_ms');let k=-1;for(const row of orderedRows){while(k+1<trackingHistory.length&&trackingHistory[k+1][0]<=row[ti])k++;const p=trackingHistory[k];row.push(...(p&&row[ti]-p[0]<=150?[...p,row[ti]-p[0]]:Array(12).fill('')));}orderedHeaders.push(...'tracking_sample_board_ms,left_modeled_current_ema_A2,right_modeled_current_ema_A2,left_tracking_target_m_s,left_tracking_error_m_s,left_tracking_position_error_m,pitch_velocity_correction_m_s,ideal_reference_pitch_rad,ideal_reference_rate_rad_s,ideal_reference_position_m,ideal_reference_velocity_m_s,tracking_sample_age_ms'.split(','));}
   if(!simulation){const ti=orderedHeaders.indexOf('board_ms');let k=-1;for(const row of orderedRows){while(k+1<timingRows.length&&timingRows[k+1][0]<=row[ti])k++;const p=timingRows[k];row.push(...(p&&p[0]===row[ti]?p.slice(1):Array(7).fill('')),interruption?.message??'');}orderedHeaders.push(...'host_monotonic_ms,board_sample_interval_ms,host_write_completion_gap_ms,host_write_duration_ms,host_command_mode,board_armed,raw_board_fault,run_interruption_reason'.split(','));}
+  if(!simulation){
+    const ti=orderedHeaders.indexOf('board_ms');
+    for(const [type,names] of [[14,'loaded_left_A,loaded_right_A,loaded_left_V,loaded_right_V,mode_c_bias_N,physical_stop_back_emf_V,left_back_emf_V,right_back_emf_V,loaded_voltage_limit_V,loaded_current_limit_A'],[13,'physical_peak_left_A,physical_peak_right_A,physical_brake_left_A,physical_brake_right_A,run_left_position_m,run_right_position_m,physical_left_ema_A2,physical_right_ema_A2,physical_model_limit_A,board_watchdog_events']]){
+      const samples=protectionRows.filter(p=>p[1]===type);let k=-1;
+      for(const row of orderedRows){while(k+1<samples.length&&samples[k+1][0]<=row[ti])k++;const p=samples[k];row.push(...(p&&row[ti]-p[0]<=450?[p[0],row[ti]-p[0],...p.slice(2)]:Array(12).fill('')));}
+      orderedHeaders.push('protection_'+type+'_board_ms','protection_'+type+'_age_ms',...names.split(','));
+    }
+  }
   const now=new Date(),pad=n=>String(n).padStart(2,'0');
   const timestamp=`${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
   return {headers:orderedHeaders,rows:orderedRows,filename:`rover-${simulation?'simulation':'hardware'}_${timestamp}`};
@@ -557,13 +565,15 @@ function render(){
   const fault=simulation?simState?.status:(last?.flags>>>8)||timingFrame?.flags;
   const slowing=simulation?simState?.auto_stop:!!(last?.flags&16)&&!!(last?.flags&1);
   const assist=!simulation&&!!(last?.flags&64);
-  const ratio=lf&&lf.v[5]>0?Math.max(lf.v[6],lf.v[7])/lf.v[5]:NaN;
+  const physicalRatio=lf&&lf.v[5]>0?Math.max(lf.v[6],lf.v[7])/lf.v[5]:NaN;
+  const loadedRatio=lf&&lf.v[8]>0&&lf.v[9]>0?Math.max(Math.abs(lf.v[0])/lf.v[9],Math.abs(lf.v[1])/lf.v[9],Math.abs(lf.v[2])/lf.v[8],Math.abs(lf.v[3])/lf.v[8]):NaN;
+  const ratio=Math.max(physicalRatio,loadedRatio);
   const available=!simulation&&fresh&&lf&&Number.isFinite(ratio);
   const color=slowing||fault||interruption?'#dc2626':assist?'#eab308':ratio>=.9?'#ea580c':available?'#16a34a':'#94a3b8';
   safetyBar.value=slowing?1:available?Math.min(1,ratio):0;safetyBar.style.accentColor=color;
   safetyStatus.style.color=color;safetyStatus.textContent=slowing?'Automatic slowdown active':fault||interruption?'Fault / interruption':assist?'Mode C · balance-aware intervention':available?(ratio>=.9?'Critical headroom':'Normal control'):'Protection telemetry unavailable';
-  if(available)safetyStatus.textContent+=' · '+(ratio*100).toFixed(0)+'% physical headroom threshold';
-  loadedNumbers.textContent=lf?'Loaded model L/R: '+lf.v.slice(0,2).map(x=>x.toFixed(3)).join(' / ')+' A · '+lf.v.slice(2,4).map(x=>x.toFixed(2)).join(' / ')+' V · Mode C bias '+lf.v[4].toFixed(2)+' N (modeled)':'';
+  if(available)safetyStatus.textContent+=' · '+(ratio*100).toFixed(0)+'% combined modeled utilization';
+  loadedNumbers.textContent=lf?'Loaded model L/R: '+lf.v.slice(0,2).map(x=>x.toFixed(3)).join(' / ')+' A · '+lf.v.slice(2,4).map(x=>x.toFixed(2)).join(' / ')+' V · Mode C bias '+lf.v[4].toFixed(2)+' N · physical headroom '+(physicalRatio*100).toFixed(0)+'% (modeled)':'';
   if(!last)for(const [id] of metrics)$(id).textContent='—';
   if(simulation||hardwareYaw){const now=performance.now();if(now-lastYawPaint>=250){lastYawPaint=now;drawYawCharts();drawYawRover();}}
   draw();const paintNow=performance.now();if(paintNow-lastPlotPaint>=250){lastPlotPaint=paintNow;plot('angle',5,simulation?'Predicted lean (°)':'Virtual lean (°)');plot('travel',3,simulation||feedback==='ideal'||feedback==='emulation'?'Predicted travel (m)':'Encoder travel (m)');renderTrajectoryCharts();}
