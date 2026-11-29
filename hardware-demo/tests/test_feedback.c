@@ -651,7 +651,18 @@ int main(void) {
             assert(rover_odometry_update(&od,counts,.01f,.4064f,.03f,&DEMO_CONFIG));
             assert(demo_core_dual_feedback(&s,&od));
             c=command(&t,7,0);c.v[2]=11.1f;c.v[6]=3;c.v[7]=5;c.v[8]=8;
-            demo_core_receive(&s,&c,ms);demo_core_tick(&s,counts[0],ms,&t);
+            unsigned stage_before=s.course.stage;
+            if(friction && (ms%1000==0 || s.course.elapsed>=119.98f)){
+                double target=s.course_origin+(stage_before%2?rover_course_distance(stage_before):0);
+                printf("Friction course trace ms=%u stage=%u elapsed=%.3f dwell=%.3f p_error=%.5f v=%.5f lean_deg=%.4f rate_deg_s=%.4f heading_error_deg=%.4f yaw_rate_deg_s=%.4f phase=%.4f duration=%.4f yaw_limited=%d saturated=%d duty_L=%.4f duty_R=%.4f\n",
+                    ms,stage_before,s.course.elapsed,s.course.dwell,s.dynamics.x[0]-target,s.dynamics.x[1],s.dynamics.x[2]*57.2957795,s.dynamics.x[3]*57.2957795,(s.heading-s.heading_target)*57.2957795,s.yaw_rate*57.2957795,s.warp.phase,s.trajectory_duration_s,s.yaw_limited,s.virtual_cmd.saturated,s.cmd.duty[0],s.cmd.duty[1]);
+            }
+            demo_core_receive(&s,&c,ms);
+            if(s.mode!=7)printf("Course command fault ms=%u stage=%u fault=%u\n",ms,stage_before,s.fault);
+            else {
+                demo_core_tick(&s,counts[0],ms,&t);
+                if(s.mode!=7)printf("Course tick exit ms=%u stage=%u mode=%u fault=%u\n",ms,stage_before,s.mode,s.fault);
+            }
             for(unsigned j=0;j<2;j++)assert(isfinite(s.cmd.duty[j]) && fabsf(s.cmd.duty[j])<=DEMO_CONFIG.max_duty+1e-5f);
         }
         bool completed=s.mode==7 && s.course.stage==6 && fabs(od.position-13)<=.10 && fabs(od.heading+3.141592653589793)<=.10;
