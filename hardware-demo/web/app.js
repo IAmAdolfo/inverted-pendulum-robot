@@ -29,7 +29,7 @@ for(const [heading,groupIds] of metricGroups){
 }
 let port=null,reader=null,writer=null,reading=null,parser=new Parser(),last=null,config=null,lastAt=0;
 let hardwareTrajectory={mode:0,distance:5,duration:8};
-let fallVisual=null;
+let fallVisual=null, interruption=null;
 let feedback='encoder',boardState=null,trajectoryFrame=null,electricalFrame=null,viewState=null,encoderDiagnostic=null,priorHardwareSpeed=null;
 // Pure diagnostic reconstruction from existing board telemetry; never feeds motor control.
 function reconstructEncoderSample(previous,current){
@@ -117,11 +117,12 @@ async function send(){
   pending=command();if(writing||!writer||!pending)return;
   writing=true;
   try{while(pending&&writer){const packet=pending;pending=null;await writer.write(packet);}}
-  catch(e){mode=0;pending=null;say('Serial write failed: '+e.message);}
+  catch(e){if(mode&&!interruption)interruption={message:'Serial write failed: '+e.message,boardMs:last?.ms,elapsed};mode=0;pending=null;say('Serial write failed: '+e.message);}
   finally{writing=false;}
 }
 function stop(message='Stopped. Encoder monitoring continues.'){
   if(simulation){void simAction({action:'pause'}).catch(e=>say(e.message));return;}
+  if(mode && /fault|stale|gap|restart|disarmed|acknowledge/i.test(message) && !interruption)interruption={message,boardMs:last?.ms,elapsed};
   mode=0;force=0;forceUntil=0;jog=0;boardArmed=false;say(message);void send();
 }
 function reset(){
@@ -129,7 +130,7 @@ function reset(){
   const lean=finiteInput('initial',-Infinity,Infinity);battery=finiteInput('battery',10,12.7);
   if(config&&config.v[6]>0&&Math.abs(lean/rad)>=config.v[6])throw Error('Initial lean exceeds the compiled tilt limit');
   clearHardwareCourse();
-  stop();fallVisual=null;viewState=null;boardState=null;electricalFrame=null;origin=last?last.v[0]:0;pendulum.reset(lean);history=[];sideHistory=[];trackingHistory=[];elapsed=0;clearTrajectory();priorHardwareSpeed=null;
+  stop();fallVisual=null;interruption=null;viewState=null;boardState=null;electricalFrame=null;origin=last?last.v[0]:0;pendulum.reset(lean);history=[];sideHistory=[];trackingHistory=[];elapsed=0;clearTrajectory();priorHardwareSpeed=null;
   say('Reset. Travel origin is the current encoder position.');
 }
 function ready(){
@@ -137,7 +138,7 @@ function ready(){
   if(!(last.flags&2))throw Error('Monitor-only firmware. Follow README before enabling the motor setting.');
   if(!$('reviewed').checked)throw Error('Complete the motor commissioning checks first');
   if(mode||last.flags&1)throw Error('Stop the motor first');
-  if(fallVisual)throw Error('Reset the failed experiment before running again');
+  if(fallVisual||interruption)throw Error('Reset the interrupted or failed experiment before running again');
   if(last.flags>>>8)throw Error('Clear the board fault before starting');
 }
 function simSetup(action){return {action,course_enabled:$('courseEnabled').checked,initial:finiteInput('initial',-Infinity,Infinity),battery:finiteInput('battery',8,12.7),trajectory:{enabled:$('trajectoryEnabled').checked,time_warp_enabled:$('trajectoryEnabled').checked&&$('trajectoryTimeWarp').checked,distance_m:finiteInput('trajectoryDistance',-20,20),duration_s:finiteInput('trajectoryDuration',1,120)},yaw:{wheelbase_m:finiteInput('wheelbaseM',.15,.8),tire_mu:finiteInput('tireMu',.05,1.5),inertia_scale:finiteInput('yawInertiaScale',.25,3),damping_scale:finiteInput('yawDampingScale',.25,3),scrub_scale:finiteInput('yawScrubScale',.25,3),enabled:$('yawEnabled').checked,target_deg:finiteInput('yawTarget',-180,180),duration_s:finiteInput('yawDuration',2,60)}};}
@@ -425,12 +426,13 @@ function draw(){
   for(const offset of [-24,24]){const wx=x+offset,wy=ground-r;node('circle',{cx:wx,cy:wy,r,fill:'var(--bg)',stroke:'var(--fg)'});for(let i=0;i<3;i++){const a=p/radius+i*Math.PI/3;line(wx-r*Math.sin(a),wy-r*Math.cos(a),wx+r*Math.sin(a),wy+r*Math.cos(a),{stroke:'var(--fg)'});}}
   const rod=geometry?.rod_length_m??1;
   const tx=x+Math.sin(theta)*scale*rod,ty=py-Math.cos(theta)*scale*rod;
-  const failed=!!fallVisual&&!simulation,rodColor=failed?'var(--danger)':'var(--accent)';
+  const failed=!!(fallVisual||interruption)&&!simulation,rodColor=failed?'var(--danger)':'var(--accent)';
   line(x,py,tx,ty,{stroke:rodColor,'stroke-width':5,'stroke-linecap':'round'});node('circle',{cx:tx,cy:ty,r:8,fill:rodColor});
   node('text',{x:tx+(theta>=0?14:-14),y:ty+4,'text-anchor':theta>=0?'start':'end',fill:'var(--fg)','font-size':11},(theta*180/Math.PI).toFixed(1)+'°');
   const f=controllerActive()&&pendulum.time<forceUntil?force:0;
   if(f){const dx=Math.sign(f)*Math.min(65,15+Math.abs(f)*6);line(tx-dx,ty,tx,ty,{stroke:'var(--danger)','stroke-width':2});node('text',{x:tx-dx,y:ty-12,class:'view-label'},f.toFixed(1)+' N');}
-  if(failed)node('text',{x:10,y:36,fill:rodColor,'font-size':12,'font-weight':700},last?.flags&1?'FAILURE — SLOWING DOWN':'FAILURE — STOPPED · reset required');
+  if(interruption&&!simulation)node('text',{x:10,y:52,fill:rodColor,'font-size':12,'font-weight':700},'INTERRUPTED — last state, not live balance');
+  if(fallVisual&&!simulation)node('text',{x:10,y:36,fill:rodColor,'font-size':12,'font-weight':700},last?.flags&1?'FAILURE — SLOWING DOWN':'FAILURE — STOPPED · reset required');
   node('text',{x:10,y:20,class:'view-label'},simulation?'Predicted travel + lean · no hardware output':last?(feedback==='ideal'?'Ideal state · physical motor output · encoder shown separately':feedback==='emulation'?'Virtual loaded rover · real encoder tracks wheel motion':'Travel follows encoder · virtual pendulum'):'Waiting for STM32 telemetry');
 }
 function plot(id,col,title){
@@ -446,11 +448,11 @@ function plot(id,col,title){
 function render(){
   const age=performance.now()-lastAt,fresh=last&&age<100;
   if(!simulation&&mode&&!fresh)stop('Encoder telemetry stale: motor stopped.');
-  $('status').textContent=!port?'Not connected':!last?'Waiting for firmware':!fresh?'Telemetry stale':mode===5?'Motor slowing':controllerActive()?'Controller running':mode===2?'Motor pulse':last.flags&2?'Motor stopped':'Encoder monitor · output locked';
+  $('status').textContent=interruption&&!simulation?'Experiment interrupted · reset required':!port?'Not connected':!last?'Waiting for firmware':!fresh?'Telemetry stale':mode===5?'Motor slowing':controllerActive()?'Controller running':mode===2?'Motor pulse':last.flags&2?'Motor stopped':'Encoder monitor · output locked';
   $('age').textContent=last?`Sample age ${Math.round(age)} ms · ${parser.errors} discarded bytes`:'No encoder samples';
   $('connect').disabled=!!port||connecting||switching;
   $('sourceMode').disabled=connecting||disconnecting||switching;$('disconnect').disabled=!port;
-  const canRun=!switching&&!!fresh&&!!config&&!!(last.flags&2)&&$('reviewed').checked&&!mode&&!(last.flags&1)&&!(last.flags>>>8);
+  const canRun=!interruption&&!switching&&!!fresh&&!!config&&!!(last.flags&2)&&$('reviewed').checked&&!mode&&!(last.flags&1)&&!(last.flags>>>8);
   $('run').disabled=!canRun || (config.flags&3)!==3;
   if(!simulation){const reason=switching?'Switching mode':!fresh?'Waiting for fresh telemetry':!config?'Waiting for firmware configuration':!(last.flags&2)?'Firmware output locked':!$('reviewed').checked?'Confirm safety review':last.flags>>>8?(faults[last.flags>>>8]||'Board fault '+(last.flags>>>8)):mode||(last.flags&1)?'Motor already active':(config.flags&3)!==3?'Commissioning-only firmware':'Ready to run';$('run').title=reason;if($('run').disabled)$('age').textContent+=' · Run blocked: '+reason;}
   if(!simulation){
