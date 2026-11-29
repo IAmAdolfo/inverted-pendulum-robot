@@ -391,13 +391,20 @@ int main(void) {
     assert(state.flags==7 && isfinite(state.v[7]) && isfinite(state.v[8]));
     /* A stale independent prediction must be discarded, not drive motion.
        Frozen encoder/nonzero lean failure is exercised separately below. */
+    /* arm() initializes one degree of lean, so compare against an
+       identical uncorrupted controller rather than requiring zero PWM. */
+    DemoCore clean=s;
+    DemoFrame clean_t=t;
     s.target_dynamics.x[0]=1.0f;
     c=command(&t,7,0);
     demo_core_receive(&s,&c,40);
+    demo_core_receive(&clean,&c,40);
     demo_core_tick(&s,0,40,&t);
+    demo_core_tick(&clean,0,40,&clean_t);
     assert(s.mode==7 && s.fault==0);
-    assert(fabsf(s.target_dynamics.x[0]-s.dynamics.x[0])<.001f);
-    assert(fabsf(s.applied)<.001f);
+    assert(clean.mode==s.mode && clean.fault==s.fault);
+    assert(fabsf(s.target_dynamics.x[0]-clean.target_dynamics.x[0])<1e-6f);
+    assert(fabsf(s.applied-clean.applied)<1e-6f);
     c=command(&t,0,0);demo_core_receive(&s,&c,50);
     assert(s.mode==0 && s.applied==0);
     /* Mode 7 regression: with disconnected motor power, stationary encoder
