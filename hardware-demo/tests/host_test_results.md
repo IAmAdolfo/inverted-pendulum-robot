@@ -34,3 +34,12 @@ subprocess.CalledProcessError: host-test.cmd returned non-zero exit status 2.
 - Dual odometry PASS; precision grid PASS (4375 cases, peak absolute difference 2.76993293e-06).
 - MSVC C4244 warning in shared/rover_dynamics.c:62 (double to float).
 - Next: investigate near-zero friction/settling; preserve current limits and acceptance criteria. Physical board validation pending.
+
+
+## Controller regression candidate — b739b10
+
+- Changes: restore raw motor velocity feedback and undamped pitch correction (09a401f), then fade corrective acceleration feedforward below 0.15 m/s (b739b10).
+- Acceptance: preserve ideal recovery/course performance; improve friction recovery and first-waypoint settling; retain current and fault limits.
+- Host regression: **PENDING — not executed or reported yet.**
+- Hardware validation: pending host regression review.
+- Previous reported baseline: ideal recovery 10/14, friction recovery 2/14, ideal course PASS, friction course FAIL at 120 s, peak estimated friction-course current 1.353 A.
