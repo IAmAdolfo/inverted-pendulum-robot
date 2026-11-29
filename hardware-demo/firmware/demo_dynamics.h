@@ -61,13 +61,33 @@ static inline bool demo_dynamics_step_dual(DemoDynamics *d,bool ideal,float meas
             if(!isfinite(d->x[i]))return false;
         }
         if(fabsf(d->x[2])>=ROVER_BALANCE_FAILED_RAD) {
-            d->x[2]=copysignf(ROVER_BALANCE_FAILED_RAD,d->x[2]);d->x[3]=0;
-            return false; /* Freeze the failed experiment; not a contact model. */
+            d->x[2]=copysignf(ROVER_BALANCE_FAILED_RAD,d->x[2]);/* Preserve angular velocity for post-failure visualization. */
+            return false; /* Controller must stop balancing. */
         }
         if(DEMO_CONFIG.max_angle_rad>0 && fabsf(d->x[2])>=DEMO_CONFIG.max_angle_rad)return false;
     }
     if(ideal) {float a[4];demo_rhs(d->x,duty,battery,push,true,0,a,dual,rate);d->acceleration=a[1];}
     d->time+=dt;return true;
+}
+/* Visualization only: latched failure cannot rearm control. Assume horizontal
+ * contact at 90 degrees; this is not a physical contact-force model. */
+static inline void demo_dynamics_fall(DemoDynamics *d,float p,float v,float dt) {
+    if(!isfinite(dt)||dt<=0||dt>.1f||!isfinite(p)||!isfinite(v))return;
+    float a=(v-d->previous_velocity)/dt;
+    d->previous_velocity=v;d->acceleration=a;d->x[0]=p;d->x[1]=v;
+    const float floor_angle=1.57079632679f;
+    if(fabsf(d->x[2])<floor_angle){
+        unsigned n=(unsigned)ceilf(dt/.0005f);float h=dt/n;
+        for(unsigned k=0;k<n;k++){
+            float rhs[4];
+            demo_rhs(d->x,0,0,0,false,a,rhs,0,0);
+            d->x[3]+=h*rhs[3];d->x[2]+=h*d->x[3];
+            if(fabsf(d->x[2])>=floor_angle){
+                d->x[2]=copysignf(floor_angle,d->x[2]);d->x[3]=0;break;
+            }
+        }
+    }
+    d->time+=dt;
 }
 static inline bool demo_dynamics_step(DemoDynamics *d,bool ideal,float p,float v,float duty,float battery,float push,float dt) {
     return demo_dynamics_step_dual(d,ideal,p,v,duty,battery,push,dt,0,0);
