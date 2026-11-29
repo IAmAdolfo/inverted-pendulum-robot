@@ -430,7 +430,7 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
             if(s->mode==7)trajectory_state=(RoverState){s->target_dynamics.x[0],s->target_dynamics.x[1],s->target_dynamics.x[2],s->target_dynamics.x[3]};
             if(!course_step(s,&trajectory_state,dt)||!trajectory_step(s,&trajectory_state,dt,&ref))demo_core_stop(s,4);
             else {
-            demo_mode_c_reference(s,&ref,&trajectory_state,dt);
+            demo_mode_c_reference(s,&ref,&x,dt);
             float physical_w[2]={(s->dual_feedback?s->odometry.velocity[0]:s->enc.velocity_m_s)/DEMO_CONFIG.radius_m,(s->dual_feedback?s->odometry.velocity[1]:s->enc.velocity_m_s)/DEMO_CONFIG.radius_m};
             RoverStatus status;
             if(ideal || s->mode==7) {
@@ -440,8 +440,9 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
                         s->target_dynamics.x[2],s->target_dynamics.x[3]};
                 }
                 float virtual_w[2]={(float)(target_x.v-s->yaw_rate*.4064/2)/DEMO_CONFIG.radius_m,(float)(target_x.v+s->yaw_rate*.4064/2)/DEMO_CONFIG.radius_m};
-                status=rover_step(&DEMO_CONFIG,&target_x,&ref,virtual_w,s->battery,dt,&s->virtual_cmd);
-                if(status==ROVER_OK && (ideal||s->mode==7))status=yaw_step(s,&target_x,dt);
+                /* Loaded force allocation uses observed pitch and encoder wheel speed. The ideal plant remains a motion reference. */
+                status=rover_step(&DEMO_CONFIG,&x,&ref,s->mode==7?physical_w:virtual_w,s->battery,dt,&s->virtual_cmd);
+                if(status==ROVER_OK && (ideal||s->mode==7))status=yaw_step(s,&x,dt);
                 if(status==ROVER_OK) {
                     for(unsigned j=0;j<2;j++)s->virtual_duty[j]=s->virtual_cmd.duty[j];
                     s->virtual_applied=s->virtual_cmd.duty[0];
