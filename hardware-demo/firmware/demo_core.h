@@ -36,6 +36,9 @@ typedef struct {
     float side_origin[2], side_integral[2], side_error_s[2];
     float pitch_velocity_correction;
     float tracking_integral, tracking_error_s, tracking_target_m_s;
+    float requested_duty[2]; /* pre-limit physical tracking request */
+    uint32_t last_command_ms, max_command_gap_ms, watchdog_events, first_fault;
+    bool command_seen;
     float modeled_current_sq[2]; /* EMA of modeled winding current squared, not temperature */
     float tracking_pos_error_m, tracking_speed_error_m_s;
     unsigned jog_side;
