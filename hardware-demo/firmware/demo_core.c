@@ -141,10 +141,11 @@ void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
     if((f->flags!=1&&f->flags!=2&&f->flags!=3&&f->flags!=4&&f->flags!=5&&f->flags!=7)||s->seq-f->seq>5u||now-f->ms>DEMO_TIMEOUT_MS)return;
     if(s->have_reply && (f->seq-s->accepted_seq==0 || f->seq-s->accepted_seq>=0x80000000u))return;
     s->have_reply=true;s->accepted_seq=f->seq;s->echo_ms=f->ms;
-    for(unsigned i=0;i<9;i++)if(!isfinite(f->v[i])) { demo_core_stop(s,4);return; }
+    for(unsigned i=0;i<10;i++)if(!isfinite(f->v[i])) { demo_core_stop(s,4);return; }
     if((DEMO_CONFIG.max_angle_rad>0 && fabsf(f->v[0])>DEMO_CONFIG.max_angle_rad) || fabsf(f->v[1])>20 ||
        f->v[2]<DEMO_CONFIG.battery_min_V || f->v[2]>DEMO_CONFIG.battery_max_V ||
        (f->flags<=2 && fabsf(f->v[3]-s->enc.position_m)>2) || fabsf(f->v[4])>DEMO_JOG_DUTY+0.000001f || fabsf(f->v[5])>20 || (f->flags>=3 && f->flags!=5 && (f->v[6]<0 || f->v[6]>3 || floorf(f->v[6])!=f->v[6] || fabsf(f->v[7])>20 || (f->v[6]!=0 && (f->v[8]<1 || f->v[8]>120))))) { demo_core_stop(s,4);return; }
+    if(f->flags==7 && f->v[9]!=0.0f && f->v[9]!=1.0f){demo_core_stop(s,4);return;}
     if(f->flags==2 && (f->v[6]!=0 && f->v[6]!=1)){demo_core_stop(s,4);return;}
     if(s->mode==2 && f->flags==2 && s->jog_side!=(unsigned)f->v[6]){demo_core_stop(s,4);return;}
     if(f->flags!=3 && f->flags!=7 && f->v[6]==3 && f->flags!=5){demo_core_stop(s,4);return;}
