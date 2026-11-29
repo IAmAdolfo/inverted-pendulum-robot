@@ -8,8 +8,14 @@ import atexit
 # Persist every host regression result, including failed assertions.
 records=[]
 def recorded_run(args, *, cwd, check=True):
-    result=subprocess.run(args,cwd=cwd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,errors='replace')
-    print(result.stdout,end='',flush=True)
+    chunks=[]
+    log_line('Command: '+' '.join(str(a) for a in args)+'\n')
+    with subprocess.Popen(args,cwd=cwd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,errors='replace',bufsize=1) as proc:
+        for line in proc.stdout:
+            chunks.append(line)
+            log_line(line)
+        result=subprocess.CompletedProcess(args,proc.wait(),''.join(chunks))
+    log_line(f'Exit code: {result.returncode}\n')
     records.append(dict(command=[str(a) for a in args],returncode=result.returncode,output=result.stdout))
     (BUILD/'host_regression.json').write_text(json.dumps(dict(timestamp=datetime.now(timezone.utc).isoformat(),steps=records),indent=2),encoding='utf-8')
     if check: result.check_returncode()
@@ -23,17 +29,20 @@ started=datetime.now(timezone.utc).isoformat()
 head=subprocess.run(['git','rev-parse','HEAD'],cwd=ROOT,capture_output=True,text=True).stdout.strip() or 'unknown'
 completed=False
 
-def save_report():
+def log_line(line):
     with REPORT.open('a',encoding='utf-8') as f:
-        f.write(f'\n=== Host regression {started} | HEAD {head} | completed={completed} ===\n')
-        for step in records:
-            f.write('Command: '+' '.join(step['command'])+'\nExit code: '+str(step['returncode'])+'\n'+step['output']+'\n')
-    print(f'Host results saved to {REPORT}',flush=True)
+        f.write(line)
+    print(line,end='',flush=True)
 
+def save_report():
+    log_line(f'\n=== Host regression completed={completed} ===\n')
+
+log_line(f'\n=== Host regression {started} | HEAD {head} ===\n')
+print(f'Writing live results to {REPORT}',flush=True)
 atexit.register(save_report)
 setup=Path(r'C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat')
 for enabled, scope, feedback, embedded in [(e,s,f,p) for p in (0,1) for e,s,f in ((0,0,0),(1,0,0),(1,1,0),(1,0,1),(0,0,2))]:
-    print(f'Host regression: enabled={enabled} scope={scope} feedback={feedback} embedded_precision={embedded}',flush=True)
+    log_line(f'Host regression: enabled={enabled} scope={scope} feedback={feedback} embedded_precision={embedded}\n')
     precision='/DSTM32G431xx' if embedded else ''
     test_source='test_odometry.c' if feedback==2 else 'test_feedback.c' if feedback else 'test_scope.c' if scope else 'test_core.c'
     exe=BUILD/f'core_test_{enabled}_{scope}_{feedback}_{embedded}.exe'
