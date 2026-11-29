@@ -1,0 +1,26 @@
+# Host test results
+
+Append-only record of reported local host tests. Do not mark unexecuted tests as passing.
+
+## 2026-11-29 — controller optimization
+
+- Command: `py -3 hardware-demo/tests/run_host_tests.py`
+- Diagnostic runner commit: `8da57f11eeef6fc9c4492f2b79d3aa7fd4ec1c10` (exact local HEAD not independently verified).
+- Result: FAIL — compilation, first configuration (`enabled=0 scope=0 feedback=0 embedded_precision=0`).
+- Compiler: MSVC; exit status 2.
+- Reported errors:
+
+```text
+demo_core.c(157): error C2039: 'jog_profile': is not a member of 'DemoCore'
+demo_core.c(179): error C2039: 'jog_profile': is not a member of 'DemoCore'
+demo_core.c(425): error C2039: 'jog_profile': is not a member of 'DemoCore'
+demo_core.c(426): error C2039: 'jog_profile': is not a member of 'DemoCore'
+demo_core.h(21): note: see declaration of 'DemoCore'
+subprocess.CalledProcessError: host-test.cmd returned non-zero exit status 2.
+```
+
+- Root cause: missing `jog_profile` member in `DemoCore`.
+- Fix: commit `1636ff89440dabf8d7e1e2a15473324d684f723b` declares `unsigned jog_side, jog_profile;`.
+- Retest: PENDING. No subsequent configurations or runtime assertions were executed in the reported run.
+- Detailed local diagnostic output: `hardware-demo/build/host_regression.json`.
+- Remaining: full host regression, dashboard/protocol audit, controller tuning, stationary recovery, turning displacement, final trajectory validation.
