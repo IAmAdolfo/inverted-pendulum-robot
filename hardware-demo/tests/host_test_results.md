@@ -65,3 +65,10 @@ subprocess.CalledProcessError: host-test.cmd returned non-zero exit status 2.
 - Friction recovery at -1 deg, 12 V: FAIL; final-five-second maxima lean 1.6987 deg, rate 6.6291 deg/s, position 0.0873 m, speed 0.2610 m/s; 20 reversals per side.
 - Previous comparable case: 1.1635 deg, 3.9022 deg/s, 0.0848 m, 0.1913 m/s; 7 reversals per side.
 - Decision: reject persistent high-gain integral; do not flash. Restore bounded leaky integral and evaluate damping separately.
+
+## Verified regression — 1213e8988a16bd02e0bbb0b37b3dfce2a000237d
+
+- Log timestamp: 2026-11-29T22:01:43.803367+00:00.
+- Friction course FAIL at 120 s, fault 4, final 5.078 m, peak estimated current 1.347 A, dwell zero; final heading error -4.3411 deg.
+- Previous 045609d course FAIL at 4.915 m, 1.352 A. No demonstrated settling improvement; endpoint error alone is not a pass.
+- Protocol, scope and odometry checks passed. Hardware deployment remains pending.
