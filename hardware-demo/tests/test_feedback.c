@@ -91,7 +91,21 @@ static void dual_balance_regression(void){
 }
 /* Independent first-order unloaded motor surrogate. Diagnostic only:
  * mechanical time constant is not yet measured on the bench. */
-static void motor_surrogate(void){
+/* Provisional voltage-equivalent stiction model, not a fitted steady-state plant.
+ * Breakaway bracket from 200 ms pulses; running friction is a sensitivity assumption. */
+static double friction_motor_step(double w,double volts,unsigned side){
+    const double breakaway[2][2]={{.74,.76},{.72,.70}};
+    unsigned direction=volts<0;
+    double threshold=breakaway[side][direction];
+    double k=DEMO_CONFIG.ke_V_s_rad+DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.viscous_Nm_s_rad/DEMO_CONFIG.kt_Nm_A;
+    if(fabs(w)<.02 && fabs(volts)<threshold)return 0;
+    double friction=.65*threshold;
+    double effective=volts-copysign(friction,fabs(w)>=.02?w:volts);
+    double next=w+(effective/k-w)*(1-exp(-.01/.08));
+    if(w*next<0 && fabs(volts)<threshold)return 0;
+    return next;
+}
+static void motor_surrogate(bool friction){
  for(int supply=0;supply<2;supply++){
  const float battery=supply?11.1f:12.f;
  const int angles[]={-10,-5,-1,0,1,5,10};
@@ -111,7 +125,7 @@ static void motor_surrogate(void){
     double duty=fmax(-DEMO_CONFIG.max_duty,fmin(DEMO_CONFIG.max_duty,s.cmd.duty[j]));
     double current=(battery*duty-DEMO_CONFIG.ke_V_s_rad*w[j])/DEMO_CONFIG.resistance_ohm;
     double steady=battery*duty/(DEMO_CONFIG.ke_V_s_rad+DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.viscous_Nm_s_rad/DEMO_CONFIG.kt_Nm_A);
-    w[j]+=(steady-w[j])*(1-exp(-.01/.08));
+    if(friction)w[j]=friction_motor_step(w[j],battery*duty,j);else w[j]+=(steady-w[j])*(1-exp(-.01/.08));
     position[j]+=.01*w[j];
     int64_t ticks=(int64_t)llround(position[j]*DEMO_CONFIG.counts_per_rev/6.283185307179586);
     counts[j]=(uint32_t)ticks & arr[j];
@@ -130,7 +144,7 @@ static void motor_surrogate(void){
    for(unsigned j=0;j<2;j++){assert(isfinite(s.modeled_current_sq[j]) && s.modeled_current_sq[j]>=0);assert(fabsf(s.cmd.duty[j])<=DEMO_CONFIG.max_duty+1e-5f);}
    if(ms%100==0 && angle!=0 && ms<=1000)printf("Motor trace ms=%u speed=%g target=%g duty=%g error=%g mode=%u\n",ms,od.speed,s.target_dynamics.x[1],s.cmd.duty[0],s.tracking_speed_error_m_s,s.mode);
   }
-  printf("Motor surrogate battery=%.1f angle=%d elapsed_ms=%u mode=%u fault=%u observed_deg=%.3f target_deg=%.3f peak_A=%.3f peak_duty=%.3f\n",battery,angle,ms-30,s.mode,s.fault,s.dynamics.x[2]*57.2957795,s.target_dynamics.x[2]*57.2957795,peak_current,peak_duty);
+  printf("Motor surrogate friction=%d battery=%.1f angle=%d elapsed_ms=%u mode=%u fault=%u observed_deg=%.3f target_deg=%.3f peak_A=%.3f peak_duty=%.3f\n",friction,battery,angle,ms-30,s.mode,s.fault,s.dynamics.x[2]*57.2957795,s.target_dynamics.x[2]*57.2957795,peak_current,peak_duty);
   if(s.fault==26)printf("Tracking failure: position_error_m=%g speed_error_m_s=%g correction_m_s=%g left_error_s=%g right_error_s=%g\n",s.tracking_pos_error_m,s.tracking_speed_error_m_s,s.pitch_velocity_correction,s.side_error_s[0],s.side_error_s[1]);
   bool recovered=s.mode==7 && ms>30020 && final_peak_lean<.00872665 && fabs(s.target_dynamics.x[2])<.00872665;
   printf("Motor recovery acceptance: %s (30 s, final-five-second lean < 0.5 deg)\n",recovered?"PASS":"FAIL");
@@ -139,8 +153,9 @@ static void motor_surrogate(void){
   printf("Five-second settling: %s lean_deg=%.4f rate_deg_s=%.4f position_m=%.4f speed_m_s=%.4f\n",settled?"PASS":"FAIL",final_peak_lean*57.2957795,final_peak_rate*57.2957795,final_peak_position,final_peak_speed);
   fflush(stdout);
   /* Enforce the demonstrated recovery envelope; +/-10 degrees remains a release blocker. */
-  if(abs(angle)<=5)assert(settled);
-  else if(!settled){assert(s.mode==5 && s.fault==25);}
+  if(!friction){if(abs(angle)<=5)assert(settled);
+  else if(!settled){assert(s.mode==5 && s.fault==25);}}
+  /* Friction cases are diagnostic until calibrated; retain safety checks. */
   c=command(&t,0,0);c.v[2]=battery;demo_core_receive(&s,&c,ms);assert(s.mode==0 && s.cmd.duty[0]==0 && s.cmd.duty[1]==0);
  }
 }
@@ -187,7 +202,8 @@ static void frozen_encoder_regression(void){
 int main(void) {
     frozen_encoder_regression();
     dynamics_consistency();
-    motor_surrogate();
+    motor_surrogate(false);
+    motor_surrogate(true);
     commissioning_transitions();
     dual_balance_regression();
     DemoCore s;DemoFrame t,c,state,cfg;
