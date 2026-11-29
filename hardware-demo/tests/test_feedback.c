@@ -131,6 +131,7 @@ static void motor_surrogate(void){
    if(ms%100==0 && angle!=0 && ms<=1000)printf("Motor trace ms=%u speed=%g target=%g duty=%g error=%g mode=%u\n",ms,od.speed,s.target_dynamics.x[1],s.cmd.duty[0],s.tracking_speed_error_m_s,s.mode);
   }
   printf("Motor surrogate battery=%.1f angle=%d elapsed_ms=%u mode=%u fault=%u observed_deg=%.3f target_deg=%.3f peak_A=%.3f peak_duty=%.3f\n",battery,angle,ms-30,s.mode,s.fault,s.dynamics.x[2]*57.2957795,s.target_dynamics.x[2]*57.2957795,peak_current,peak_duty);
+  if(s.fault==26)printf("Tracking failure: position_error_m=%g speed_error_m_s=%g correction_m_s=%g left_error_s=%g right_error_s=%g\n",s.tracking_pos_error_m,s.tracking_speed_error_m_s,s.pitch_velocity_correction,s.side_error_s[0],s.side_error_s[1]);
   bool recovered=s.mode==7 && ms>30020 && final_peak_lean<.00872665 && fabs(s.target_dynamics.x[2])<.00872665;
   printf("Motor recovery acceptance: %s (30 s, final-five-second lean < 0.5 deg)\n",recovered?"PASS":"FAIL");
   fflush(stdout);
