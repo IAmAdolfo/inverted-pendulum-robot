@@ -389,22 +389,17 @@ int main(void) {
     assert(fabsf(s.cmd.current_A[0])<=DEMO_CONFIG.model_current_limit_A+1e-4f);
     demo_core_state(&s,&state);
     assert(state.flags==7 && isfinite(state.v[7]) && isfinite(state.v[8]));
-    /* Out-of-range virtual tracking target must fault within 250 ms,
-       not silently pretend the physical motor followed it. */
-    s.target_dynamics.x[0]=1.0f; /* Mode 7 target is separate from measured state. */
-    for(unsigned ms=40;ms<=350 && s.mode==7;ms+=10) {
-        c=command(&t,7,.0174532925f);
-        demo_core_receive(&s,&c,ms);
-        demo_core_tick(&s,0,ms,&t);
-    }
-    assert(s.mode==5 && s.fault==26 && s.balance_failed && s.auto_stopping);
-    for(unsigned ms=s.tick+10;ms<=1000 && s.mode==5;ms+=10){
-        c=command(&t,7,.0174532925f);
-        demo_core_receive(&s,&c,ms);
-        demo_core_tick(&s,0,ms,&t);
-        assert(s.balance_failed && (t.flags&32));
-    }
-    assert(s.mode==0 && s.applied==0 && s.balance_failed);
+    /* A stale independent prediction must be discarded, not drive motion.
+       Frozen encoder/nonzero lean failure is exercised separately below. */
+    s.target_dynamics.x[0]=1.0f;
+    c=command(&t,7,0);
+    demo_core_receive(&s,&c,40);
+    demo_core_tick(&s,0,40,&t);
+    assert(s.mode==7 && s.fault==0);
+    assert(fabsf(s.target_dynamics.x[0]-s.dynamics.x[0])<.001f);
+    assert(fabsf(s.applied)<.001f);
+    c=command(&t,0,0);demo_core_receive(&s,&c,50);
+    assert(s.mode==0 && s.applied==0);
     /* Mode 7 regression: with disconnected motor power, stationary encoder
        feedback must NOT let the observed virtual pendulum balance itself.
        Loaded target may move independently, but observed position remains zero. */
