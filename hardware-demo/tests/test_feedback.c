@@ -138,7 +138,9 @@ static void motor_surrogate(void){
   bool settled=recovered && final_peak_rate<.03490659 && final_peak_position<.02 && final_peak_speed<.03;
   printf("Five-second settling: %s lean_deg=%.4f rate_deg_s=%.4f position_m=%.4f speed_m_s=%.4f\n",settled?"PASS":"FAIL",final_peak_lean*57.2957795,final_peak_rate*57.2957795,final_peak_position,final_peak_speed);
   fflush(stdout);
-  if(angle>=-1 && angle<=1)assert(settled);
+  /* Enforce the demonstrated recovery envelope; +/-10 degrees remains a release blocker. */
+  if(abs(angle)<=5)assert(settled);
+  else if(!settled){assert(s.mode==5 && s.fault==25);}
   c=command(&t,0,0);c.v[2]=battery;demo_core_receive(&s,&c,ms);assert(s.mode==0 && s.cmd.duty[0]==0 && s.cmd.duty[1]==0);
  }
 }
@@ -616,6 +618,7 @@ int main(void) {
         bool completed=s.mode==7 && s.course.stage==6 && fabs(od.position-13)<=.10 && fabs(od.heading+3.141592653589793)<=.10;
         printf("Motor course acceptance: %s elapsed_ms=%u stage=%u fault=%u measured_p=%.3f measured_heading=%.3f peak_A=%.3f\n",completed?"PASS":"FAIL",ms-30,s.course.stage,s.fault,od.position,od.heading,peak);
         fflush(stdout);
+        assert(completed);
         c=command(&t,0,0);c.v[2]=11.1f;demo_core_receive(&s,&c,ms);
         assert(s.mode==0 && s.cmd.duty[0]==0 && s.cmd.duty[1]==0);
     }
