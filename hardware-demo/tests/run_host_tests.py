@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 from datetime import datetime, timezone
 import json
+import atexit
 
 # Persist every host regression result, including failed assertions.
 records=[]
@@ -17,6 +18,19 @@ def recorded_run(args, *, cwd, check=True):
 ROOT=Path(__file__).resolve().parents[1]
 BUILD=ROOT/'build';BUILD.mkdir(exist_ok=True)
 FW=ROOT/'firmware';CONTROL=ROOT.parent/'shared'
+REPORT=ROOT.parent/'host_test_results.txt'
+started=datetime.now(timezone.utc).isoformat()
+head=subprocess.run(['git','rev-parse','HEAD'],cwd=ROOT,capture_output=True,text=True).stdout.strip() or 'unknown'
+completed=False
+
+def save_report():
+    with REPORT.open('a',encoding='utf-8') as f:
+        f.write(f'\n=== Host regression {started} | HEAD {head} | completed={completed} ===\n')
+        for step in records:
+            f.write('Command: '+' '.join(step['command'])+'\nExit code: '+str(step['returncode'])+'\n'+step['output']+'\n')
+    print(f'Host results saved to {REPORT}',flush=True)
+
+atexit.register(save_report)
 setup=Path(r'C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat')
 for enabled, scope, feedback, embedded in [(e,s,f,p) for p in (0,1) for e,s,f in ((0,0,0),(1,0,0),(1,1,0),(1,0,1),(0,0,2))]:
     print(f'Host regression: enabled={enabled} scope={scope} feedback={feedback} embedded_precision={embedded}',flush=True)
@@ -42,3 +56,5 @@ script.write_text(f'@echo off\ncall "{setup}" >nul\nif errorlevel 1 exit /b 1\n'
     f'cl /nologo /std:c11 /O2 /I"{CONTROL}" "{test}" desktop.obj embedded.obj /Fe:precision_test.exe\n')
 recorded_run(['cmd','/d','/c',str(script)],cwd=BUILD,check=True)
 recorded_run([str(BUILD/'precision_test.exe')],cwd=BUILD,check=True)
+
+completed=True
