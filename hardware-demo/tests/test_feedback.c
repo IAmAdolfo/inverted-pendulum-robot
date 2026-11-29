@@ -93,15 +93,22 @@ static void dual_balance_regression(void){
  * mechanical time constant is not yet measured on the bench. */
 /* Provisional voltage-equivalent stiction model, not a fitted steady-state plant.
  * Breakaway bracket from 200 ms pulses; running friction is a sensitivity assumption. */
+/* Unloaded commissioning 2026-11-29: 84 pulses at 11.1 V.
+ * Effective sustained-motion thresholds, two-point running fits, and
+ * apparent 63% rise times (includes breakaway and encoder filtering).
+ * Diagnostic model only; not a physical current measurement. */
 static double friction_motor_step(double w,double volts,unsigned side){
-    const double breakaway[2][2]={{.74,.76},{.72,.70}};
+    const double breakaway[2][2]={{.888,.777},{.888,.999}};
+    const double running[2][2]={{.580,.574},{.602,.613}};
+    const double gain[2][2]={{.137,.119},{.110,.153}};
+    const double tau[2][2]={{.090,.070},{.100,.170}};
     unsigned direction=volts<0;
+    unsigned motion=fabs(w)>=.02 ? (w<0) : direction;
     double threshold=breakaway[side][direction];
-    double k=DEMO_CONFIG.ke_V_s_rad+DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.viscous_Nm_s_rad/DEMO_CONFIG.kt_Nm_A;
     if(fabs(w)<.02 && fabs(volts)<threshold)return 0;
-    double friction=.65*threshold;
-    double effective=volts-copysign(friction,fabs(w)>=.02?w:volts);
-    double next=w+(effective/k-w)*(1-exp(-.01/.08));
+    double effective=volts-copysign(running[side][motion],fabs(w)>=.02?w:volts);
+    double steady=effective*gain[side][motion]/DEMO_CONFIG.radius_m;
+    double next=w+(steady-w)*(1-exp(-.01/tau[side][motion]));
     if(w*next<0 && fabs(volts)<threshold)return 0;
     return next;
 }
