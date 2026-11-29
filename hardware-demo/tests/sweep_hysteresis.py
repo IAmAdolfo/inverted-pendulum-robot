@@ -52,13 +52,13 @@ with tempfile.TemporaryDirectory(prefix='rover_hysteresis_') as tmp:
     d=Path(tmp); (d/'test_feedback.c').write_text(test)
     (d/'demo_core.h').write_text(replace(header,'    float side_origin[2],','    unsigned exp_moving[2], exp_quiet[2];\n    float side_origin[2],'))
     shared=['rover_control','rover_encoder','rover_odometry','rover_motor','rover_trajectory','rover_time_warp','rover_yaw','rover_dynamics']
-    for kp,weight,fade in [(2.,0.,0.)]+list(itertools.product((2.,8.,16.),(.5,1.),(0.,.15))):
+    for kp,weight,fade in itertools.product((.8,2.0),(0.,1.),(0.,1.)):
         c=source
-        if weight:
-            c=replace(c,'static RoverStatus emulation_output(',f'#define EXP_KP {kp}f\n#define EXP_WEIGHT {weight}f\n#define EXP_FADE {fade}f\n'+helper+'static RoverStatus emulation_output(')
-            c=replace(c,'memset(s->side_integral,0,sizeof(s->side_integral));','memset(s->exp_moving,0,sizeof(s->exp_moving));memset(s->exp_quiet,0,sizeof(s->exp_quiet));memset(s->side_integral,0,sizeof(s->side_integral));')
-            c=replace(c,'            s->requested_duty[j]=request;','            request=experimental_voltage(s,j,target,s->odometry.velocity[j],motor_ev,request*s->battery,integral)/s->battery;\n            s->requested_duty[j]=request;')
-            c=replace(c,'    const float measured_w=s->enc.velocity_m_s/DEMO_CONFIG.radius_m;','    v_request=experimental_voltage(s,0,target,physical_v,target-(.5f*s->enc.velocity_m_s+.5f*physical_v),v_request,integral);\n    const float measured_w=s->enc.velocity_m_s/DEMO_CONFIG.radius_m;')
+        c=replace(c,'0.8f*ep',f'{kp}f*ep')
+        c=replace(c,'0.8f*pos_error',f'{kp}f*pos_error')
+        c=replace(c,'1.0f*stationary_weight*correction',f'{weight}f*stationary_weight*correction')
+        if fade==0:
+            c=replace(c,'motion_weight*correction_accel','correction_accel')
         (d/'demo_core.c').write_text(c)
         exe=d/'sweep.exe'
         args=' '.join(f'"{CONTROL / (n+".c")}"' for n in shared)
@@ -67,7 +67,7 @@ with tempfile.TemporaryDirectory(prefix='rover_hysteresis_') as tmp:
         build=subprocess.run(['cmd','/d','/c',str(script)],cwd=d,capture_output=True,text=True)
         if build.returncode: raise RuntimeError(build.stdout+build.stderr)
         run=subprocess.run([str(exe)],cwd=d,capture_output=True,text=True)
-        out=ROOT/'build'/'hysteresis_runs';out.mkdir(parents=True,exist_ok=True)
+        out=ROOT/'build'/'stationary_comparison_runs';out.mkdir(parents=True,exist_ok=True)
         (out/f'kp{kp}_weight{weight}_fade{fade}.txt').write_text(run.stdout+run.stderr)
         m=re.findall(motor,run.stdout); st=re.findall(pattern,run.stdout); courses=re.findall(course_pattern,run.stdout)
         if run.returncode or len(m)!=28 or len(st)!=28 or len(courses)!=2:
@@ -83,11 +83,11 @@ with tempfile.TemporaryDirectory(prefix='rover_hysteresis_') as tmp:
                 balanced+=ok and float(lean)<.5
                 score+=max(float(lean)/.5,float(omega)/2,float(pos)/.02,float(speed)/.03) if ok else 100
         peak=max(peak,*(float(x[-1]) for x in courses))
-        row=dict(kp=kp,weight=weight,fade=fade,ideal_settled=ideal,friction_settled=settled,friction_balanced=balanced,ideal_course=courses[0][0],friction_course=courses[1][0],friction_stage=courses[1][2],friction_fault=courses[1][3],peak_A=peak,score=score)
+        row=dict(position_gain=kp,damping=weight,feedforward_fade=fade,ideal_settled=ideal,friction_settled=settled,friction_balanced=balanced,ideal_course=courses[0][0],friction_course=courses[1][0],friction_stage=courses[1][2],friction_fault=courses[1][3],peak_A=peak,score=score)
         rows.append(row);print(row,flush=True)
 if not rows: raise RuntimeError('No complete candidates')
 rows.sort(key=lambda r:(r['peak_A']>1.375,r['ideal_settled']<10,r['ideal_course']!='PASS',r['friction_course']!='PASS',-r['friction_settled'],-int(r['friction_stage']),r['score']))
-out=ROOT/'build'/'hysteresis_sweep.csv'
+out=ROOT/'build'/'stationary_comparison.csv'
 with out.open('w',newline='') as f:
     w=csv.DictWriter(f,fieldnames=list(rows[0]));w.writeheader();w.writerows(rows)
 print('Best candidates:',*rows[:5],sep='\n');print(out)
