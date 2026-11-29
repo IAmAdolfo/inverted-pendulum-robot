@@ -236,6 +236,11 @@ void demo_board_poll(void) {
         uint32_t telemetry_start=DWT->CYCCNT;
         const float left=output_side(0,core.mode==2 ? core.jog : (core.mode==7 || (core.mode==5 && core.stopping_source==7)) ? core.cmd.duty[0] : 0);
         const float right=output_side(1,core.mode==2 ? core.jog : (core.mode==7 || (core.mode==5 && core.stopping_source==7)) ? core.cmd.duty[1] : 0);
+        static float peak[2]={0,0};static unsigned previous_mode=0;static uint32_t missed_count=0;
+        if(core.mode && !previous_mode){peak[0]=peak[1]=0;missed_count=0;}
+        previous_mode=core.mode;if(demo_cycle_interval_ms>12u)missed_count++;
+        float actual[2]={left,right},amps[2],brake[2];
+        for(unsigned j=0;j<2;j++){float emf=DEMO_CONFIG.ke_V_s_rad*odometry.wheel[j].velocity_m_s/DEMO_CONFIG.radius_m;brake[j]=-emf/DEMO_CONFIG.resistance_ohm;amps[j]=actual[j]*core.battery/DEMO_CONFIG.resistance_ohm+brake[j];if(core.mode && fabsf(amps[j])>peak[j])peak[j]=fabsf(amps[j]);}
         state.v[4]=left; /* legacy telemetry reports left output only */
         (void)right; /* Actual applied command, including reversal blank. */
         /* At 230400 baud, transmit at most TWO 64-byte frames per
@@ -258,13 +263,16 @@ void demo_board_poll(void) {
                remain available while stopped or commissioning. */
             if((core.mode==3 || core.mode==4 || core.mode==7 || core.mode==5) && (slot==1u || slot==3u))demo_core_state(&core,&aux);
             else if(slot==2u)demo_core_trajectory(&core,&aux);
-            else if(slot==6u)demo_core_electrical(&core,&aux);
-            else if(slot==4u){memset(&aux,0,sizeof(aux));aux.type=8;aux.seq=core.seq;aux.ms=core.tick;aux.v[0]=demo_cycle_interval_ms;aux.v[1]=demo_cycle_compute_us;aux.v[2]=demo_cycle_peak_us;aux.v[3]=demo_cycle_missed_interval_ms;aux.v[4]=demo_tx_busy_skips;aux.v[5]=demo_odometry_peak_us;aux.v[6]=demo_core_peak_us;aux.v[7]=demo_telemetry_peak_us;aux.v[8]=demo_rx_peak_us;}
-            else if(slot==0u){memset(&aux,0,sizeof(aux));aux.type=9;aux.seq=core.seq;aux.ms=core.tick;aux.count=left_count;aux.flags=demo_right_encoder_raw;aux.v[0]=odometry.wheel[0].position_m;aux.v[1]=odometry.wheel[1].position_m;aux.v[2]=odometry.velocity[0];aux.v[3]=odometry.velocity[1];aux.v[4]=left;aux.v[5]=right;aux.v[6]=core.side_error_s[0];aux.v[7]=core.side_error_s[1];aux.v[8]=core.dual_feedback?1:0;}
+            else if(slot==6u && (core.seq/10u)%2u){memset(&aux,0,sizeof(aux));aux.type=13;aux.seq=core.seq;aux.ms=core.tick;aux.flags=core.mode;aux.v[0]=peak[0];aux.v[1]=peak[1];aux.v[2]=brake[0];aux.v[3]=brake[1];aux.v[4]=odometry.wheel[0].position_m-core.side_origin[0];aux.v[5]=odometry.wheel[1].position_m-core.side_origin[1];aux.v[6]=core.modeled_current_sq[0];aux.v[7]=core.modeled_current_sq[1];aux.v[8]=DEMO_CONFIG.model_current_limit_A;aux.v[9]=core.watchdog_events;}
+            else if(slot==6u){demo_core_electrical(&core,&aux);aux.v[6]=core.requested_duty[0];aux.v[7]=core.requested_duty[1];aux.v[8]=core.cmd.current_A[0];aux.v[9]=core.cmd.current_A[1];aux.flags|=256u; if(core.mode==7)aux.flags|=512u;}
+            else if(slot==4u){memset(&aux,0,sizeof(aux));aux.type=8;aux.seq=core.seq;aux.ms=core.tick;aux.v[0]=demo_cycle_interval_ms;aux.v[1]=demo_cycle_compute_us;aux.v[2]=demo_cycle_peak_us;aux.v[3]=demo_cycle_missed_interval_ms;aux.v[4]=demo_tx_busy_skips;aux.v[5]=demo_odometry_peak_us;aux.v[6]=demo_core_peak_us;aux.v[7]=demo_telemetry_peak_us;aux.v[8]=demo_rx_peak_us;aux.v[9]=core.max_command_gap_ms;aux.flags=core.first_fault;aux.count=missed_count; /* watchdog count in type 9 */}
+            else if(slot==0u){memset(&aux,0,sizeof(aux));aux.type=9;aux.seq=core.seq;aux.ms=core.tick;aux.count=left_count;aux.flags=demo_right_encoder_raw;aux.v[0]=odometry.wheel[0].position_m;aux.v[1]=odometry.wheel[1].position_m;aux.v[2]=odometry.velocity[0];aux.v[3]=odometry.velocity[1];aux.v[4]=left;aux.v[5]=right;aux.v[6]=core.side_error_s[0];aux.v[7]=core.side_error_s[1];aux.v[8]=core.dual_feedback?1:0;aux.v[9]=core.watchdog_events;}
             else if(slot==1u){memset(&aux,0,sizeof(aux));aux.type=10;aux.seq=core.seq;aux.ms=core.tick;aux.flags=gpio_previous&3u;aux.v[0]=(float)gpio_edges[0];aux.v[1]=(float)gpio_edges[1];aux.v[2]=(float)((GPIOA->MODER>>12)&15u);aux.v[3]=(float)((GPIOA->AFR[0]>>24)&255u);aux.v[4]=(float)TIM3->SMCR;aux.v[5]=(float)TIM3->CCMR1;aux.v[6]=(float)TIM3->CCER;aux.v[7]=(float)TIM3->CR1;aux.v[8]=(float)TIM3->ARR;}
             else if(slot==3u){memset(&aux,0,sizeof(aux));aux.type=11;aux.seq=core.seq;aux.ms=core.tick;aux.flags=(gpio_previous>>2)&3u;aux.v[0]=(float)gpio_edges[2];aux.v[1]=(float)gpio_edges[3];aux.v[2]=(float)(GPIOA->MODER&15u);aux.v[3]=(float)(GPIOA->AFR[0]&255u);aux.v[4]=(float)enc->Instance->SMCR;aux.v[5]=(float)enc->Instance->CCMR1;aux.v[6]=(float)enc->Instance->CCER;aux.v[7]=(float)enc->Instance->CR1;aux.v[8]=(float)enc->Instance->ARR;}
             else if(slot==5u){memset(&aux,0,sizeof(aux));aux.type=12;aux.seq=core.seq;aux.ms=core.tick;aux.v[0]=core.modeled_current_sq[0];aux.v[1]=core.modeled_current_sq[1];aux.v[2]=core.tracking_target_m_s;aux.v[3]=core.tracking_speed_error_m_s;aux.v[4]=core.tracking_pos_error_m;aux.v[5]=core.pitch_velocity_correction;aux.v[6]=core.target_dynamics.x[2];aux.v[7]=core.target_dynamics.x[3];aux.v[8]=core.target_dynamics.x[0];aux.v[9]=core.target_dynamics.x[1];}
-            else if(slot==8u){demo_core_course(&core,&aux);aux.flags|=64u;aux.v[4]=left;aux.v[5]=right;}
+            else if(slot==8u){demo_core_course(&core,&aux);aux.flags|=64u;aux.v[4]=left;aux.v[5]=right;aux.v[6]=amps[0];aux.v[7]=amps[1];}
+            else if(slot==7u && core.mode!=3 && core.mode!=4 && core.mode!=7 && core.mode!=5)demo_core_state(&core,&aux);
+            else if(slot==7u)demo_core_state(&core,&aux);
             else demo_core_state(&core,&aux);
         }
         demo_cycle_compute_us=(uint32_t)(((uint64_t)(DWT->CYCCNT-cycle_start)*1000000u)/SystemCoreClock);
