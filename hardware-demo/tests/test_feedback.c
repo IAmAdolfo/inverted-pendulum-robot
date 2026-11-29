@@ -151,7 +151,28 @@ static void dynamics_consistency(void) {
     }
     puts("Coupled and prescribed acceleration pitch RHS consistency passed");
 }
+static void frozen_encoder_regression(void){
+ for(unsigned course=0;course<=3;course+=3)for(int sign=-1;sign<=1;sign+=2){
+    DemoCore s;DemoFrame t,c,state;RoverOdometry od={0};
+    const float initial=sign*.0872664626f;
+    assert(demo_core_init(&s,0,0));assert(demo_core_dual_feedback(&s,&od));
+    demo_core_tick(&s,0,10,&t);c=command(&t,0,0);demo_core_receive(&s,&c,10);
+    demo_core_tick(&s,0,20,&t);c=command(&t,7,initial);c.v[6]=(float)course;c.v[7]=5;c.v[8]=8;demo_core_receive(&s,&c,20);
+    assert(s.mode==7);
+    for(unsigned ms=30;ms<=5000 && s.mode==7;ms+=10){
+      assert(demo_core_dual_feedback(&s,&od));
+      c=command(&t,7,initial);c.v[6]=(float)course;c.v[7]=5;c.v[8]=8;demo_core_receive(&s,&c,ms);demo_core_tick(&s,0,ms,&t);
+      demo_core_state(&s,&state);
+      assert(fabsf(state.v[2])<1e-6f);
+      assert(sign*state.v[0]>=fabsf(initial)-1e-6f);
+    }
+    assert(s.mode!=7);
+    assert(sign*s.dynamics.x[2]>fabsf(initial));
+ }
+ puts("Frozen encoders cannot recover nonzero lean in balance or course mode");
+}
 int main(void) {
+    frozen_encoder_regression();
     dynamics_consistency();
     motor_surrogate();
     commissioning_transitions();
@@ -508,7 +529,11 @@ int main(void) {
     assert(s.mode==7 && s.course.stage==1);
     bool differential=false;
     for(unsigned ms=30;ms<=600020 && s.course.stage!=6;ms+=10){
-        od.position=s.target_dynamics.x[0];od.speed=s.target_dynamics.x[1];
+        DemoDynamics predicted=s.target_dynamics;
+        assert(demo_dynamics_step_dual(&predicted,true,0,0,s.virtual_applied,s.battery,s.disturbance,.01f,s.yaw_enabled?s.virtual_duty:NULL,s.yaw_rate));
+        float previous_speed=od.speed;
+        od.speed=predicted.x[1]+s.pitch_velocity_correction;
+        od.position+=.005f*(previous_speed+od.speed);
         od.heading=(float)s.heading;od.yaw_rate=(float)s.yaw_rate;
         for(unsigned j=0;j<2;j++){
             float sign=j?1.f:-1.f;
