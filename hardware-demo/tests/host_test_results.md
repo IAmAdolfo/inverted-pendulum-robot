@@ -43,3 +43,12 @@ subprocess.CalledProcessError: host-test.cmd returned non-zero exit status 2.
 - Host regression: **PENDING — not executed or reported yet.**
 - Hardware validation: pending host regression review.
 - Previous reported baseline: ideal recovery 10/14, friction recovery 2/14, ideal course PASS, friction course FAIL at 120 s, peak estimated friction-course current 1.353 A.
+
+## 2026-11-29 — latest user-reported host output
+
+- Exact tested HEAD not established from supplied output; do not attribute results to a specific candidate without confirmation.
+- Friction course FAIL: 120 s, fault 4, final 4.916 m, peak modeled current 1.353 A; first-waypoint dwell remained zero at timeout.
+- Friction recovery at -1 deg, 11.1 V: FAIL; final-five-second maxima lean 1.1635 deg, rate 3.9022 deg/s, position 0.0848 m, speed 0.1913 m/s. Zero-angle case PASS.
+- Dual odometry, yaw allocation, trajectory integration, fault rejection and precision grid PASS (4375 cases, peak absolute difference 2.76993293e-06).
+- MSVC C4244 warnings remain at rover_dynamics.c lines 24 and 62.
+- No demonstrated improvement in friction-course acceptance. Preserve existing acceptance and current limits; hardware validation pending.
