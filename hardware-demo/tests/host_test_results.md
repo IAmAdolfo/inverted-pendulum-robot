@@ -58,3 +58,10 @@ subprocess.CalledProcessError: host-test.cmd returned non-zero exit status 2.
 - Both motor PI paths: Ki 0.3 -> 2.0, integral bound 0.5 -> 1.1 V, remove leakage; retain existing anti-windup, current envelope and slew.
 - Hypothesis: persistent velocity error can build sufficient voltage to reject friction. Risk: retained integral may increase overshoot or reversals; evaluate strictly against baseline.
 - Host regression: PENDING. Hardware validation: PENDING. Do not deploy before review.
+
+## Latest reported regression — persistent integral candidate
+
+- Exact tested HEAD not independently confirmed.
+- Friction recovery at -1 deg, 12 V: FAIL; final-five-second maxima lean 1.6987 deg, rate 6.6291 deg/s, position 0.0873 m, speed 0.2610 m/s; 20 reversals per side.
+- Previous comparable case: 1.1635 deg, 3.9022 deg/s, 0.0848 m, 0.1913 m/s; 7 reversals per side.
+- Decision: reject persistent high-gain integral; do not flash. Restore bounded leaky integral and evaluate damping separately.
