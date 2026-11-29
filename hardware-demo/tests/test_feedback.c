@@ -384,7 +384,14 @@ int main(void) {
         demo_core_receive(&s,&c,ms);
         demo_core_tick(&s,0,ms,&t);
     }
-    assert(s.mode==0 && s.applied==0);
+    assert(s.mode==5 && s.fault==26 && s.balance_failed && s.auto_stopping);
+    for(unsigned ms=s.tick+10;ms<=1000 && s.mode==5;ms+=10){
+        c=command(&t,7,.0174532925f);
+        demo_core_receive(&s,&c,ms);
+        demo_core_tick(&s,0,ms,&t);
+        assert(s.balance_failed && (t.flags&32));
+    }
+    assert(s.mode==0 && s.applied==0 && s.balance_failed);
     /* Mode 7 regression: with disconnected motor power, stationary encoder
        feedback must NOT let the observed virtual pendulum balance itself.
        Loaded target may move independently, but observed position remains zero. */
