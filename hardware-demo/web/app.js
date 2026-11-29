@@ -117,7 +117,7 @@ function logEvent(message){
 const say=text=>{const old=$('message').textContent;$('message').textContent=text;if(old!==text)logEvent(text);};
 $('clearLog').onclick=()=>{eventEntries.length=0;$('eventLog').textContent='Events cleared.';};
 function finiteInput(id,min,max){const v=$(id).valueAsNumber;if(!Number.isFinite(v)||v<min||v>max)throw Error(`${id}: enter a value from ${min} to ${max}`);return v;}
-function command(){return !simulation&&last?encode({type:1,seq:last.seq,ms:last.ms,flags:mode,v:[mode===5?0:pendulum.theta,mode===5?0:pendulum.omega,battery,origin,jog,controllerActive()&&pendulum.time<forceUntil?force:0,mode===2?jogSide:hardwareTrajectory.mode,hardwareTrajectory.distance,hardwareTrajectory.duration]}):null;}
+function command(){return !simulation&&last?encode({type:1,seq:last.seq,ms:last.ms,flags:mode,v:[mode===5?0:pendulum.theta,mode===5?0:pendulum.omega,battery,origin,jog,controllerActive()&&pendulum.time<forceUntil?force:0,mode===2?jogSide:hardwareTrajectory.mode,hardwareTrajectory.distance,hardwareTrajectory.duration,$('headroomPolicy').value==='auto_stop'?1:0]}):null;}
 // At most one write in flight plus one newest packet. Never queue old states.
 async function send(){
   pending=command();if(writing||!writer||!pending)return;
@@ -743,7 +743,8 @@ if(simulation){
   $('stop').textContent='Stop / Pause';
   $('run').parentElement.appendChild($('reset'));
 }
-$('headroomControls').hidden=!simulation;
+$('headroomControls').hidden=false;
+if(!simulation){$('headroomPolicy').querySelector('[value="warn_only"]').disabled=true;$('headroomPolicy').value='balance_aware';$('headroomExplanation').textContent='Mode C adds balance-aware bias. Automatic slowdown and physical motor protection remain mandatory in both hardware policies.';}
  $('yawControls').hidden=false;
  $('hardwareWheelCharts').hidden=false;
  $('yawSimulationSetup').hidden=!simulation;
@@ -801,8 +802,9 @@ $('trajectoryApply').onclick=guarded(async()=>{
   }
   throw Error('Simulation settings apply on Run or Reset');
 });
+let hardwarePolicy='balance_aware';
 $('headroomPolicy').onchange=guarded(async()=>{
-  if(!simulation)throw Error('Headroom policy is PC simulation only');
+  if(!simulation){if(mode){$('headroomPolicy').value=hardwarePolicy;throw Error('Stop before changing policy');}if($('headroomPolicy').value==='warn_only'){$('headroomPolicy').value=hardwarePolicy;throw Error('Warning-only is simulation only');}hardwarePolicy=$('headroomPolicy').value;return;}
   const policy=$('headroomPolicy').value;
   if(!['auto_stop','warn_only','balance_aware'].includes(policy))throw Error('Unknown headroom policy');
   if(!simState||simState.running||simState.post_control)throw Error('Pause and reset before switching policy');
