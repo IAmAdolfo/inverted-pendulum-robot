@@ -12,7 +12,7 @@ test=test.replace('int main(void) {','int full_regression_main(void) {',1)
 test+='\nint main(void){motor_surrogate(false);motor_surrogate(true);return 0;}\n'
 assert 'int full_regression_main(void)' in test
 pattern=r'Five-second settling: (PASS|FAIL) lean_deg=([\d.]+) rate_deg_s=([\d.]+) position_m=([\d.]+) speed_m_s=([\d.]+)'
-motor=r'Motor surrogate friction=(\\d) battery=([\d.]+) angle=(-?\d+) elapsed_ms=(\d+) mode=(\d+) fault=(\d+) observed_deg=[-\d.]+ target_deg=[-\d.]+ peak_A=([\d.]+)'
+motor=r'Motor surrogate friction=([01]) battery=([\d.]+) angle=(-?\d+) elapsed_ms=(\d+) mode=(\d+) fault=(\d+) observed_deg=[-\d.]+ target_deg=[-\d.]+ peak_A=([\d.]+)'
 rows=[]
 with tempfile.TemporaryDirectory(prefix='rover_sweep_') as tmp:
     d=Path(tmp); (d/'test_feedback.c').write_text(test)
@@ -43,7 +43,10 @@ static float sweep_friction(float target,float measured){{
         if build.returncode: raise RuntimeError(build.stdout+build.stderr)
         run=subprocess.run([str(exe)],cwd=d,capture_output=True,text=True,check=True)
         m=re.findall(motor,run.stdout); s=re.findall(pattern,run.stdout)
-        if len(m)!=28 or len(s)!=28: raise RuntimeError(run.stdout)
+        if len(m)!=28 or len(s)!=28:
+            (ROOT/'build').mkdir(exist_ok=True)
+            (ROOT/'build'/'friction_sweep_parse_error.txt').write_text(run.stdout)
+            raise RuntimeError(f'Expected 28 cases, parsed {len(m)} motor and {len(s)} settling rows; see build/friction_sweep_parse_error.txt')
         settled=balanced=ideal=0; score=0.; peak=0.
         for (friction,battery,angle,elapsed,mode,fault,current),(status,lean,omega,pos,speed) in zip(m,s):
             peak=max(peak,float(current))
