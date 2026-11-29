@@ -589,19 +589,24 @@ function render(){
     if(simulation)values.voltage=simState.command.slice(2,4).map(v=>v.toFixed(3)).join(' / ');
     for(const [id,value] of Object.entries(values))$(id).textContent=value;
   }
-  const lf=!simulation&&fresh&&loadedFrame&&last&&((last.ms-loadedFrame.ms)>>>0)<=450?loadedFrame:null;
-  const fault=simulation?simState?.status:(last?.flags>>>8)||timingFrame?.flags;
-  const slowing=simulation?simState?.auto_stop:!!(last?.flags&16)&&!!(last?.flags&1);
-  const assist=!simulation&&!!(last?.flags&64);
+  // Run-scoped display: idle telemetry may retain the previous board fault.
+  // Never suppress actual interlocks or change the board's fault state here.
+  const active=!simulation&&!!mode&&boardArmed;
+  const failed=!simulation&&!!(interruption||fallVisual||(active&&((last?.flags>>>8)||timingFrame?.flags)));
+  const slowing=active&&!!(last?.flags&16)&&!!(last?.flags&1);
+  const assist=active&&!!(last?.flags&64);
+  const lf=active&&fresh&&loadedFrame&&last&&((last.ms-loadedFrame.ms)>>>0)<=450?loadedFrame:null;
   const physicalRatio=lf&&lf.v[5]>0?Math.max(lf.v[6],lf.v[7])/lf.v[5]:NaN;
   const loadedRatio=lf&&lf.v[8]>0&&lf.v[9]>0?Math.max(Math.abs(lf.v[0])/lf.v[9],Math.abs(lf.v[1])/lf.v[9],Math.abs(lf.v[2])/lf.v[8],Math.abs(lf.v[3])/lf.v[8]):NaN;
   const ratio=Math.max(physicalRatio,loadedRatio);
-  const available=!simulation&&fresh&&lf&&Number.isFinite(ratio);
-  const color=slowing||fault||interruption?'#dc2626':assist?'#eab308':ratio>=.9?'#ea580c':available?'#16a34a':'#94a3b8';
-  safetyBar.value=slowing?1:available?Math.min(1,ratio):0;safetyBar.style.accentColor=color;
-  safetyStatus.style.color=color;safetyStatus.textContent=slowing?'Automatic slowdown active':fault||interruption?'Fault / interruption':assist?'Mode C · balance-aware intervention':available?(ratio>=.9?'Critical headroom':'Normal control'):'Protection telemetry unavailable';
+  const available=active&&!!lf&&Number.isFinite(ratio);
+  const color=failed?'#dc2626':slowing?'#ea580c':assist?'#eab308':available?(ratio>=.9?'#ea580c':ratio>=.7?'#eab308':'#16a34a'):'#94a3b8';
+  safetyBar.value=failed||slowing?1:available?Math.max(0,Math.min(1,ratio)):0;
+  safetyBar.style.accentColor=color;
+  safetyStatus.style.color=color;
+  safetyStatus.textContent=failed?'Fault / interruption':slowing?'Automatic slowdown active':assist?'Mode C · balance-aware intervention':available?(ratio>=.9?'Critical headroom':ratio>=.7?'Reduced headroom':'Normal control'):simulation?'Protection telemetry unavailable':mode?'Starting / awaiting protection telemetry':elapsed>0?'Stopped — reset for next run':'Ready — awaiting run';
   if(available)safetyStatus.textContent+=' · '+(ratio*100).toFixed(0)+'% combined modeled utilization';
-  loadedNumbers.textContent=lf?'Loaded model L/R: '+lf.v.slice(0,2).map(x=>x.toFixed(3)).join(' / ')+' A · '+lf.v.slice(2,4).map(x=>x.toFixed(2)).join(' / ')+' V · Mode C bias '+lf.v[4].toFixed(2)+' N · physical headroom '+(physicalRatio*100).toFixed(0)+'% (modeled)':'';
+  loadedNumbers.textContent=available?'Loaded model L/R: '+lf.v.slice(0,2).map(x=>x.toFixed(3)).join(' / ')+' A · '+lf.v.slice(2,4).map(x=>x.toFixed(2)).join(' / ')+' V · Mode C bias '+lf.v[4].toFixed(2)+' N · physical utilization '+(physicalRatio*100).toFixed(0)+'% (modeled)':'';
   if(!last)for(const [id] of metrics)$(id).textContent='—';
   if(simulation||hardwareYaw){const now=performance.now();if(now-lastYawPaint>=250){lastYawPaint=now;drawYawCharts();drawYawRover();}}
   draw();const paintNow=performance.now();if(paintNow-lastPlotPaint>=250){lastPlotPaint=paintNow;plot('angle',5,simulation?'Predicted lean (°)':'Virtual lean (°)');plot('travel',3,simulation||feedback==='ideal'?'Predicted travel (m)':'Encoder travel (m)');renderTrajectoryCharts();}
