@@ -283,7 +283,10 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
             /* Provisional unloaded motor time constant, matched to host surrogate. */
             float acceleration_ff=DEMO_CONFIG.ke_V_s_rad*.08f*(s->target_dynamics.acceleration+correction_accel)/DEMO_CONFIG.radius_m;
             float request=((DEMO_CONFIG.ke_V_s_rad+DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.viscous_Nm_s_rad/DEMO_CONFIG.kt_Nm_A)*target/DEMO_CONFIG.radius_m+acceleration_ff+1.5f*ev+integral)/s->battery;
-            float duty=fmaxf(lo,fminf(hi,fmaxf(s->cmd.duty[j]-3.0f*dt,fminf(s->cmd.duty[j]+3.0f*dt,request))));
+            /* Faster tracking slew, still bounded by measured-speed current envelope.
+               Separate from the controlled-stop slew. */
+            const float tracking_slew=6.0f*dt;
+            float duty=fmaxf(lo,fminf(hi,fmaxf(s->cmd.duty[j]-tracking_slew,fminf(s->cmd.duty[j]+tracking_slew,request))));
             if(fabsf(duty-request)<1e-6f||(duty<request&&ev<0)||(duty>request&&ev>0))s->side_integral[j]=integral;
             next.duty[j]=duty;next.voltage_V[j]=duty*s->battery;
             next.current_A[j]=(next.voltage_V[j]-emf)/DEMO_CONFIG.resistance_ohm;
@@ -320,12 +323,12 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
     float high=fminf(DEMO_CONFIG.max_duty,(emf+current_V)/s->battery);
     if(low>high){s->fault=27;return ROVER_BAD_SAMPLE;}
     float desired=fmaxf(low,fminf(high,v_request/s->battery));
-    float slew=3.0f*dt;
+    float slew=6.0f*dt;
     float applied=fmaxf(s->applied-slew,fminf(s->applied+slew,desired));
     /* Slew-constrained PWM must also satisfy the modeled-current envelope. */
     applied=fmaxf(low,fminf(high,applied));
-    if(fabsf(applied-v_request/s->battery)<1e-6f || (applied>v_request/s->battery && speed_error<0) ||
-       (applied<v_request/s->battery && speed_error>0))
+    if(fabsf(applied-v_request/s->battery)<1e-6f || (applied>v_request/s->battery && speed_error>0) ||
+       (applied<v_request/s->battery && speed_error<0))
         s->tracking_integral=integral;
     s->cmd=s->virtual_cmd;
     s->cmd.duty[0]=applied;
