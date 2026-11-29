@@ -349,9 +349,20 @@ $('run').onclick=guarded(()=>start(1));$('stop').onclick=()=>stop();$('reset').o
 function jogPulse(sign,reverse=false){
   jogSide=(config?.flags&512)&&sign>0?1:0;
   if(!config || !(config.count>0 && config.count<=2500))throw Error('Flash updated pulse firmware first');
-  const duty=((config.flags&512)?(reverse?-1:1):sign)*config.count/10000;
+  const fraction=Number($('characterizationDuty')?.value??100)/100;
+  if(!Number.isFinite(fraction)||fraction<=0||fraction>1)throw Error('Select a valid pulse fraction');
+  const duty=((config.flags&512)?(reverse?-1:1):sign)*config.count/10000*fraction;
   start(2,duty);
   commissioningPulse++;commissioningSide=jogSide?'right':'left';commissioningDuty=duty*100;commissioningRecord('pulse_requested',last);
+}
+if(!simulation){
+  const panel=document.createElement('div');panel.style.cssText='margin:8px 0;display:grid;gap:6px';
+  const label=document.createElement('label');label.textContent='Characterization pulse (% of firmware PWM cap)';
+  const select=document.createElement('select');select.id='characterizationDuty';
+  for(const n of [10,20,30,40,50,60,70,80,90,100]){const option=document.createElement('option');option.value=n;option.textContent=n+'% of cap';select.append(option);}
+  select.value='100';label.append(select);panel.append(label);
+  const note=document.createElement('small');note.textContent='Wheels suspended. Record commissioning, select a level, then pulse one side and direction. Wait for a complete stop before each pulse. Never exceed the firmware cap.';panel.append(note);
+  $('jogLeft').parentElement.insertAdjacentElement('beforebegin',panel);
 }
 $('jogLeft').onclick=guarded(()=>jogPulse(-1));$('jogRight').onclick=guarded(()=>jogPulse(1));
 $('jogLeftReverse').onclick=guarded(()=>jogPulse(-1,true));$('jogRightReverse').onclick=guarded(()=>jogPulse(1,true));
@@ -435,7 +446,12 @@ function telemetryExportData(){
   const finalHeaders=[...new Set(logicalGroups.flatMap(g=>g.split(',')).filter(n=>availableNames.has(n)))];
   if(finalHeaders.length!==orderedHeaders.length||availableNames.size!==orderedHeaders.length)throw Error('Final CSV grouping mismatch: '+orderedHeaders.filter(n=>!finalHeaders.includes(n)).join(','));
   const finalIndices=finalHeaders.map(n=>orderedHeaders.indexOf(n));
-  const finalRows=orderedRows.map(row=>{if(row.length!==orderedHeaders.length)throw Error('CSV row width mismatch');return finalIndices.map(i=>row[i]);});
+  const finalRows=orderedRows.map(row=>{if(row.length!==orderedHeaders.length)throw Error('CSV row width mismatch');
+    if(!simulation){const p=orderedHeaders.indexOf('sync_center_position_m'),v=orderedHeaders.indexOf('sync_center_speed_m_s'),age=orderedHeaders.indexOf('protection_15_age_ms');
+      const valid=p>=0&&row[p]!==''&&Number.isFinite(row[p])&&row[age]<=250;
+      row[orderedHeaders.indexOf('measured_encoder_travel_m')]=valid?row[p]:'';
+      row[orderedHeaders.indexOf('measured_encoder_speed_m_s')]=valid?row[v]:'';
+    }return finalIndices.map(i=>row[i]);});
   const now=new Date(),pad=n=>String(n).padStart(2,'0');
   const timestamp=`${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
   return {headers:finalHeaders,rows:finalRows,filename:`rover-${simulation?'simulation':'hardware'}_${timestamp}`};
