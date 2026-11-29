@@ -146,13 +146,15 @@ void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
        f->v[2]<DEMO_CONFIG.battery_min_V || f->v[2]>DEMO_CONFIG.battery_max_V ||
        (f->flags<=2 && fabsf(f->v[3]-s->enc.position_m)>2) || fabsf(f->v[4])>DEMO_JOG_DUTY+0.000001f || fabsf(f->v[5])>20 || (f->flags>=3 && f->flags!=5 && (f->v[6]<0 || f->v[6]>3 || floorf(f->v[6])!=f->v[6] || fabsf(f->v[7])>20 || (f->v[6]!=0 && (f->v[8]<1 || f->v[8]>120))))) { demo_core_stop(s,4);return; }
     if(f->flags==7 && f->v[9]!=0.0f && f->v[9]!=1.0f){demo_core_stop(s,4);return;}
+    if(f->flags==2 && (f->v[9]<0 || f->v[9]>2 || floorf(f->v[9])!=f->v[9])){demo_core_stop(s,4);return;}
+    if(f->flags==2 && f->v[9]!=0 && (f->v[7]!=2000 || fabsf(f->v[4])<=.10f || !s->dual_feedback)){demo_core_stop(s,4);return;}
     if(f->flags==2 && (f->v[6]!=0 && f->v[6]!=1)){demo_core_stop(s,4);return;}
     if(f->flags==2 && f->v[7]!=0 && f->v[7]!=200 && f->v[7]!=500 && f->v[7]!=1000 && f->v[7]!=2000){demo_core_stop(s,4);return;}
 #if defined(DEMO_SCOPE_TEST) && DEMO_SCOPE_TEST
     if(f->flags==2 && f->v[7]>200){demo_core_stop(s,4);return;}
 #endif
     if(f->flags==2 && (fabsf(f->v[4])>.100001f || f->v[7]>1000) && !s->dual_feedback){demo_core_stop(s,4);return;}
-    if(s->mode==2 && f->flags==2 && (s->jog_side!=(unsigned)f->v[6] || s->jog!=f->v[4] || s->jog_duration_ms!=(f->v[7]==0?200u:(uint32_t)f->v[7]))){demo_core_stop(s,4);return;}
+    if(s->mode==2 && f->flags==2 && (s->jog_side!=(unsigned)f->v[6] || s->jog!=f->v[4] || s->jog_duration_ms!=(f->v[7]==0?200u:(uint32_t)f->v[7]) || s->jog_profile!=(unsigned)f->v[9])){demo_core_stop(s,4);return;}
     if(f->flags!=3 && f->flags!=7 && f->v[6]==3 && f->flags!=5){demo_core_stop(s,4);return;}
     if(s->mode && s->command_seen && now-s->last_command_ms>s->max_command_gap_ms)s->max_command_gap_ms=now-s->last_command_ms;
     s->last_command_ms=now;s->command_seen=true;
@@ -174,6 +176,7 @@ void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
         for(unsigned j=0;j<2;j++){s->side_origin[j]=s->odometry.wheel[j].position_m;s->side_integral[j]=s->side_error_s[j]=0;}
         s->auto_stopping=false;s->balance_failed=false;s->virtual_applied=0;memset(&s->virtual_cmd,0,sizeof(s->virtual_cmd));s->fault=0;s->mode=f->flags;s->stop_seen=false;s->jog_start=now;
         s->jog_side=f->v[6]==1?1u:0u;
+        s->jog_profile=f->flags==2?(unsigned)f->v[9]:0;
         s->jog_duration_ms=f->flags==2 && f->v[7]!=0?(uint32_t)f->v[7]:200u;
         s->balance_assist_force_N=0;s->balance_assist_reference_m=0;
         s->tracking_integral=s->tracking_error_s=s->tracking_target_m_s=0;
@@ -417,11 +420,17 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
         if(now-s->jog_start>=s->jog_duration_ms)demo_core_stop(s,0);
         else if(fabsf(s->jog)>.100001f || s->jog_duration_ms>1000){
             float speed=s->odometry.wheel[s->jog_side].velocity_m_s;
+            float desired=s->jog;
+            unsigned age=now-s->jog_start;
+            if(s->jog_profile==1 && age<1000)desired=copysignf(.10f,s->jog);
+            if(s->jog_profile==2 && age>=1000)desired=copysignf(.10f,s->jog);
+            /* Bound transition rate; zero PWM at expiry remains braking. */
+            desired=fmaxf(s->applied-.02f,fminf(s->applied+.02f,desired));
             float emf=DEMO_CONFIG.ke_V_s_rad*speed/DEMO_CONFIG.radius_m;
             float cap=DEMO_JOG_CURRENT_LIMIT_A*DEMO_CONFIG.resistance_ohm;
             if(!s->dual_feedback || !isfinite(emf) || fabsf(emf)>cap ||
-               fabsf(s->jog*s->battery-emf)>cap)demo_core_stop(s,27);
-            else s->applied=s->jog;
+               fabsf(desired*s->battery-emf)>cap)demo_core_stop(s,27);
+            else s->applied=desired;
         }else s->applied=s->jog;
     } else if(s->mode==3 || s->mode==4 || s->mode==7) {
         /* Mode 7 keeps a loaded reference trajectory separate from the
@@ -514,7 +523,7 @@ report:
         for(unsigned j=0;j<2;j++){
             float speed=s->dual_feedback?s->odometry.wheel[j].velocity_m_s:s->enc.velocity_m_s;
             float duty=(s->mode==7 || s->mode==5)?s->cmd.duty[j]:0.0f;
-            if(s->mode==2 && j==s->jog_side)duty=s->jog;
+            if(s->mode==2 && j==s->jog_side)duty=s->applied;
             float amps=(duty*s->battery-DEMO_CONFIG.ke_V_s_rad*speed/DEMO_CONFIG.radius_m)/DEMO_CONFIG.resistance_ohm;
             if(isfinite(amps))s->modeled_current_sq[j]+=dt/(10.0f+dt)*(amps*amps-s->modeled_current_sq[j]);
         }
