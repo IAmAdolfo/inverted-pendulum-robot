@@ -370,7 +370,7 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
         }
     }
     if(s->mode==5) {
-        /* Freeze virtual state when balancing ends. Physical slowing continues. */
+        /* Physical slowing continues independently of failed visualization. */
         s->virtual_applied=0;slowdown_output(s,dt);
     } else if(s->mode==2) {
         if(now-s->jog_start>=200u)demo_core_stop(s,0);
@@ -432,7 +432,10 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
                     else status=rover_force_to_pwm(&DEMO_CONFIG,s->virtual_cmd.limited_force_N,physical_w,s->battery,&s->cmd);
                 }
             } else status=rover_step(&DEMO_CONFIG,&x,&ref,physical_w,s->battery,dt,&s->cmd);
-            if(status!=ROVER_OK)demo_core_stop(s,(s->fault==26||s->fault==27)?s->fault:10+(unsigned)status);
+            if(status!=ROVER_OK){
+                if(s->fault==26){begin_failed_balance(s);s->fault=26;slowdown_output(s,dt);}
+                else demo_core_stop(s,s->fault==27?s->fault:10+(unsigned)status);
+            }
             else s->applied=s->cmd.duty[0];
             }
         }
@@ -447,6 +450,12 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
         else s->applied=s->cmd.duty[0];
     }
 report:
+    if(s->balance_failed && s->stopping_source>=3 && elapsed>=8 && elapsed<=12){
+        bool ideal_failure=s->stopping_source==3;
+        demo_dynamics_fall(&s->dynamics,
+            ideal_failure?s->dynamics.x[0]:(s->dual_feedback?s->odometry.position-s->forward_origin:s->enc.position_m-s->reference),
+            ideal_failure?0.0f:s->velocity,dt);
+    }
     /* Diagnostic 10-second I-squared average; not a calibrated thermal model.
        Include estimated zero-PWM braking when stopped, rather than assuming zero current. */
     if(dt>0 && dt<=.02f){
