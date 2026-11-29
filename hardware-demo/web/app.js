@@ -191,9 +191,9 @@ function sample(f){
       if(dt>0&&dt<.15){coursePose[0]+=v*Math.cos(f.v[0])*dt;coursePose[1]+=v*Math.sin(f.v[0])*dt;if(dual){const speed=(f.v[8]+f.v[9])/2;coursePose[2]+=speed*Math.cos(f.v[3])*dt;coursePose[3]+=speed*Math.sin(f.v[3])*dt;}}
       courseStamp=f.ms;
       hardwareYaw={x_m:coursePose[0],y_m:coursePose[1],heading_rad:f.v[0],heading_deg:f.v[0]*180/Math.PI};
-      const point={t:f.ms/1000,ref:f.v[1]*180/Math.PI,heading:hardwareYaw.heading_deg,x:coursePose[0],y:coursePose[1],ex:dual?coursePose[2]:null,ey:dual?coursePose[3]:null,lt:v-rate*.2032,rt:v+rate*.2032,lm:dual?f.v[8]:null,rm:dual?f.v[9]:null,lv:applied?null:f.v[4]*battery,rv:applied?null:f.v[5]*battery,la:f.v[6],ra:f.v[7],lp:applied?null:f.v[4]*100,rp:applied?null:f.v[5]*100};
+      const point={t:f.ms/1000,ref:f.v[1]*180/Math.PI,heading:hardwareYaw.heading_deg,x:coursePose[0],y:coursePose[1],ex:dual?coursePose[2]:null,ey:dual?coursePose[3]:null,lt:v-rate*.2032,rt:v+rate*.2032,lm:dual?f.v[8]:null,rm:dual?f.v[9]:null,lv:f.v[4]*battery,rv:f.v[5]*battery,la:f.v[6],ra:f.v[7],lp:f.v[4]*100,rp:f.v[5]*100};
       yawSamples.push(point);if(yawSamples.length>1500)yawSamples.shift();
-      hardwareCourseRows.push([f.ms,stage,point.ref,point.heading,dual?f.v[3]*180/Math.PI:null,point.lt,point.rt,point.lm,point.rm,point.lv,point.rv,point.la,point.ra,point.lp,point.rp,point.x,point.y,point.ex,point.ey]);if(hardwareCourseRows.length>24000)hardwareCourseRows.shift();
+      hardwareCourseRows.push([f.ms,stage,point.ref,point.heading,dual?f.v[3]*180/Math.PI:null,point.lt,point.rt,point.lm,point.rm,applied?null:point.lv,applied?null:point.rv,point.la,point.ra,applied?null:point.lp,applied?null:point.rp,point.x,point.y,point.ex,point.ey]);if(hardwareCourseRows.length>24000)hardwareCourseRows.shift();
     }
     $('hardwareCourseLive').textContent=([ 'Idle','Forward 5 m','Right turn 1','Forward 5 m','Right turn 2','Forward 3 m','Final hold'][stage]||'Unknown')+
       ' | Virtual heading '+deg(f.v[0])+'° / '+deg(f.v[1])+'° | yaw '+deg(f.v[2])+'°/s'+
@@ -597,11 +597,13 @@ function drawYawCharts(){
     const px=x=>margin+(x-xmin)/(xmax-xmin)*(w-2*margin),py=y=>h-margin-(y-ymin)/(ymax-ymin)*(h-2*margin);
     ctx.strokeStyle='#8894a5';ctx.lineWidth=dpr;ctx.beginPath();ctx.moveTo(margin,margin);ctx.lineTo(margin,h-margin);ctx.lineTo(w-margin,h-margin);ctx.stroke();
     const colors={lt:'#3b82f6',lm:'#3b82f6',lv:'#3b82f6',la:'#3b82f6',lp:'#3b82f6',rt:'#f97316',rm:'#f97316',rv:'#f97316',ra:'#f97316',rp:'#f97316',ref:'#a855f7',heading:'#0d9488',y:'#0d9488'};
-    const requested=new Set(['lt','rt','lv','rv','lp','rp','ref']);
+    const requested=new Set(simulation?['lt','rt','lv','rv','lp','rp','ref']:['lt','rt','ref']);
     yKeys.forEach((key,j)=>{ctx.beginPath();ctx.strokeStyle=colors[key];ctx.lineWidth=2*dpr;ctx.setLineDash(requested.has(key)?[6*dpr,4*dpr]:[]);
       let started=false;yawSamples.forEach(p=>{if(!Number.isFinite(p[key])){started=false;return;}if(!started){ctx.moveTo(px(p[xKey]),py(p[key]));started=true;}else ctx.lineTo(px(p[xKey]),py(p[key]));});ctx.stroke();});ctx.setLineDash([]);
     ctx.fillStyle='#8894a5';ctx.font=(10*dpr)+'px sans-serif';ctx.fillText(ymax.toFixed(1),2,margin);ctx.fillText(ymin.toFixed(1),2,h-margin);
   };
+  $('wheelVoltageChart').previousElementSibling.textContent=simulation?'Requested voltage (V): L blue / R orange':'Applied PWM-equivalent voltage (V): L blue / R orange';
+  $('wheelPWMChart').previousElementSibling.textContent=simulation?'Requested PWM (%): L blue / R orange':'Applied PWM (%): L blue / R orange';
   renderOne('yawHeadingChart','t',['ref','heading']);
   renderOne('yawPathChart','x',['y']);
   {renderOne('wheelTrackingChart','t',['lt','rt','lm','rm']);renderOne('wheelVoltageChart','t',['lv','rv']);renderOne('wheelCurrentChart','t',['la','ra']);renderOne('wheelPWMChart','t',['lp','rp']);}
