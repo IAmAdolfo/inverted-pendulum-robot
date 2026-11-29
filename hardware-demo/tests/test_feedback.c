@@ -94,7 +94,9 @@ static void dual_balance_regression(void){
 static void motor_surrogate(void){
  for(int supply=0;supply<2;supply++){
  const float battery=supply?11.1f:12.f;
- for(int angle=-10;angle<=10;angle+=5){
+ const int angles[]={-10,-5,-1,0,1,5,10};
+ for(unsigned ai=0;ai<sizeof(angles)/sizeof(angles[0]);ai++){
+  const int angle=angles[ai];
   DemoCore s;DemoFrame t,c;RoverOdometry od;
   uint32_t counts[2]={0,0},arr[2]={UINT32_MAX,65535};int signs[2]={1,1};
   double w[2]={0},position[2]={0};unsigned ms;
@@ -103,7 +105,7 @@ static void motor_surrogate(void){
   demo_core_tick(&s,0,10,&t);c=command(&t,0,0);c.v[2]=battery;demo_core_receive(&s,&c,10);
   demo_core_tick(&s,0,20,&t);c=command(&t,7,angle*.0174532925f);c.v[2]=battery;demo_core_receive(&s,&c,20);
   assert(s.mode==7);
-  double peak_current=0,peak_duty=0,final_peak_lean=0;
+  double peak_current=0,peak_duty=0,final_peak_lean=0,final_peak_rate=0,final_peak_position=0,final_peak_speed=0;
   for(ms=30;ms<=30020 && s.mode==7;ms+=10){
    for(unsigned j=0;j<2;j++){
     double duty=fmax(-DEMO_CONFIG.max_duty,fmin(DEMO_CONFIG.max_duty,s.cmd.duty[j]));
@@ -119,15 +121,23 @@ static void motor_surrogate(void){
    assert(demo_core_dual_feedback(&s,&od));
    c=command(&t,7,0);c.v[2]=battery;demo_core_receive(&s,&c,ms);demo_core_tick(&s,counts[0],ms,&t);
    assert(isfinite(s.dynamics.x[2]));
-   if(ms>=29030)final_peak_lean=fmax(final_peak_lean,fabs(s.dynamics.x[2]));
+   if(ms>=25030){
+    final_peak_lean=fmax(final_peak_lean,fabs(s.dynamics.x[2]));
+    final_peak_rate=fmax(final_peak_rate,fabs(s.dynamics.x[3]));
+    final_peak_position=fmax(final_peak_position,fabs(s.dynamics.x[0]));
+    final_peak_speed=fmax(final_peak_speed,fabs(s.dynamics.x[1]));
+   }
    for(unsigned j=0;j<2;j++){assert(isfinite(s.modeled_current_sq[j]) && s.modeled_current_sq[j]>=0);assert(fabsf(s.cmd.duty[j])<=DEMO_CONFIG.max_duty+1e-5f);}
    if(ms%100==0 && angle!=0 && ms<=1000)printf("Motor trace ms=%u speed=%g target=%g duty=%g error=%g mode=%u\n",ms,od.speed,s.target_dynamics.x[1],s.cmd.duty[0],s.tracking_speed_error_m_s,s.mode);
   }
   printf("Motor surrogate battery=%.1f angle=%d elapsed_ms=%u mode=%u fault=%u observed_deg=%.3f target_deg=%.3f peak_A=%.3f peak_duty=%.3f\n",battery,angle,ms-30,s.mode,s.fault,s.dynamics.x[2]*57.2957795,s.target_dynamics.x[2]*57.2957795,peak_current,peak_duty);
   bool recovered=s.mode==7 && ms>30020 && final_peak_lean<.00872665 && fabs(s.target_dynamics.x[2])<.00872665;
-  printf("Motor recovery acceptance: %s (30 s, final-second lean < 0.5 deg)\n",recovered?"PASS":"FAIL");
+  printf("Motor recovery acceptance: %s (30 s, final-five-second lean < 0.5 deg)\n",recovered?"PASS":"FAIL");
   fflush(stdout);
-  if(angle==0)assert(recovered);
+  bool settled=recovered && final_peak_rate<.03490659 && final_peak_position<.02 && final_peak_speed<.03;
+  printf("Five-second settling: %s lean_deg=%.4f rate_deg_s=%.4f position_m=%.4f speed_m_s=%.4f\n",settled?"PASS":"FAIL",final_peak_lean*57.2957795,final_peak_rate*57.2957795,final_peak_position,final_peak_speed);
+  fflush(stdout);
+  if(angle>=-1 && angle<=1)assert(settled);
   c=command(&t,0,0);c.v[2]=battery;demo_core_receive(&s,&c,ms);assert(s.mode==0 && s.cmd.duty[0]==0 && s.cmd.duty[1]==0);
  }
 }
