@@ -1,6 +1,19 @@
 """Compile both locked/enabled C state machines on PC; never touch hardware."""
 from pathlib import Path
 import subprocess
+from datetime import datetime, timezone
+import json
+
+# Persist every host regression result, including failed assertions.
+records=[]
+def recorded_run(args, *, cwd, check=True):
+    result=subprocess.run(args,cwd=cwd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,errors='replace')
+    print(result.stdout,end='',flush=True)
+    records.append(dict(command=[str(a) for a in args],returncode=result.returncode,output=result.stdout))
+    (BUILD/'host_regression.json').write_text(json.dumps(dict(timestamp=datetime.now(timezone.utc).isoformat(),steps=records),indent=2),encoding='utf-8')
+    if check: result.check_returncode()
+    return result
+
 ROOT=Path(__file__).resolve().parents[1]
 BUILD=ROOT/'build';BUILD.mkdir(exist_ok=True)
 FW=ROOT/'firmware';CONTROL=ROOT.parent/'shared'
@@ -14,8 +27,8 @@ for enabled, scope, feedback, embedded in [(e,s,f,p) for p in (0,1) for e,s,f in
     script.write_text(f'@echo off\ncall "{setup}" >nul\nif errorlevel 1 exit /b 1\n'
         f'cl /nologo /std:c11 /W4 /D_CRT_SECURE_NO_WARNINGS {precision} /DDEMO_MOTOR_ALLOWED={enabled} /DDEMO_SCOPE_TEST={scope} /I"{FW}" /I"{CONTROL}" '
         f'"{FW / "demo_core.c"}" "{CONTROL / "rover_control.c"}" "{CONTROL / "rover_encoder.c"}" "{CONTROL / "rover_odometry.c"}" "{CONTROL / "rover_motor.c"}" "{CONTROL / "rover_trajectory.c"}" "{CONTROL / "rover_time_warp.c"}" "{CONTROL / "rover_yaw.c"}" "{CONTROL / "rover_dynamics.c"}" "{ROOT / "tests" / test_source}" /Fe:"{exe}"\n')
-    subprocess.run(['cmd','/d','/c',str(script)],cwd=BUILD,check=True)
-    subprocess.run([str(exe)],cwd=BUILD,check=True)
+    recorded_run(['cmd','/d','/c',str(script)],cwd=BUILD,check=True)
+    recorded_run([str(exe)],cwd=BUILD,check=True)
 
 # Link both precision implementations into one executable for direct comparison.
 script=BUILD/'precision-test.cmd'
@@ -27,5 +40,5 @@ script.write_text(f'@echo off\ncall "{setup}" >nul\nif errorlevel 1 exit /b 1\n'
     f'cl /nologo /std:c11 /O2 /c /DSTM32G431xx {rename} "{source}" /Fo:embedded.obj\nif errorlevel 1 exit /b 1\n'
     f'cl /nologo /std:c11 /O2 /c "{source}" /Fo:desktop.obj\nif errorlevel 1 exit /b 1\n'
     f'cl /nologo /std:c11 /O2 /I"{CONTROL}" "{test}" desktop.obj embedded.obj /Fe:precision_test.exe\n')
-subprocess.run(['cmd','/d','/c',str(script)],cwd=BUILD,check=True)
-subprocess.run([str(BUILD/'precision_test.exe')],cwd=BUILD,check=True)
+recorded_run(['cmd','/d','/c',str(script)],cwd=BUILD,check=True)
+recorded_run([str(BUILD/'precision_test.exe')],cwd=BUILD,check=True)
