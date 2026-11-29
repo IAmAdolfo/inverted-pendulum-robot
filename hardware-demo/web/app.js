@@ -137,6 +137,7 @@ function ready(){
   if(!(last.flags&2))throw Error('Monitor-only firmware. Follow README before enabling the motor setting.');
   if(!$('reviewed').checked)throw Error('Complete the motor commissioning checks first');
   if(mode||last.flags&1)throw Error('Stop the motor first');
+  if(fallVisual)throw Error('Reset the failed experiment before running again');
   if(last.flags>>>8)throw Error('Clear the board fault before starting');
 }
 function simSetup(action){return {action,course_enabled:$('courseEnabled').checked,initial:finiteInput('initial',-Infinity,Infinity),battery:finiteInput('battery',8,12.7),trajectory:{enabled:$('trajectoryEnabled').checked,time_warp_enabled:$('trajectoryEnabled').checked&&$('trajectoryTimeWarp').checked,distance_m:finiteInput('trajectoryDistance',-20,20),duration_s:finiteInput('trajectoryDuration',1,120)},yaw:{wheelbase_m:finiteInput('wheelbaseM',.15,.8),tire_mu:finiteInput('tireMu',.05,1.5),inertia_scale:finiteInput('yawInertiaScale',.25,3),damping_scale:finiteInput('yawDampingScale',.25,3),scrub_scale:finiteInput('yawScrubScale',.25,3),enabled:$('yawEnabled').checked,target_deg:finiteInput('yawTarget',-180,180),duration_s:finiteInput('yawDuration',2,60)}};}
@@ -229,8 +230,8 @@ function sample(f){
   if(!simulation && (f.flags&32) && !fallVisual && (mode===5 || controllerActive())){
     fallVisual={start:now,angle:pendulum.theta,sign:Math.sign(pendulum.theta)||1};
   }
-  // Only the two explicitly recoverable automatic-stop codes may keep mode 5 alive.
-  if(fault && !(mode===5 && (f.flags&16) && (f.flags&1) && (fault===24||fault===25))){stop('Board fault: '+(faults[fault]||fault));}
+  // Only the explicitly recoverable automatic-stop codes may keep mode 5 alive.
+  if(fault && !(fallVisual && !(f.flags&1)) && !(mode===5 && (f.flags&16) && (f.flags&1) && (fault===24||fault===25||fault===26))){stop('Board fault: '+(faults[fault]||fault));}
   if((f.flags&64) && !priorModeCActive)
     logEvent('STM32 Mode C speed-opposing bias is active (model-based; not measured current).');
   if(f.flags&1)boardArmed=true;
@@ -424,11 +425,12 @@ function draw(){
   for(const offset of [-24,24]){const wx=x+offset,wy=ground-r;node('circle',{cx:wx,cy:wy,r,fill:'var(--bg)',stroke:'var(--fg)'});for(let i=0;i<3;i++){const a=p/radius+i*Math.PI/3;line(wx-r*Math.sin(a),wy-r*Math.cos(a),wx+r*Math.sin(a),wy+r*Math.cos(a),{stroke:'var(--fg)'});}}
   const rod=geometry?.rod_length_m??1;
   const tx=x+Math.sin(theta)*scale*rod,ty=py-Math.cos(theta)*scale*rod;
-  line(x,py,tx,ty,{stroke:'var(--accent)','stroke-width':5,'stroke-linecap':'round'});node('circle',{cx:tx,cy:ty,r:8,fill:'var(--accent)'});
+  const failed=!!fallVisual&&!simulation,rodColor=failed?'var(--danger)':'var(--accent)';
+  line(x,py,tx,ty,{stroke:rodColor,'stroke-width':5,'stroke-linecap':'round'});node('circle',{cx:tx,cy:ty,r:8,fill:rodColor});
   node('text',{x:tx+(theta>=0?14:-14),y:ty+4,'text-anchor':theta>=0?'start':'end',fill:'var(--fg)','font-size':11},(theta*180/Math.PI).toFixed(1)+'°');
   const f=controllerActive()&&pendulum.time<forceUntil?force:0;
   if(f){const dx=Math.sign(f)*Math.min(65,15+Math.abs(f)*6);line(tx-dx,ty,tx,ty,{stroke:'var(--danger)','stroke-width':2});node('text',{x:tx-dx,y:ty-12,class:'view-label'},f.toFixed(1)+' N');}
-  if(fallVisual&&!simulation)node('text',{x:10,y:36,class:'view-label'},'Balance failed · illustrative fall after cutoff (not telemetry)');
+  if(failed)node('text',{x:10,y:36,fill:rodColor,'font-size':12,'font-weight':700},last?.flags&1?'FAILURE — SLOWING DOWN':'FAILURE — STOPPED · reset required');
   node('text',{x:10,y:20,class:'view-label'},simulation?'Predicted travel + lean · no hardware output':last?(feedback==='ideal'?'Ideal state · physical motor output · encoder shown separately':feedback==='emulation'?'Virtual loaded rover · real encoder tracks wheel motion':'Travel follows encoder · virtual pendulum'):'Waiting for STM32 telemetry');
 }
 function plot(id,col,title){
