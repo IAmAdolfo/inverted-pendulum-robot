@@ -121,8 +121,8 @@ static void independent_velocity_tracking(void){
  const double gain[2][2]={{.137,.119},{.110,.153}};
  const double battery=11.1,R=DEMO_CONFIG.resistance_ohm,ke=DEMO_CONFIG.ke_V_s_rad;
  const double radius=DEMO_CONFIG.radius_m;
- for(unsigned side=0;side<2;side++)for(unsigned strategy=0;strategy<2;strategy++){
-  double w=0,integral=0,duty=0;
+ for(unsigned side=0;side<2;side++)for(unsigned strategy=0;strategy<5;strategy++){
+  double w=0,integral=0,duty=0; unsigned moving_state=0, quiet=0;
   for(unsigned step=0;step<sizeof(targets)/sizeof(targets[0]);step++){
    double target=targets[step],sq=0,peak=0,late=0;
    unsigned stalled=0,limited=0;
@@ -130,9 +130,23 @@ static void independent_velocity_tracking(void){
     double speed=w*radius,error=target-speed;
     unsigned dir=target<0;
     double ff=(ke+R*DEMO_CONFIG.viscous_Nm_s_rad/DEMO_CONFIG.kt_Nm_A)*target/radius;
-    if(strategy && target!=0){
+    if(strategy==1 && target!=0){
      double moving=fmin(1.,fabs(speed)/.025);
      ff=target/gain[side][dir]+copysign(start[side][dir]*(1-moving)+running[side][dir]*moving,target);
+    }
+    if(strategy>=2){
+     /* Hysteresis: detect actual motion, not requested speed. */
+     double enter=.003,exit=.001;
+     if(fabs(speed)>enter){moving_state=1;quiet=0;}
+     else if(fabs(speed)<exit){if(++quiet>=3)moving_state=0;}
+     else quiet=0;
+     if(fabs(target)<.001){ff=0;integral=0;}
+     else if(target*speed<0 && fabs(speed)>exit){ff=target/gain[side][dir];}
+     else {
+      double friction=moving_state?running[side][dir]:start[side][dir];
+      double kp=strategy==2?2:strategy==3?8:16;
+      ff=target/gain[side][dir]+copysign(friction,target)+(kp-2)*error;
+     }
     }
     double request=ff+2*error+integral;
     double cap=.95*DEMO_CONFIG.model_current_limit_A*R;
