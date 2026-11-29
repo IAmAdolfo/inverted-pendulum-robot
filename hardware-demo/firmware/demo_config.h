@@ -8,7 +8,12 @@
 #endif
 #define DEMO_ENCODER_SIGN 1
 #define DEMO_MOTOR_SIGN 1
-#define DEMO_JOG_BASIS_POINTS 1000u /* 10%; authoritative pulse setting sent to UI. */
+#if defined(DEMO_SCOPE_TEST) && DEMO_SCOPE_TEST
+#define DEMO_JOG_BASIS_POINTS 1000u
+#else
+#define DEMO_JOG_BASIS_POINTS 1500u /* Extended unloaded characterization only. */
+#endif
+#define DEMO_JOG_CURRENT_LIMIT_A 0.85f /* Estimated per motor, not hardware protection. */
 #define DEMO_JOG_DUTY (DEMO_JOG_BASIS_POINTS / 10000.0f)
 #define DEMO_PERIOD_MS 10u
 #define DEMO_TIMEOUT_MS 60u
