@@ -117,7 +117,7 @@ function logEvent(message){
 const say=text=>{const old=$('message').textContent;$('message').textContent=text;if(old!==text)logEvent(text);};
 $('clearLog').onclick=()=>{eventEntries.length=0;$('eventLog').textContent='Events cleared.';};
 function finiteInput(id,min,max){const v=$(id).valueAsNumber;if(!Number.isFinite(v)||v<min||v>max)throw Error(`${id}: enter a value from ${min} to ${max}`);return v;}
-function command(){return !simulation&&last?encode({type:1,seq:last.seq,ms:last.ms,flags:mode,v:[mode===5?0:pendulum.theta,mode===5?0:pendulum.omega,battery,origin,jog,controllerActive()&&pendulum.time<forceUntil?force:0,mode===2?jogSide:hardwareTrajectory.mode,hardwareTrajectory.distance,hardwareTrajectory.duration,$('headroomPolicy').value==='auto_stop'?1:0]}):null;}
+function command(){return !simulation&&last?encode({type:1,seq:last.seq,ms:last.ms,flags:mode,v:[mode===5?0:pendulum.theta,mode===5?0:pendulum.omega,battery,origin,jog,controllerActive()&&pendulum.time<forceUntil?force:0,mode===2?jogSide:hardwareTrajectory.mode,hardwareTrajectory.distance,hardwareTrajectory.duration,hardwarePolicy==='auto_stop'?1:0]}):null;}
 // At most one write in flight plus one newest packet. Never queue old states.
 async function send(){
   pending=command();if(writing||!writer||!pending)return;
@@ -480,7 +480,7 @@ function draw(){
   if(f){const dx=Math.sign(f)*Math.min(65,15+Math.abs(f)*6);line(tx-dx,ty,tx,ty,{stroke:'var(--danger)','stroke-width':2});node('text',{x:tx-dx,y:ty-12,class:'view-label'},f.toFixed(1)+' N');}
   if(interruption&&!simulation)node('text',{x:10,y:52,fill:rodColor,'font-size':12,'font-weight':700},'INTERRUPTED — last state, not live balance');
   if(fallVisual&&!simulation)node('text',{x:10,y:36,fill:rodColor,'font-size':12,'font-weight':700},last?.flags&1?'FAILURE — SLOWING DOWN':'FAILURE — STOPPED · reset required');
-  node('text',{x:10,y:20,class:'view-label'},simulation?'Predicted travel + lean · no hardware output':last?(feedback==='ideal'?'Ideal state · physical motor output · encoder shown separately':feedback==='emulation'?'Virtual loaded rover · real encoder tracks wheel motion':'Travel follows encoder · virtual pendulum'):'Waiting for STM32 telemetry');
+  node('text',{x:10,y:20,class:'view-label'},simulation?'Predicted travel + lean · no hardware output':last?(feedback==='ideal'?'Ideal state · physical motor output · encoder shown separately':feedback==='emulation'?'Encoder-driven virtual pendulum · loaded model supplies motor targets':'Travel follows encoder · virtual pendulum'):'Waiting for STM32 telemetry');
 }
 function plot(id,col,title){
   const c=$(id),w=c.clientWidth,h=150,dpr=devicePixelRatio||1;c.width=w*dpr;c.height=h*dpr;const g=c.getContext('2d');g.scale(dpr,dpr);
@@ -604,7 +604,7 @@ function render(){
   loadedNumbers.textContent=lf?'Loaded model L/R: '+lf.v.slice(0,2).map(x=>x.toFixed(3)).join(' / ')+' A · '+lf.v.slice(2,4).map(x=>x.toFixed(2)).join(' / ')+' V · Mode C bias '+lf.v[4].toFixed(2)+' N · physical headroom '+(physicalRatio*100).toFixed(0)+'% (modeled)':'';
   if(!last)for(const [id] of metrics)$(id).textContent='—';
   if(simulation||hardwareYaw){const now=performance.now();if(now-lastYawPaint>=250){lastYawPaint=now;drawYawCharts();drawYawRover();}}
-  draw();const paintNow=performance.now();if(paintNow-lastPlotPaint>=250){lastPlotPaint=paintNow;plot('angle',5,simulation?'Predicted lean (°)':'Virtual lean (°)');plot('travel',3,simulation||feedback==='ideal'||feedback==='emulation'?'Predicted travel (m)':'Encoder travel (m)');renderTrajectoryCharts();}
+  draw();const paintNow=performance.now();if(paintNow-lastPlotPaint>=250){lastPlotPaint=paintNow;plot('angle',5,simulation?'Predicted lean (°)':'Virtual lean (°)');plot('travel',3,simulation||feedback==='ideal'?'Predicted travel (m)':'Encoder travel (m)');renderTrajectoryCharts();}
 }
 function drawYawRover(){
   const canvas=$('yawRoverView'),rect=canvas.getBoundingClientRect();
@@ -814,7 +814,7 @@ $('feedbackControls').hidden=simulation;
 $('feedbackMode').value=feedback;
 function describeFeedback(){
   $('source').textContent=simulation?'PC simulation · no physical output':feedback==='ideal'?'STM32 controller · ideal state · physical motor output':feedback==='emulation'?'STM32 loaded-rover emulation · unloaded motor tracks wheel motion':'STM32 controller · encoder state · virtual pendulum';
-  $('position').previousElementSibling.textContent=feedback==='encoder'?'Encoder travel':'Predicted travel';
+  $('position').previousElementSibling.textContent=feedback==='encoder'||feedback==='emulation'?'Encoder travel':'Predicted travel';
   $('speed').previousElementSibling.textContent=feedback==='encoder'?'Encoder speed':'Predicted speed';
 }
 $('feedbackMode').onchange=guarded(()=>{
