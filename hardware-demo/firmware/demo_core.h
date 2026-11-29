@@ -44,7 +44,7 @@ typedef struct {
     float modeled_current_sq[2]; /* EMA of modeled winding current squared, not temperature */
     float tracking_pos_error_m, tracking_speed_error_m_s;
     unsigned jog_side;
-    uint32_t tick, seq, accepted_seq, echo_ms, jog_start;
+    uint32_t tick, seq, accepted_seq, echo_ms, jog_start, jog_duration_ms;
     float velocity, theta, omega, battery, reference, applied, jog, disturbance;
     /* PC Mode C-style balance-aware speed bias, active in board modes 3/4. */
     float balance_assist_force_N, balance_assist_reference_m;
