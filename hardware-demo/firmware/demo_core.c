@@ -262,6 +262,11 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
     correction=fmaxf(-.6f,fminf(.6f,correction+dt*accel));
     s->pitch_velocity_correction=correction;
     float correction_accel=(correction-previous_correction)/dt;
+    /* Keep commanded speed below the independent back-EMF stop threshold.
+       Reserve a full modeled current drop, rather than the stop's half drop. */
+    const float speed_cap=fmaxf(0.0f,(s->battery*DEMO_CONFIG.max_duty-
+        DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.model_current_limit_A)*
+        DEMO_CONFIG.radius_m/DEMO_CONFIG.ke_V_s_rad);
     if(s->dual_feedback){
         RoverCommand next=s->virtual_cmd;
         for(unsigned j=0;j<2;j++){
@@ -269,20 +274,21 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
             float p=virtual_x->p+sign*(float)s->heading*.4064f/2;
             float v=virtual_x->v+sign*(float)s->yaw_rate*.4064f/2;
             float ep=p-(s->odometry.wheel[j].position_m-s->side_origin[j]);
-            float target=v+correction+fmaxf(-.15f,fminf(.15f,2.0f*ep));
+            float target=fmaxf(-speed_cap,fminf(speed_cap,v+correction+fmaxf(-.15f,fminf(.15f,2.0f*ep))));
             float ev=target-s->odometry.velocity[j];
+            float motor_ev=target-s->odometry.wheel[j].velocity_m_s;
             s->side_error_s[j]=(fabsf(ep)>.25f||fabsf(ev)>.50f)?s->side_error_s[j]+dt:0;
             if(s->side_error_s[j]>.25f){s->fault=26;return ROVER_BAD_SAMPLE;}
             float integral=fmaxf(-.5f,fminf(.5f,s->side_integral[j]+.6f*dt*ev));
             float emf=DEMO_CONFIG.ke_V_s_rad*s->odometry.wheel[j].velocity_m_s/DEMO_CONFIG.radius_m;
             /* Continuous-rating baseline pending validated transient thermal model. */
-            float bound=DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.model_current_limit_A*.98f;
+            float bound=DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.model_current_limit_A*.95f;
             float lo=fmaxf(-DEMO_CONFIG.max_duty,(emf-bound)/s->battery);
             float hi=fminf(DEMO_CONFIG.max_duty,(emf+bound)/s->battery);
             if(lo>hi){s->fault=27;return ROVER_BAD_SAMPLE;}
             /* Provisional unloaded motor time constant, matched to host surrogate. */
             float acceleration_ff=DEMO_CONFIG.ke_V_s_rad*.08f*(s->target_dynamics.acceleration+correction_accel)/DEMO_CONFIG.radius_m;
-            float request=((DEMO_CONFIG.ke_V_s_rad+DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.viscous_Nm_s_rad/DEMO_CONFIG.kt_Nm_A)*target/DEMO_CONFIG.radius_m+acceleration_ff+1.5f*ev+integral)/s->battery;
+            float request=((DEMO_CONFIG.ke_V_s_rad+DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.viscous_Nm_s_rad/DEMO_CONFIG.kt_Nm_A)*target/DEMO_CONFIG.radius_m+acceleration_ff+2.0f*motor_ev+integral)/s->battery;
             /* Faster tracking slew, still bounded by measured-speed current envelope.
                Separate from the controlled-stop slew. */
             const float tracking_slew=6.0f*dt;
@@ -297,7 +303,7 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
     const float physical_p=s->enc.position_m-s->reference;
     const float physical_v=s->velocity;
     const float pos_error=virtual_x->p-physical_p;
-    const float target=virtual_x->v+correction+fmaxf(-0.15f,fminf(0.15f,2.0f*pos_error));
+    const float target=fmaxf(-speed_cap,fminf(speed_cap,virtual_x->v+correction+fmaxf(-0.15f,fminf(0.15f,2.0f*pos_error))));
     const float speed_error=target-physical_v;
     s->tracking_pos_error_m=pos_error;
     s->tracking_speed_error_m_s=speed_error;
@@ -310,10 +316,10 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
     float integral=fmaxf(-0.5f,fminf(0.5f,s->tracking_integral+0.6f*dt*speed_error));
     float v_request=(DEMO_CONFIG.ke_V_s_rad+DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.viscous_Nm_s_rad/DEMO_CONFIG.kt_Nm_A)*target/DEMO_CONFIG.radius_m
                    +DEMO_CONFIG.ke_V_s_rad*.08f*(s->target_dynamics.acceleration+correction_accel)/DEMO_CONFIG.radius_m
-                   +1.5f*speed_error+integral;
+                   +2.0f*(target-s->enc.velocity_m_s)+integral;
     const float measured_w=s->enc.velocity_m_s/DEMO_CONFIG.radius_m;
     const float emf=DEMO_CONFIG.ke_V_s_rad*measured_w;
-    const float current_V=DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.model_current_limit_A*.98f;
+    const float current_V=DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.model_current_limit_A*.95f;
     /* Physical output constrained by predicted command current at measured speed.
        Braking transients and true winding current are NOT guaranteed limited. */
     /* No arbitrary 20% duty cap: constrain PWM by modeled winding current,
