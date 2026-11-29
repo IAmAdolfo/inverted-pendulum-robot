@@ -52,3 +52,9 @@ subprocess.CalledProcessError: host-test.cmd returned non-zero exit status 2.
 - Dual odometry, yaw allocation, trajectory integration, fault rejection and precision grid PASS (4375 cases, peak absolute difference 2.76993293e-06).
 - MSVC C4244 warnings remain at rover_dynamics.c lines 24 and 62.
 - No demonstrated improvement in friction-course acceptance. Preserve existing acceptance and current limits; hardware validation pending.
+
+## Candidate 7f3129b — persistent friction rejection
+
+- Both motor PI paths: Ki 0.3 -> 2.0, integral bound 0.5 -> 1.1 V, remove leakage; retain existing anti-windup, current envelope and slew.
+- Hypothesis: persistent velocity error can build sufficient voltage to reject friction. Risk: retained integral may increase overshoot or reversals; evaluate strictly against baseline.
+- Host regression: PENDING. Hardware validation: PENDING. Do not deploy before review.
