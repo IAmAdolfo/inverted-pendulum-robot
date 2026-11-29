@@ -16,7 +16,7 @@ function nominalQuintic(t,distance,duration) {
 }
 export function clearTrajectory(){samples.length=0;}
 export function recordHardwareTrajectory({t,reference,encoderPosition,encoderSpeed,encoderAcceleration,predictedPosition,predictedSpeed,predictedAcceleration,ideal}) {
-  if(!reference || reference.flags===0 || !Number.isFinite(t))return;
+  if(!reference || (reference.flags===0 && !reference.count) || !Number.isFinite(t))return;
   const previous=samples.at(-1);
   if(previous && t<previous.t-1e-8)samples.length=0;
   if(previous && Math.abs(t-previous.t)<1e-8)return;
@@ -26,7 +26,7 @@ export function recordHardwareTrajectory({t,reference,encoderPosition,encoderSpe
     ?{position:predictedPosition,velocity:predictedSpeed,acceleration:predictedAcceleration}
     :{position:encoderPosition,velocity:encoderSpeed,acceleration:encoderAcceleration};
   if(![...Object.values(warped),...Object.values(nominal),...Object.values(actual)].every(Number.isFinite))return;
-  samples.push({t,warped,nominal,actual,hardware:true,ideal});
+  samples.push({t,warped,nominal,actual,hardware:true,ideal,phase:['off','leg 1','turn 1','leg 2','turn 2','leg 3','hold'][reference.count]});
   if(samples.length>MAX_SAMPLES)samples.shift();
 }
 export function recordTrajectory(s) {
@@ -90,9 +90,11 @@ function drawPanel(canvas,kind,field,min,max,start,end){
   }
   for(const [key,stroke,dash] of [[kind,color('--accent')||'#2aa',''],['actual',color('--danger')||'#c65','actual']]){
     ctx.beginPath();ctx.strokeStyle=stroke;ctx.lineWidth=2;ctx.setLineDash(dash?[6,4]:[]);
-    let started=false;
+    let started=false,previousTime=null;
     for(const sample of samples) {
-      const value=sample[key][field];if(sample.t<start||!Number.isFinite(value))continue;
+      const value=sample[key][field];if(sample.t<start||!Number.isFinite(value)){started=false;continue;}
+      if(previousTime!==null && sample.t-previousTime>(sample.hardware?.5:1))started=false;
+      previousTime=sample.t;
       if(!started){ctx.moveTo(X(sample.t),Y(value));started=true;}else ctx.lineTo(X(sample.t),Y(value));
     }
     if(started)ctx.stroke();
