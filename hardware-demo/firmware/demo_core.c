@@ -163,7 +163,7 @@ void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
         if(f->flags==7 && f->v[6]==3 && !s->dual_feedback){demo_core_stop(s,4);return;} /* Faults require STOP before a new Run. */
         s->first_fault=0;s->watchdog_events=0;s->max_command_gap_ms=0;
         s->yaw_enabled=false;s->heading_target=0;s->heading=s->yaw_rate=0;s->virtual_duty[0]=s->virtual_duty[1]=0;
-        s->forward_origin=s->odometry.position;
+        s->forward_origin=s->odometry.position;s->encoder_heading_origin=s->odometry.heading;
         for(unsigned j=0;j<2;j++){s->side_origin[j]=s->odometry.wheel[j].position_m;s->side_integral[j]=s->side_error_s[j]=0;}
         s->auto_stopping=false;s->balance_failed=false;s->virtual_applied=0;memset(&s->virtual_cmd,0,sizeof(s->virtual_cmd));s->fault=0;s->mode=f->flags;s->stop_seen=false;s->jog_start=now;
         s->jog_side=f->v[6]==1?1u:0u;
@@ -397,7 +397,7 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
          * encoder-driven observed pendulum. Never report the reference
          * trajectory as actual hardware motion. */
         bool ideal=s->mode==3;
-        if(s->mode==7 && s->dual_feedback){s->heading=s->odometry.heading;s->yaw_rate=s->odometry.yaw_rate;}
+        if(s->mode==7 && s->dual_feedback){s->heading=s->odometry.heading-s->encoder_heading_origin;s->yaw_rate=s->odometry.yaw_rate;}
         if(ideal && s->yaw_enabled){
             double next[2];
             if(!demo_dynamics_yaw(ideal?&s->dynamics:&s->target_dynamics,s->virtual_duty,s->battery,s->yaw_rate,dt,next)) {demo_core_stop(s,4);goto report;}
@@ -578,7 +578,7 @@ void demo_core_course(const DemoCore *s,DemoFrame *out){
     out->count=(uint32_t)(int32_t)(1e6f*(s->mode==7?s->target_dynamics.x[1]:s->dynamics.x[1]));
     out->flags=s->course.stage|(s->dual_feedback?16u:0u)|(s->yaw_limited?32u:0u);
     out->v[0]=(float)s->heading;out->v[1]=(float)s->heading_target;out->v[2]=(float)s->yaw_rate;
-    out->v[3]=s->odometry.heading;
+    out->v[3]=s->odometry.heading-s->encoder_heading_origin;
     out->v[4]=s->cmd.duty[0];out->v[5]=s->cmd.duty[1];
     out->v[6]=s->cmd.current_A[0];out->v[7]=s->cmd.current_A[1];
     out->v[8]=s->odometry.velocity[0];out->v[9]=s->odometry.velocity[1];
