@@ -63,6 +63,7 @@ const controllerActive=()=>mode===1||mode===3||mode===4||mode===7;
 const displayedPosition=()=>viewState?viewState.v[3]:(last?last.v[0]-origin:0);
 const displayedSpeed=()=>viewState?viewState.v[4]:(last?last.v[1]:0);
 let jogSide=0,jogDuration=200;
+let autoCharacterization=null,autoInternal=false,autoSideFrame=null;
 let mode=0,jog=0,origin=0,battery=11.1,pendulum=new Pendulum(),force=0,forceUntil=0;
 let history=[],elapsed=0,pending=null,writing=false,connecting=false,disconnecting=false,runAt=0,boardArmed=false;
 let rateN=0,rateAt=performance.now(),rate=0;
@@ -130,6 +131,7 @@ async function send(){
 function stop(message='Stopped. Encoder monitoring continues.'){
   if(simulation){void simAction({action:'pause'}).catch(e=>say(e.message));return;}
   if(mode && /fault|stale|gap|restart|disarmed|acknowledge/i.test(message) && !interruption)interruption={message,boardMs:last?.ms,elapsed};
+  if(autoCharacterization&&!autoInternal&&message!=='Direction-check pulse complete.')autoCharacterization.cancelled=true;
   mode=0;force=0;forceUntil=0;jog=0;boardArmed=false;say(message);void send();
 }
 function reset(){
@@ -151,6 +153,7 @@ function ready(){
 function simSetup(action){return {action,course_enabled:$('courseEnabled').checked,initial:finiteInput('initial',-Infinity,Infinity),battery:finiteInput('battery',8,12.7),trajectory:{enabled:$('trajectoryEnabled').checked,time_warp_enabled:$('trajectoryEnabled').checked&&$('trajectoryTimeWarp').checked,distance_m:finiteInput('trajectoryDistance',-20,20),duration_s:finiteInput('trajectoryDuration',1,120)},yaw:{wheelbase_m:finiteInput('wheelbaseM',.15,.8),tire_mu:finiteInput('tireMu',.05,1.5),inertia_scale:finiteInput('yawInertiaScale',.25,3),damping_scale:finiteInput('yawDampingScale',.25,3),scrub_scale:finiteInput('yawScrubScale',.25,3),enabled:$('yawEnabled').checked,target_deg:finiteInput('yawTarget',-180,180),duration_s:finiteInput('yawDuration',2,60)}};}
 function start(next,jogDuty=0){
   if(simulation){if(next!==1)throw Error('Motor pulses are Hardware-only');return simAction(simSetup('configure_run'));}
+  if(autoCharacterization&&!autoInternal)throw Error('Stop automated characterization first');
   ready();
   if(next===1){
     if(!config || (config.flags&3)!==3)throw Error('Controller firmware required; this board is monitor-only or pulse-only');
@@ -175,6 +178,8 @@ function commissioningRecord(event,f=null){
   if(commissioningRows.length<60000)commissioningRows.push(row);
 }
 function sample(f){
+  if(f.type===9&&f.v.every(Number.isFinite))autoSideFrame={f,at:performance.now()};
+  if(autoCharacterization&&f.type===2&&(f.flags&1)&&mode===2)autoCharacterization.ack=true;
   if([2,9,10,11].includes(f.type)&&f.v.every(Number.isFinite))commissioningRecord('packet_'+f.type,f);
   if(f.type===9&&f.v.every(Number.isFinite)){sideHistory.push([f.ms,f.count,f.flags&65535,...f.v.slice(0,4),f.v[4]*100,f.v[5]*100]);if(sideHistory.length>24000)sideHistory.shift();}
   if(f.type===12){if(!f.v.every(Number.isFinite)||f.v[0]<0||f.v[1]<0)return;trackingHistory.push([f.ms,...f.v.slice(0,10)]);if(trackingHistory.length>24000)trackingHistory.shift();$('rmsModel').textContent=`${Math.sqrt(f.v[0]).toFixed(3)} / ${Math.sqrt(f.v[1]).toFixed(3)}`;for(const [id,i] of [['trackingTarget',2],['trackingResidual',3],['trackingPosition',4],['pitchCorrection',5]])$(id).textContent=f.v[i].toFixed(3);return;}
@@ -358,6 +363,62 @@ function jogPulse(sign,reverse=false){
   start(2,duty);
   commissioningPulse++;commissioningSide=jogSide?'right':'left';commissioningDuty=duty*100;commissioningRecord('pulse_requested',last);
 }
+async function automatedCharacterization(){
+  if(autoCharacterization||commissioningStart!==null)throw Error('Stop the current recording first');
+  ready();
+  if(!(config.flags&512)||!(config.flags&1024)||config.count<1000)throw Error('Dual-channel extended pulse firmware required');
+  if(!writer||document.hidden)throw Error('Keep the connected dashboard visible');
+  const job={cancelled:false,ack:false};autoCharacterization=job;
+  const status=$('autoCharacterizationStatus'),startButton=$('autoCharacterizationStart');
+  const duration=$('characterizationDuration'),duty=$('characterizationDuty');
+  const oldDuty=duty.value,oldDuration=duration.value;
+  const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+  const check=()=>{
+    if(job.cancelled||document.hidden||!writer||!last||performance.now()-lastAt>100||!$('reviewed').checked||interruption||last.flags>>>8)throw Error('Cancelled or unsafe telemetry; inspect hardware before restarting');
+    if(commissioningRows.length>=59000)throw Error('Recording capacity reached');
+  };
+  async function waitStopped(){
+    const deadline=performance.now()+4000;let quietSince=null;
+    while(performance.now()<deadline){
+      check();
+      const a=autoSideFrame;
+      const quiet=!mode&&!(last.flags&1)&&a&&performance.now()-a.at<250&&Math.abs(a.f.v[2])<.005&&Math.abs(a.f.v[3])<.005&&Math.abs(a.f.v[4])<.001&&Math.abs(a.f.v[5])<.001;
+      if(quiet){quietSince??=performance.now();if(performance.now()-quietSince>=400)return;}
+      else quietSince=null;
+      await delay(25);
+    }
+    throw Error('Motor did not confirm stationary');
+  }
+  const tests=[];
+  for(const ms of [200,500,1000])for(const percent of [4,6,7,8,9,10])for(const side of [-1,1])for(const reverse of [false,true])tests.push({ms,percent,side,reverse});
+  commissioningRows=[];commissioningPulse=0;commissioningSide='';commissioningDuty='';commissioningStart=performance.now();
+  commissioningRecord('record_start',last);startButton.disabled=true;$('autoCharacterizationStop').disabled=false;
+  $('commissionRecord').disabled=true;duty.disabled=duration.disabled=true;
+  try{
+    for(let i=0;i<tests.length;i++){
+      const t=tests[i];await waitStopped();check();
+      status.textContent=`Test ${i+1}/${tests.length}: ${t.side<0?'L':'R'} ${t.reverse?'reverse':'forward'} ${t.percent}% · ${t.ms} ms`;
+      duty.value=String(t.percent);duration.value=String(t.ms);job.ack=false;
+      autoInternal=true;try{jogPulse(t.side,t.reverse);}finally{autoInternal=false;}
+      const deadline=performance.now()+t.ms+750;
+      while(performance.now()<deadline){
+        check();
+        if(job.ack&&!mode&&!(last.flags&1))break;
+        await delay(20);
+      }
+      if(!job.ack||mode||(last.flags&1))throw Error('Pulse acknowledgement or completion missing');
+      commissioningRecord('pulse_complete',last);
+      await waitStopped();
+    }
+    commissioningRecord('auto_complete',last);status.textContent='Complete — CSV ready to export';
+  }catch(e){
+    commissioningRecord('auto_abort',last);stop('Characterization stopped: '+e.message);status.textContent='Stopped — partial CSV retained. '+e.message;
+  }finally{
+    commissioningRecord('record_stop',last);commissioningStart=null;autoCharacterization=null;
+    startButton.disabled=false;$('autoCharacterizationStop').disabled=true;$('commissionRecord').disabled=false;
+    duty.disabled=duration.disabled=false;duty.value=oldDuty;duration.value=oldDuration;
+  }
+}
 if(!simulation){
   const panel=document.createElement('div');panel.style.cssText='margin:8px 0;display:grid;gap:6px';
   const label=document.createElement('label');label.textContent='Characterization pulse (actual PWM %)';
@@ -366,6 +427,10 @@ if(!simulation){
   select.value='4';label.append(select);panel.append(label);
   const durationLabel=document.createElement('label');durationLabel.textContent='Pulse duration';const duration=document.createElement('select');duration.id='characterizationDuration';for(const n of [200,500,1000]){const option=document.createElement('option');option.value=n;option.textContent=n+' ms';duration.append(option);}durationLabel.append(duration);panel.append(durationLabel);
   const note=document.createElement('small');note.textContent='Wheels suspended. Record commissioning, select a level, then pulse one side and direction. Wait for a complete stop before each pulse. Never exceed the firmware cap.';panel.append(note);
+  const autoStart=document.createElement('button');autoStart.id='autoCharacterizationStart';autoStart.textContent='Start automated characterization (72 pulses)';autoStart.onclick=guarded(automatedCharacterization);
+  const autoStop=document.createElement('button');autoStop.id='autoCharacterizationStop';autoStop.textContent='Stop automated characterization';autoStop.disabled=true;autoStop.onclick=()=>stop('Automated characterization cancelled.');
+  const autoStatus=document.createElement('small');autoStatus.id='autoCharacterizationStatus';autoStatus.textContent='4–10% PWM, 200/500/1000 ms; both sides and directions. Stay with the rig. Export CSV after completion.';
+  panel.append(autoStart,autoStop,autoStatus);
   $('jogLeft').parentElement.insertAdjacentElement('beforebegin',panel);
 }
 $('jogLeft').onclick=guarded(()=>jogPulse(-1));$('jogRight').onclick=guarded(()=>jogPulse(1));
@@ -461,6 +526,7 @@ function telemetryExportData(){
   return {headers:finalHeaders,rows:finalRows,filename:`rover-${simulation?'simulation':'hardware'}_${timestamp}`};
 }
 $('commissionRecord').onclick=guarded(()=>{
+  if(autoCharacterization)throw Error('Automated recording is active');
   if(simulation||mode||!last||performance.now()-lastAt>100)throw Error('Connect hardware and stop before recording');
   if(commissioningStart!==null){commissioningRecord('record_stop',last);commissioningStart=null;$('commissionRecord').textContent='Start commissioning recording';return;}
   commissioningRows=[];commissioningPulse=0;commissioningSide='';commissioningDuty='';commissioningStart=performance.now();commissioningRecord('record_start',last);$('commissionRecord').textContent='Stop commissioning recording';
@@ -523,7 +589,7 @@ function render(){
   $('connect').disabled=!!port||connecting||switching;
   $('sourceMode').disabled=connecting||disconnecting||switching;$('disconnect').disabled=!port;
   const canRun=!interruption&&!fallVisual&&!switching&&!!fresh&&!!config&&!!(last.flags&2)&&$('reviewed').checked&&!mode&&!(last.flags&1)&&!(last.flags>>>8);
-  $('run').disabled=!canRun || (config.flags&3)!==3;
+  $('run').disabled=!!autoCharacterization||!canRun || (config.flags&3)!==3;
   if(!simulation){const reason=interruption||fallVisual?'Reset interrupted experiment':switching?'Switching mode':!fresh?'Waiting for fresh telemetry':!config?'Waiting for firmware configuration':!(last.flags&2)?'Firmware output locked':!$('reviewed').checked?'Confirm safety review':last.flags>>>8?(faults[last.flags>>>8]||'Board fault '+(last.flags>>>8)):mode||(last.flags&1)?'Motor already active':(config.flags&3)!==3?'Commissioning-only firmware':'Ready to run';$('run').title=reason;if($('run').disabled)$('age').textContent+=' · Run blocked: '+reason;}
   if(!simulation){
     const modeC=!!(config?.flags&32);
@@ -538,7 +604,7 @@ function render(){
   if(!simulation){for(const id of ['motionMode','hardwareCourse','trajectoryEnabled','trajectoryTimeWarp','trajectoryDistance','trajectoryDuration','trajectoryApply'])$(id).disabled=!!mode||connecting||disconnecting||switching;
     syncTrajectoryWarpAvailability();
     $('trajectoryStatus').textContent=['Balance in place','Normal-time minimum jerk','Time-warped minimum jerk','Full autonomous course'][hardwareTrajectory.mode]+' · '+hardwareTrajectory.distance+' m / '+hardwareTrajectory.duration+' s';}
-  for(const id of ['jogLeft','jogRight','jogLeftReverse','jogRightReverse'])$(id).disabled=!canRun || !(config.count>0 && config.count<=2500);
+  for(const id of ['jogLeft','jogRight','jogLeftReverse','jogRightReverse'])$(id).disabled=!!autoCharacterization||!canRun || !(config.count>0 && config.count<=2500);
   $('normalStop').disabled=!fresh||!controllerActive()||!config||(config.flags&4)!==4;
   $('push').disabled=$('wind').disabled=!controllerActive();
   if(simulation && simState){

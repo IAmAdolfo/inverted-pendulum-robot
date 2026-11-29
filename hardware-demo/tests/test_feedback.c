@@ -112,6 +112,61 @@ static double friction_motor_step(double w,double volts,unsigned side){
     if(w*next<0 && fabs(volts)<threshold)return 0;
     return next;
 }
+/* Isolated velocity-loop experiment: no pendulum, yaw or course feedback.
+ * Diagnostic only: compare nominal PI with bounded breakaway feedforward. */
+static void independent_velocity_tracking(void){
+ const double targets[]={.005,.015,.03,.06,.10,0,-.005,-.015,-.03,-.06,-.10,0};
+ const double start[2][2]={{.888,.777},{.888,.999}};
+ const double running[2][2]={{.580,.574},{.602,.613}};
+ const double gain[2][2]={{.137,.119},{.110,.153}};
+ const double battery=11.1,R=DEMO_CONFIG.resistance_ohm,ke=DEMO_CONFIG.ke_V_s_rad;
+ const double radius=DEMO_CONFIG.radius_m;
+ for(unsigned side=0;side<2;side++)for(unsigned strategy=0;strategy<5;strategy++){
+  double w=0,integral=0,duty=0; unsigned moving_state=0, quiet=0;
+  for(unsigned step=0;step<sizeof(targets)/sizeof(targets[0]);step++){
+   double target=targets[step],sq=0,peak=0,late=0;
+   unsigned stalled=0,limited=0;
+   for(unsigned k=0;k<200;k++){
+    double speed=w*radius,error=target-speed;
+    unsigned dir=target<0;
+    double ff=(ke+R*DEMO_CONFIG.viscous_Nm_s_rad/DEMO_CONFIG.kt_Nm_A)*target/radius;
+    if(strategy==1 && target!=0){
+     double moving=fmin(1.,fabs(speed)/.025);
+     ff=target/gain[side][dir]+copysign(start[side][dir]*(1-moving)+running[side][dir]*moving,target);
+    }
+    if(strategy>=2){
+     /* Hysteresis: detect actual motion, not requested speed. */
+     double enter=.003,exit=.001;
+     if(fabs(speed)>enter){moving_state=1;quiet=0;}
+     else if(fabs(speed)<exit){if(++quiet>=3)moving_state=0;}
+     else quiet=0;
+     if(fabs(target)<.001){ff=0;integral=0;}
+     else if(target*speed<0 && fabs(speed)>exit){ff=target/gain[side][dir];}
+     else {
+      double friction=moving_state?running[side][dir]:start[side][dir];
+      double kp=strategy==2?2:strategy==3?8:16;
+      ff=target/gain[side][dir]+copysign(friction,target)+(kp-2)*error;
+     }
+    }
+    double request=ff+2*error+integral;
+    double cap=.95*DEMO_CONFIG.model_current_limit_A*R;
+    double lo=fmax(-battery,ke*w-cap),hi=fmin(battery,ke*w+cap);
+    double voltage=fmax(lo,fmin(hi,request));
+    double next=fmax(duty-.06,fmin(duty+.06,voltage/battery));
+    if(fabs(next*battery-request)>.01)limited++;
+    if(fabs(next*battery-request)<.01 || (request>next*battery && error<0) || (request<next*battery && error>0))
+     integral=fmax(-.5,fmin(.5,integral+.01*(.3*error-.5*integral)));
+    duty=next;
+    peak=fmax(peak,fabs((battery*duty-ke*w)/R));
+    w=friction_motor_step(w,battery*duty,side);
+    assert(isfinite(w) && isfinite(duty) && fabs(duty)<=1.00001);
+    if(fabs(target)>.001 && fabs(w*radius)<.002)stalled++;
+    if(k>=150){double e=target-w*radius;sq+=e*e;late+=w*radius;}
+   }
+   printf("Independent velocity side=%u strategy=%u target=%.3f late_speed=%.5f rms=%.5f stalled_ms=%u limited_ms=%u peak_A=%.3f\n",side,strategy,target,late/50,sqrt(sq/50),10*stalled,10*limited,peak);
+  }
+ }
+}
 static void motor_surrogate(bool friction){
  for(int supply=0;supply<2;supply++){
  const float battery=supply?11.1f:12.f;
@@ -127,9 +182,17 @@ static void motor_surrogate(bool friction){
   demo_core_tick(&s,0,20,&t);c=command(&t,7,angle*.0174532925f);c.v[2]=battery;demo_core_receive(&s,&c,20);
   assert(s.mode==7);
   double peak_current=0,peak_duty=0,final_peak_lean=0,final_peak_rate=0,final_peak_position=0,final_peak_speed=0;
+  unsigned reversals[2]={0},limited[2]={0},low_motion[2]={0},samples=0;
+  int last_sign[2]={0};
+  double error_sq[2]={0};
   for(ms=30;ms<=30020 && s.mode==7;ms+=10){
    for(unsigned j=0;j<2;j++){
     double duty=fmax(-DEMO_CONFIG.max_duty,fmin(DEMO_CONFIG.max_duty,s.cmd.duty[j]));
+    int sign=(duty>.005)-(duty<-.005);
+    if(sign && last_sign[j] && sign!=last_sign[j])reversals[j]++;
+    if(sign)last_sign[j]=sign;
+    if(fabs(s.requested_duty[j]-duty)>.005)limited[j]++;
+    if(fabs(w[j]*DEMO_CONFIG.radius_m)<.005 && fabs(duty)>.04)low_motion[j]++;
     double current=(battery*duty-DEMO_CONFIG.ke_V_s_rad*w[j])/DEMO_CONFIG.resistance_ohm;
     double steady=battery*duty/(DEMO_CONFIG.ke_V_s_rad+DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.viscous_Nm_s_rad/DEMO_CONFIG.kt_Nm_A);
     if(friction)w[j]=friction_motor_step(w[j],battery*duty,j);else w[j]+=(steady-w[j])*(1-exp(-.01/.08));
@@ -143,6 +206,11 @@ static void motor_surrogate(bool friction){
    c=command(&t,7,0);c.v[2]=battery;demo_core_receive(&s,&c,ms);demo_core_tick(&s,counts[0],ms,&t);
    assert(isfinite(s.dynamics.x[2]));
    if(ms>=25030){
+    samples++;
+    for(unsigned j=0;j<2;j++){
+      double e=s.target_dynamics.x[1]+s.pitch_velocity_correction-od.velocity[j];
+      error_sq[j]+=e*e;
+    }
     final_peak_lean=fmax(final_peak_lean,fabs(s.dynamics.x[2]));
     final_peak_rate=fmax(final_peak_rate,fabs(s.dynamics.x[3]));
     final_peak_position=fmax(final_peak_position,fabs(s.dynamics.x[0]));
@@ -159,6 +227,7 @@ static void motor_surrogate(bool friction){
   bool settled=recovered && final_peak_rate<.03490659 && final_peak_position<.02 && final_peak_speed<.03;
   printf("Five-second settling: %s lean_deg=%.4f rate_deg_s=%.4f position_m=%.4f speed_m_s=%.4f\n",settled?"PASS":"FAIL",final_peak_lean*57.2957795,final_peak_rate*57.2957795,final_peak_position,final_peak_speed);
   fflush(stdout);
+  printf("Motor diagnostics friction=%d battery=%.1f angle=%d reversals_L=%u reversals_R=%u limited_ms_L=%u limited_ms_R=%u low_motion_ms_L=%u low_motion_ms_R=%u final_samples=%u center_reference_velocity_rms_L=%.5f center_reference_velocity_rms_R=%.5f\n",friction,battery,angle,reversals[0],reversals[1],10*limited[0],10*limited[1],10*low_motion[0],10*low_motion[1],samples,samples?sqrt(error_sq[0]/samples):NAN,samples?sqrt(error_sq[1]/samples):NAN);
   /* Enforce the demonstrated recovery envelope; +/-10 degrees remains a release blocker. */
   if(!friction){if(abs(angle)<=5)assert(settled);
   else if(!settled){assert(s.mode==5 && s.fault==25);}}
@@ -209,6 +278,7 @@ static void frozen_encoder_regression(void){
 int main(void) {
     frozen_encoder_regression();
     dynamics_consistency();
+    independent_velocity_tracking();
     motor_surrogate(false);
     motor_surrogate(true);
     commissioning_transitions();
@@ -610,7 +680,7 @@ int main(void) {
     puts("Dual motor course with synthetic encoder feedback passed");
     /* Independent motor plant course diagnostic: never substitute target
        position or speed for measured encoder feedback. */
-    {
+    for(unsigned friction=0;friction<2;friction++){
         uint32_t counts[2]={0,0},arr[2]={UINT32_MAX,65535};
         int signs[2]={1,1};
         double w[2]={0},position[2]={0},peak=0;
@@ -630,20 +700,32 @@ int main(void) {
                 double amps=(volts-DEMO_CONFIG.ke_V_s_rad*w[j])/DEMO_CONFIG.resistance_ohm;
                 peak=fmax(peak,fabs(amps));
                 double steady=volts/(DEMO_CONFIG.ke_V_s_rad+DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.viscous_Nm_s_rad/DEMO_CONFIG.kt_Nm_A);
-                w[j]+=(steady-w[j])*(1-exp(-.01/.08));
+                if(friction)w[j]=friction_motor_step(w[j],volts,j);else w[j]+=(steady-w[j])*(1-exp(-.01/.08));
                 position[j]+=.01*w[j];
                 counts[j]=(uint32_t)(int64_t)llround(position[j]*DEMO_CONFIG.counts_per_rev/6.283185307179586)&arr[j];
             }
             assert(rover_odometry_update(&od,counts,.01f,.4064f,.03f,&DEMO_CONFIG));
             assert(demo_core_dual_feedback(&s,&od));
             c=command(&t,7,0);c.v[2]=11.1f;c.v[6]=3;c.v[7]=5;c.v[8]=8;
-            demo_core_receive(&s,&c,ms);demo_core_tick(&s,counts[0],ms,&t);
+            unsigned stage_before=s.course.stage;
+            if(friction && (ms%1000==0 || s.course.elapsed>=119.98f)){
+                double target=s.course_origin+(stage_before%2?rover_course_distance(stage_before):0);
+                printf("Friction course trace ms=%u stage=%u elapsed=%.3f dwell=%.3f p_error=%.5f v=%.5f lean_deg=%.4f rate_deg_s=%.4f heading_error_deg=%.4f yaw_rate_deg_s=%.4f phase=%.4f duration=%.4f yaw_limited=%d saturated=%d duty_L=%.4f duty_R=%.4f\n",
+                    ms,stage_before,s.course.elapsed,s.course.dwell,s.dynamics.x[0]-target,s.dynamics.x[1],s.dynamics.x[2]*57.2957795,s.dynamics.x[3]*57.2957795,(s.heading-s.heading_target)*57.2957795,s.yaw_rate*57.2957795,s.warp.phase,s.trajectory_duration_s,s.yaw_limited,s.virtual_cmd.saturated,s.cmd.duty[0],s.cmd.duty[1]);
+            }
+            demo_core_receive(&s,&c,ms);
+            if(s.mode!=7)printf("Course command fault ms=%u stage=%u fault=%u\n",ms,stage_before,s.fault);
+            else {
+                demo_core_tick(&s,counts[0],ms,&t);
+                if(s.mode!=7)printf("Course tick exit ms=%u stage=%u mode=%u fault=%u\n",ms,stage_before,s.mode,s.fault);
+            }
             for(unsigned j=0;j<2;j++)assert(isfinite(s.cmd.duty[j]) && fabsf(s.cmd.duty[j])<=DEMO_CONFIG.max_duty+1e-5f);
         }
         bool completed=s.mode==7 && s.course.stage==6 && fabs(od.position-13)<=.10 && fabs(od.heading+3.141592653589793)<=.10;
         printf("Motor course acceptance: %s elapsed_ms=%u stage=%u fault=%u measured_p=%.3f measured_heading=%.3f peak_A=%.3f\n",completed?"PASS":"FAIL",ms-30,s.course.stage,s.fault,od.position,od.heading,peak);
         fflush(stdout);
-        assert(completed);
+        if(!friction)assert(completed);
+        printf("Course model friction=%u result=%s mode=%u fault=%u\n",friction,completed?"PASS":"FAIL",s.mode,s.fault);
         c=command(&t,0,0);c.v[2]=11.1f;demo_core_receive(&s,&c,ms);
         assert(s.mode==0 && s.cmd.duty[0]==0 && s.cmd.duty[1]==0);
     }

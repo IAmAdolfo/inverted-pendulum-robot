@@ -146,12 +146,15 @@ void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
        f->v[2]<DEMO_CONFIG.battery_min_V || f->v[2]>DEMO_CONFIG.battery_max_V ||
        (f->flags<=2 && fabsf(f->v[3]-s->enc.position_m)>2) || fabsf(f->v[4])>DEMO_JOG_DUTY+0.000001f || fabsf(f->v[5])>20 || (f->flags>=3 && f->flags!=5 && (f->v[6]<0 || f->v[6]>3 || floorf(f->v[6])!=f->v[6] || fabsf(f->v[7])>20 || (f->v[6]!=0 && (f->v[8]<1 || f->v[8]>120))))) { demo_core_stop(s,4);return; }
     if(f->flags==7 && f->v[9]!=0.0f && f->v[9]!=1.0f){demo_core_stop(s,4);return;}
+    if(f->flags==2 && (f->v[9]<0 || f->v[9]>2 || floorf(f->v[9])!=f->v[9])){demo_core_stop(s,4);return;}
+    if(f->flags==2 && f->v[9]!=0 && (f->v[7]!=2000 || fabsf(f->v[4])<=.10f || !s->dual_feedback)){demo_core_stop(s,4);return;}
     if(f->flags==2 && (f->v[6]!=0 && f->v[6]!=1)){demo_core_stop(s,4);return;}
-    if(f->flags==2 && f->v[7]!=0 && f->v[7]!=200 && f->v[7]!=500 && f->v[7]!=1000){demo_core_stop(s,4);return;}
+    if(f->flags==2 && f->v[7]!=0 && f->v[7]!=200 && f->v[7]!=500 && f->v[7]!=1000 && f->v[7]!=2000){demo_core_stop(s,4);return;}
 #if defined(DEMO_SCOPE_TEST) && DEMO_SCOPE_TEST
     if(f->flags==2 && f->v[7]>200){demo_core_stop(s,4);return;}
 #endif
-    if(s->mode==2 && f->flags==2 && (s->jog_side!=(unsigned)f->v[6] || s->jog!=f->v[4] || s->jog_duration_ms!=(f->v[7]==0?200u:(uint32_t)f->v[7]))){demo_core_stop(s,4);return;}
+    if(f->flags==2 && (fabsf(f->v[4])>.100001f || f->v[7]>1000) && !s->dual_feedback){demo_core_stop(s,4);return;}
+    if(s->mode==2 && f->flags==2 && (s->jog_side!=(unsigned)f->v[6] || s->jog!=f->v[4] || s->jog_duration_ms!=(f->v[7]==0?200u:(uint32_t)f->v[7]) || s->jog_profile!=(unsigned)f->v[9])){demo_core_stop(s,4);return;}
     if(f->flags!=3 && f->flags!=7 && f->v[6]==3 && f->flags!=5){demo_core_stop(s,4);return;}
     if(s->mode && s->command_seen && now-s->last_command_ms>s->max_command_gap_ms)s->max_command_gap_ms=now-s->last_command_ms;
     s->last_command_ms=now;s->command_seen=true;
@@ -173,6 +176,7 @@ void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
         for(unsigned j=0;j<2;j++){s->side_origin[j]=s->odometry.wheel[j].position_m;s->side_integral[j]=s->side_error_s[j]=0;}
         s->auto_stopping=false;s->balance_failed=false;s->virtual_applied=0;memset(&s->virtual_cmd,0,sizeof(s->virtual_cmd));s->fault=0;s->mode=f->flags;s->stop_seen=false;s->jog_start=now;
         s->jog_side=f->v[6]==1?1u:0u;
+        s->jog_profile=f->flags==2?(unsigned)f->v[9]:0;
         s->jog_duration_ms=f->flags==2 && f->v[7]!=0?(uint32_t)f->v[7]:200u;
         s->balance_assist_force_N=0;s->balance_assist_reference_m=0;
         s->tracking_integral=s->tracking_error_s=s->tracking_target_m_s=0;
@@ -266,6 +270,15 @@ static void demo_mode_c_reference(DemoCore *s,RoverState *reference,
  * not inertia, torque, winding temperature or loaded current.
  * Commission gains and current model before powered tests.
  */
+static float unloaded_friction_voltage(unsigned side,float target,float measured) {
+    const float forward[2]={.45f,.40f}, reverse[2]={.48f,.38f};
+    float magnitude=target>=0?forward[side]:reverse[side];
+    float blend=target/(.035f+fabsf(target));
+    /* Fade when the wheel is already outrunning the requested motion. */
+    if(target*measured>0 && fabsf(measured)>fabsf(target))
+        blend*=fabsf(target)/(fabsf(measured)+.001f);
+    return magnitude*blend;
+}
 static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,float dt) {
     /* Outer pitch-error feedback: request corrective base velocity relative
        to the loaded reference. Provisional gains, bounded before motor PI. */
@@ -278,9 +291,14 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
     float accel=27.41f*pitch_error+7.0f*rate_error+.25f*position_error+2.3f*velocity_error;
     /* Feed forward only the correction actually admitted by the velocity bound. */
     float previous_correction=correction;
-    correction=fmaxf(-.6f,fminf(.6f,correction+dt*(accel-2.0f*correction)));
+    /* Near a stationary reference, damp accumulated correction without
+       disabling pitch feedback. Fade damping out during translation. */
+    const float stationary_weight=1.0f-fminf(1.0f,fabsf(virtual_x->v)/0.15f);
+    correction=fmaxf(-.6f,fminf(.6f,correction+dt*(accel-1.0f*stationary_weight*correction)));
     s->pitch_velocity_correction=correction;
     float correction_accel=(correction-previous_correction)/dt;
+    /* Preserve full admitted correction acceleration: factorial course candidate. */
+    const float ff_accel=s->target_dynamics.acceleration+correction_accel;
     /* Keep commanded speed below the independent back-EMF stop threshold.
        Reserve a full modeled current drop, rather than the stop's half drop. */
     const float speed_cap=fmaxf(0.0f,(s->battery*DEMO_CONFIG.max_duty-
@@ -304,8 +322,7 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
             float ep=p-(s->odometry.wheel[j].position_m-s->side_origin[j]);
             float target=fmaxf(-speed_cap,fminf(speed_cap,v+correction+fmaxf(-.15f,fminf(.15f,2.0f*ep))));
             float ev=target-s->odometry.velocity[j];
-            /* Blend raw and filtered velocity to reduce quantization-driven PWM chatter. */
-            float motor_ev=target-(.5f*s->odometry.wheel[j].velocity_m_s+.5f*s->odometry.velocity[j]);
+            float motor_ev=target-s->odometry.wheel[j].velocity_m_s;
             s->side_error_s[j]=(fabsf(ep)>.25f||fabsf(ev)>.50f)?s->side_error_s[j]+dt:0;
             if(s->side_error_s[j]>.25f){s->fault=26;return ROVER_BAD_SAMPLE;}
             float integral=fmaxf(-.5f,fminf(.5f,s->side_integral[j]+dt*(.3f*ev-.5f*s->side_integral[j])));
@@ -316,8 +333,8 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
             float hi=fminf(DEMO_CONFIG.max_duty,(emf+bound)/s->battery);
             if(lo>hi){s->fault=27;return ROVER_BAD_SAMPLE;}
             /* Provisional unloaded motor time constant, matched to host surrogate. */
-            float acceleration_ff=DEMO_CONFIG.ke_V_s_rad*.08f*(s->target_dynamics.acceleration+correction_accel)/DEMO_CONFIG.radius_m;
-            float request=((DEMO_CONFIG.ke_V_s_rad+DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.viscous_Nm_s_rad/DEMO_CONFIG.kt_Nm_A)*target/DEMO_CONFIG.radius_m+acceleration_ff+2.0f*motor_ev+integral)/s->battery;
+            float acceleration_ff=DEMO_CONFIG.ke_V_s_rad*.08f*ff_accel/DEMO_CONFIG.radius_m;
+            float request=((DEMO_CONFIG.ke_V_s_rad+DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.viscous_Nm_s_rad/DEMO_CONFIG.kt_Nm_A)*target/DEMO_CONFIG.radius_m+acceleration_ff+2.0f*motor_ev+integral+0.5f*unloaded_friction_voltage(j,target,s->odometry.wheel[j].velocity_m_s))/s->battery;
             s->requested_duty[j]=request;
             /* Faster tracking slew, still bounded by measured-speed current envelope.
                Separate from the controlled-stop slew. */
@@ -342,11 +359,12 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
     s->tracking_error_s=(fabsf(pos_error)>0.25f || fabsf(speed_error)>0.50f)
         ?s->tracking_error_s+dt:0.0f;
     if(s->tracking_error_s>0.25f){s->fault=26;return ROVER_BAD_SAMPLE;}
-    /* Conservative, provisional voltage PI; anti-windup and slew limiting. */
-    float integral=fmaxf(-0.5f,fminf(0.5f,s->tracking_integral+dt*(.3f*speed_error-.5f*s->tracking_integral)));
+    /* Bounded leaky voltage PI: avoid persistent friction windup; existing
+       anti-windup and current envelope remain authoritative. */
+    float integral=fmaxf(-.5f,fminf(.5f,s->tracking_integral+dt*(.3f*speed_error-.5f*s->tracking_integral)));
     float v_request=(DEMO_CONFIG.ke_V_s_rad+DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.viscous_Nm_s_rad/DEMO_CONFIG.kt_Nm_A)*target/DEMO_CONFIG.radius_m
-                   +DEMO_CONFIG.ke_V_s_rad*.08f*(s->target_dynamics.acceleration+correction_accel)/DEMO_CONFIG.radius_m
-                   +2.0f*(target-(.5f*s->enc.velocity_m_s+.5f*physical_v))+integral;
+                   +DEMO_CONFIG.ke_V_s_rad*.08f*ff_accel/DEMO_CONFIG.radius_m
+                   +2.0f*(target-s->enc.velocity_m_s)+integral+0.5f*unloaded_friction_voltage(0,target,s->enc.velocity_m_s);
     const float measured_w=s->enc.velocity_m_s/DEMO_CONFIG.radius_m;
     const float emf=DEMO_CONFIG.ke_V_s_rad*measured_w;
     const float current_V=DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.model_current_limit_A*.95f;
@@ -414,7 +432,20 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
         s->virtual_applied=0;slowdown_output(s,dt);
     } else if(s->mode==2) {
         if(now-s->jog_start>=s->jog_duration_ms)demo_core_stop(s,0);
-        else s->applied=s->jog;
+        else if(fabsf(s->jog)>.100001f || s->jog_duration_ms>1000){
+            float speed=s->odometry.wheel[s->jog_side].velocity_m_s;
+            float desired=s->jog;
+            unsigned age=now-s->jog_start;
+            if(s->jog_profile==1 && age<1000)desired=copysignf(.10f,s->jog);
+            if(s->jog_profile==2 && age>=1000)desired=copysignf(.10f,s->jog);
+            /* Bound transition rate; zero PWM at expiry remains braking. */
+            desired=fmaxf(s->applied-.02f,fminf(s->applied+.02f,desired));
+            float emf=DEMO_CONFIG.ke_V_s_rad*speed/DEMO_CONFIG.radius_m;
+            float cap=DEMO_JOG_CURRENT_LIMIT_A*DEMO_CONFIG.resistance_ohm;
+            if(!s->dual_feedback || !isfinite(emf) || fabsf(emf)>cap ||
+               fabsf(desired*s->battery-emf)>cap)demo_core_stop(s,27);
+            else s->applied=desired;
+        }else s->applied=s->jog;
     } else if(s->mode==3 || s->mode==4 || s->mode==7) {
         /* Mode 7 keeps a loaded reference trajectory separate from the
          * encoder-driven observed pendulum. Never report the reference
@@ -506,7 +537,7 @@ report:
         for(unsigned j=0;j<2;j++){
             float speed=s->dual_feedback?s->odometry.wheel[j].velocity_m_s:s->enc.velocity_m_s;
             float duty=(s->mode==7 || s->mode==5)?s->cmd.duty[j]:0.0f;
-            if(s->mode==2 && j==s->jog_side)duty=s->jog;
+            if(s->mode==2 && j==s->jog_side)duty=s->applied;
             float amps=(duty*s->battery-DEMO_CONFIG.ke_V_s_rad*speed/DEMO_CONFIG.radius_m)/DEMO_CONFIG.resistance_ohm;
             if(isfinite(amps))s->modeled_current_sq[j]+=dt/(10.0f+dt)*(amps*amps-s->modeled_current_sq[j]);
         }
@@ -568,7 +599,7 @@ void demo_core_config(DemoFrame *out) {
     out->flags|=256u; /* course telemetry */
     out->flags|=256u;
     out->flags|=128u; /* onboard quintic trajectory selector */
-    out->flags|=512u|1024u; /* selectable channel and duration */
+    out->flags|=512u|1024u|2048u; /* selectable channel and duration */
 #endif
     #if defined(DEMO_SCOPE_TEST) && DEMO_SCOPE_TEST && DEMO_SCOPE_SIDE == 2
     out->flags|=512u; /* selectable commissioning channel */
