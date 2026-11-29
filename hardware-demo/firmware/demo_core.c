@@ -282,7 +282,10 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
     float accel=27.41f*pitch_error+7.0f*rate_error+.25f*position_error+2.3f*velocity_error;
     /* Feed forward only the correction actually admitted by the velocity bound. */
     float previous_correction=correction;
-    correction=fmaxf(-.6f,fminf(.6f,correction+dt*accel));
+    /* Near a stationary reference, damp accumulated correction without
+       disabling pitch feedback. Fade damping out during translation. */
+    const float stationary_weight=1.0f-fminf(1.0f,fabsf(virtual_x->v)/0.15f);
+    correction=fmaxf(-.6f,fminf(.6f,correction+dt*(accel-1.0f*stationary_weight*correction)));
     s->pitch_velocity_correction=correction;
     float correction_accel=(correction-previous_correction)/dt;
     /* Smooth the acceleration feedforward near stationary references, where
