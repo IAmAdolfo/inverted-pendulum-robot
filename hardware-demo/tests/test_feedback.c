@@ -112,6 +112,47 @@ static double friction_motor_step(double w,double volts,unsigned side){
     if(w*next<0 && fabs(volts)<threshold)return 0;
     return next;
 }
+/* Isolated velocity-loop experiment: no pendulum, yaw or course feedback.
+ * Diagnostic only: compare nominal PI with bounded breakaway feedforward. */
+static void independent_velocity_tracking(void){
+ const double targets[]={.005,.015,.03,.06,.10,0,-.005,-.015,-.03,-.06,-.10,0};
+ const double start[2][2]={{.888,.777},{.888,.999}};
+ const double running[2][2]={{.580,.574},{.602,.613}};
+ const double gain[2][2]={{.137,.119},{.110,.153}};
+ const double battery=11.1,R=DEMO_CONFIG.resistance_ohm,ke=DEMO_CONFIG.ke_V_s_rad;
+ const double radius=DEMO_CONFIG.radius_m;
+ for(unsigned side=0;side<2;side++)for(unsigned strategy=0;strategy<2;strategy++){
+  double w=0,integral=0,duty=0;
+  for(unsigned step=0;step<sizeof(targets)/sizeof(targets[0]);step++){
+   double target=targets[step],sq=0,peak=0,late=0;
+   unsigned stalled=0,limited=0;
+   for(unsigned k=0;k<200;k++){
+    double speed=w*radius,error=target-speed;
+    unsigned dir=target<0;
+    double ff=(ke+R*DEMO_CONFIG.viscous_Nm_s_rad/DEMO_CONFIG.kt_Nm_A)*target/radius;
+    if(strategy && target!=0){
+     double moving=fmin(1.,fabs(speed)/.025);
+     ff=target/gain[side][dir]+copysign(start[side][dir]*(1-moving)+running[side][dir]*moving,target);
+    }
+    double request=ff+2*error+integral;
+    double cap=.95*DEMO_CONFIG.model_current_limit_A*R;
+    double lo=fmax(-battery,ke*w-cap),hi=fmin(battery,ke*w+cap);
+    double voltage=fmax(lo,fmin(hi,request));
+    double next=fmax(duty-.06,fmin(duty+.06,voltage/battery));
+    if(fabs(next*battery-request)>.01)limited++;
+    if(fabs(next*battery-request)<.01 || (request>next*battery && error<0) || (request<next*battery && error>0))
+     integral=fmax(-.5,fmin(.5,integral+.01*(.3*error-.5*integral)));
+    duty=next;
+    peak=fmax(peak,fabs((battery*duty-ke*w)/R));
+    w=friction_motor_step(w,battery*duty,side);
+    assert(isfinite(w) && isfinite(duty) && fabs(duty)<=1.00001);
+    if(fabs(target)>.001 && fabs(w*radius)<.002)stalled++;
+    if(k>=150){double e=target-w*radius;sq+=e*e;late+=w*radius;}
+   }
+   printf("Independent velocity side=%u strategy=%u target=%.3f late_speed=%.5f rms=%.5f stalled_ms=%u limited_ms=%u peak_A=%.3f\n",side,strategy,target,late/50,sqrt(sq/50),10*stalled,10*limited,peak);
+  }
+ }
+}
 static void motor_surrogate(bool friction){
  for(int supply=0;supply<2;supply++){
  const float battery=supply?11.1f:12.f;
@@ -223,6 +264,7 @@ static void frozen_encoder_regression(void){
 int main(void) {
     frozen_encoder_regression();
     dynamics_consistency();
+    independent_velocity_tracking();
     motor_surrogate(false);
     motor_surrogate(true);
     commissioning_transitions();
