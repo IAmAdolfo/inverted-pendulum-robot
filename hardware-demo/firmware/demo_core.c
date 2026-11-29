@@ -68,6 +68,9 @@ static RoverStatus yaw_step(DemoCore *s,const RoverState *x,float dt) {
     return ROVER_OK;
 }
 void demo_core_stop(DemoCore *s,unsigned fault) {
+    if(fault && !s->first_fault)s->first_fault=fault;
+    if(fault==1 && s->mode)s->watchdog_events++;
+    s->requested_duty[0]=s->requested_duty[1]=0;
     s->pitch_velocity_correction=0;
     s->course=(RoverCourse){0};memset(s->side_integral,0,sizeof(s->side_integral));memset(s->side_error_s,0,sizeof(s->side_error_s));s->yaw_enabled=false;s->yaw_limited=false;s->virtual_duty[0]=s->virtual_duty[1]=0;
     s->mode=0;s->applied=0;s->virtual_applied=0;s->fault=fault;s->stop_seen=false;s->disturbance=0;
@@ -145,6 +148,8 @@ void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
     if(f->flags==2 && (f->v[6]!=0 && f->v[6]!=1)){demo_core_stop(s,4);return;}
     if(s->mode==2 && f->flags==2 && s->jog_side!=(unsigned)f->v[6]){demo_core_stop(s,4);return;}
     if(f->flags!=3 && f->flags!=7 && f->v[6]==3 && f->flags!=5){demo_core_stop(s,4);return;}
+    if(s->mode && s->command_seen && now-s->last_command_ms>s->max_command_gap_ms)s->max_command_gap_ms=now-s->last_command_ms;
+    s->last_command_ms=now;s->command_seen=true;
     if(!DEMO_MOTOR_ALLOWED) { demo_core_stop(s,7);return; }
     if(f->flags==5 && s->mode!=5) {
         if(s->mode!=1 && s->mode!=3 && s->mode!=4 && s->mode!=7)return; /* Never arm from STOP/jog. */
@@ -156,6 +161,7 @@ void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
         if(f->flags!=2 && fabsf(f->v[0])>=ROVER_BALANCE_FAILED_RAD){demo_core_stop(s,4);return;}
         if(!s->stop_seen)return;
         if(f->flags==7 && f->v[6]==3 && !s->dual_feedback){demo_core_stop(s,4);return;} /* Faults require STOP before a new Run. */
+        s->first_fault=0;s->watchdog_events=0;s->max_command_gap_ms=0;
         s->yaw_enabled=false;s->heading_target=0;s->heading=s->yaw_rate=0;s->virtual_duty[0]=s->virtual_duty[1]=0;
         s->forward_origin=s->odometry.position;
         for(unsigned j=0;j<2;j++){s->side_origin[j]=s->odometry.wheel[j].position_m;s->side_integral[j]=s->side_error_s[j]=0;}
@@ -289,6 +295,7 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
             /* Provisional unloaded motor time constant, matched to host surrogate. */
             float acceleration_ff=DEMO_CONFIG.ke_V_s_rad*.08f*(s->target_dynamics.acceleration+correction_accel)/DEMO_CONFIG.radius_m;
             float request=((DEMO_CONFIG.ke_V_s_rad+DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.viscous_Nm_s_rad/DEMO_CONFIG.kt_Nm_A)*target/DEMO_CONFIG.radius_m+acceleration_ff+2.0f*motor_ev+integral)/s->battery;
+            s->requested_duty[j]=request;
             /* Faster tracking slew, still bounded by measured-speed current envelope.
                Separate from the controlled-stop slew. */
             const float tracking_slew=6.0f*dt;
@@ -328,6 +335,7 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
     float low=fmaxf(-DEMO_CONFIG.max_duty,(emf-current_V)/s->battery);
     float high=fminf(DEMO_CONFIG.max_duty,(emf+current_V)/s->battery);
     if(low>high){s->fault=27;return ROVER_BAD_SAMPLE;}
+    s->requested_duty[0]=v_request/s->battery;
     float desired=fmaxf(low,fminf(high,v_request/s->battery));
     float slew=6.0f*dt;
     float applied=fmaxf(s->applied-slew,fminf(s->applied+slew,desired));
@@ -476,6 +484,7 @@ report:
             if(isfinite(amps))s->modeled_current_sq[j]+=dt/(10.0f+dt)*(amps*amps-s->modeled_current_sq[j]);
         }
     }
+    if(s->fault && !s->first_fault)s->first_fault=s->fault;
     memset(out,0,sizeof(*out));out->type=2;out->seq=s->seq;out->ms=now;out->count=count;
     out->flags=(s->mode?1u:0u)|(DEMO_MOTOR_ALLOWED?2u:0u)|(s->cmd.saturated?4u:0u)|(s->mode==2?8u:0u)|(s->auto_stopping?16u:0u)|(s->balance_failed?32u:0u)|((s->mode==3||s->mode==4||s->mode==7) && fabsf(s->balance_assist_force_N)>0.05f?64u:0u)|(s->fault<<8);
     float values[10]={s->enc.position_m,s->velocity,s->cmd.requested_force_N,s->cmd.limited_force_N,s->applied,s->cmd.current_A[0],s->battery,DEMO_CONFIG.counts_per_rev,DEMO_CONFIG.radius_m,dt};
