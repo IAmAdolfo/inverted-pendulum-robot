@@ -266,6 +266,23 @@ static void demo_mode_c_reference(DemoCore *s,RoverState *reference,
  * not inertia, torque, winding temperature or loaded current.
  * Commission gains and current model before powered tests.
  */
+/* Experimental low-speed tracking: bounded assistance only when motion
+ * is requested and the wheel is nearly stationary. Fade during motion,
+ * suppress during reversal, and retain the downstream current envelope.
+ * Thresholds are provisional unloaded commissioning estimates. */
+static float low_speed_assist(unsigned side,float target,float measured,float nominal){
+    const float start[2][2]={{.888f,.777f},{.888f,.999f}};
+    const float running[2][2]={{.580f,.574f},{.602f,.613f}};
+    float speed=fabsf(measured), demand=fabsf(target);
+    if(demand<.005f || target*nominal<=0 || (speed>.005f && target*measured<0))return 0;
+    unsigned dir=target<0;
+    float gate=fminf(1.f,(demand-.005f)/.025f);
+    float moving=fminf(1.f,speed/.025f);
+    float fade=fmaxf(0.f,1.f-speed/.10f);
+    float threshold=start[side][dir]*(1.f-moving)+running[side][dir]*moving;
+    float deficit=fmaxf(0.f,threshold-fabsf(nominal));
+    return copysignf(gate*fade*deficit,target);
+}
 static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,float dt) {
     /* Outer pitch-error feedback: request corrective base velocity relative
        to the loaded reference. Provisional gains, bounded before motor PI. */
@@ -318,6 +335,7 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
             /* Provisional unloaded motor time constant, matched to host surrogate. */
             float acceleration_ff=DEMO_CONFIG.ke_V_s_rad*.08f*(s->target_dynamics.acceleration+correction_accel)/DEMO_CONFIG.radius_m;
             float request=((DEMO_CONFIG.ke_V_s_rad+DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.viscous_Nm_s_rad/DEMO_CONFIG.kt_Nm_A)*target/DEMO_CONFIG.radius_m+acceleration_ff+2.0f*motor_ev+integral)/s->battery;
+            request+=low_speed_assist(j,target,s->odometry.velocity[j],request*s->battery)/s->battery;
             s->requested_duty[j]=request;
             /* Faster tracking slew, still bounded by measured-speed current envelope.
                Separate from the controlled-stop slew. */
@@ -347,6 +365,7 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
     float v_request=(DEMO_CONFIG.ke_V_s_rad+DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.viscous_Nm_s_rad/DEMO_CONFIG.kt_Nm_A)*target/DEMO_CONFIG.radius_m
                    +DEMO_CONFIG.ke_V_s_rad*.08f*(s->target_dynamics.acceleration+correction_accel)/DEMO_CONFIG.radius_m
                    +2.0f*(target-(.5f*s->enc.velocity_m_s+.5f*physical_v))+integral;
+    v_request+=low_speed_assist(0,target,physical_v,v_request);
     const float measured_w=s->enc.velocity_m_s/DEMO_CONFIG.radius_m;
     const float emf=DEMO_CONFIG.ke_V_s_rad*measured_w;
     const float current_V=DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.model_current_limit_A*.95f;
