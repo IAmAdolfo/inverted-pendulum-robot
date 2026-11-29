@@ -522,6 +522,7 @@ int main(void) {
         }
     }
     assert(s.course.stage==6);
+    {DemoFrame hold;demo_core_trajectory(&s,&hold);assert(hold.count==6 && fabsf(hold.v[0]-13)<1e-5f && fabsf(hold.v[3]-13)<1e-5f && hold.v[1]==0 && hold.v[2]==0);}
     assert(fabs(s.dynamics.x[0]-13)<=.05);
     assert(fabs(s.heading+3.141592653589793)<=.07);
     c=command(&t,0,0);demo_core_receive(&s,&c,s.tick);
@@ -552,7 +553,9 @@ int main(void) {
         float previous_speed=od.speed;
         od.speed=predicted.x[1]+s.pitch_velocity_correction;
         od.position+=.005f*(previous_speed+od.speed);
-        od.heading=(float)s.heading;od.yaw_rate=(float)s.yaw_rate;
+        double yaw_next[2];
+        assert(demo_dynamics_yaw(&predicted,s.virtual_duty,s.battery,od.yaw_rate,.01f,yaw_next));
+        od.heading+=(float)yaw_next[1];od.yaw_rate=(float)yaw_next[0];
         for(unsigned j=0;j<2;j++){
             float sign=j?1.f:-1.f;
             od.wheel[j].position_m=od.position+sign*od.heading*.4064f/2;
@@ -572,7 +575,8 @@ int main(void) {
         if(fabsf(s.cmd.duty[0]-s.cmd.duty[1])>.01f)differential=true;
     }
     assert(s.course.stage==6 && differential);
-    assert(fabs(s.target_dynamics.x[0]-13)<=.05);
+    assert(fabs(od.position-13)<=.05);
+    {DemoFrame hold;demo_core_trajectory(&s,&hold);assert(hold.count==6 && fabsf(hold.v[0]-13)<1e-5f && hold.v[1]==0);}
     assert(fabs(s.heading+3.141592653589793)<=.07);
     c=command(&t,0,0);demo_core_receive(&s,&c,s.tick);
     assert(s.mode==0 && s.cmd.duty[0]==0 && s.cmd.duty[1]==0);
