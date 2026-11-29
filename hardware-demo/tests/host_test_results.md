@@ -77,3 +77,8 @@ subprocess.CalledProcessError: host-test.cmd returned non-zero exit status 2.
 - Ideal course PASS 46.95 s, 12.996 m, peak 0.291 A.
 - Friction course FAIL 120 s, fault 4, 5.051 m, peak 1.356 A, dwell zero; final heading error about -5 degrees, speed 0.15 m/s.
 - Stationary damping alone does not resolve settling. Hardware validation pending.
+
+## Stationary comparison sweep — user reported
+- All eight configurations: ideal settling 10/14, friction settling 2/14, ideal course PASS, friction course FAIL fault 4.
+- Peak estimated current 1.355–1.356 A; score range 456.87–467.33.
+- Best: position gain 2, damping 1, feedforward fade disabled. No acceptance improvement; reject deployment based on this sweep.
