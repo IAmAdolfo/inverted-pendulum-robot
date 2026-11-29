@@ -24,3 +24,13 @@ subprocess.CalledProcessError: host-test.cmd returned non-zero exit status 2.
 - Retest: PENDING. No subsequent configurations or runtime assertions were executed in the reported run.
 - Detailed local diagnostic output: `hardware-demo/build/host_regression.json`.
 - Remaining: full host regression, dashboard/protocol audit, controller tuning, stationary recovery, turning displacement, final trajectory validation.
+
+## 2026-11-29 — retest at 9994a79
+
+- Compilation completed; jog_profile fix verified by subsequent test execution.
+- Standard / embedded precision: ideal recovery 10/14 each; friction recovery 2/14 each.
+- Ideal course PASS (46.74 / 46.80 s, final 12.994 m).
+- Friction course FAIL: 120 s timeout, 4.916 m, fault 4, reported peak current 1.353 A; waypoint settling not achieved.
+- Dual odometry PASS; precision grid PASS (4375 cases, peak absolute difference 2.76993293e-06).
+- MSVC C4244 warning in shared/rover_dynamics.c:62 (double to float).
+- Next: investigate near-zero friction/settling; preserve current limits and acceptance criteria. Physical board validation pending.
