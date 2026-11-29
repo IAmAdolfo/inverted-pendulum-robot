@@ -276,10 +276,19 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
         DEMO_CONFIG.radius_m/DEMO_CONFIG.ke_V_s_rad);
     if(s->dual_feedback){
         RoverCommand next=s->virtual_cmd;
+        /* Encoder heading is feedback, not the commanded wheel trajectory.
+           Evaluate the same time-warped heading reference used by yaw_step. */
+        double heading_ref=s->heading_target,yaw_ref=0;
+        if(s->yaw_enabled){
+            RoverTrajectoryReference yr;
+            if(!rover_trajectory_evaluate(s->heading_origin,s->heading_target,s->heading_duration,0,s->heading_phase,&yr))return ROVER_BAD_SAMPLE;
+            heading_ref=yr.position;
+            yaw_ref=yr.velocity;
+        }
         for(unsigned j=0;j<2;j++){
             float sign=j?1.0f:-1.0f;
-            float p=virtual_x->p+sign*(float)s->heading*.4064f/2;
-            float v=virtual_x->v+sign*(float)s->yaw_rate*.4064f/2;
+            float p=virtual_x->p+sign*(float)heading_ref*.4064f/2;
+            float v=virtual_x->v+sign*(float)yaw_ref*.4064f/2;
             float ep=p-(s->odometry.wheel[j].position_m-s->side_origin[j]);
             float target=fmaxf(-speed_cap,fminf(speed_cap,v+correction+fmaxf(-.15f,fminf(.15f,2.0f*ep))));
             float ev=target-s->odometry.velocity[j];
