@@ -4,18 +4,19 @@ import {recordTrajectory,recordHardwareTrajectory,clearTrajectory,renderTrajecto
 const simulation=new URLSearchParams(location.search).get('mode')!=='hardware';
 let simState=null,simBusy=false,simPolling=false,switching=false,retryAt=0;
 const yawSamples=[];
+let channelPeak=[0,0],channelSample=null;
 let hardwareYaw=null,hardwareCourseRows=[],coursePose=[0,0,0,0],courseStamp=null;
-function clearHardwareCourse(){hardwareYaw=null;hardwareCourseRows=[];coursePose=[0,0,0,0];courseStamp=null;yawSamples.length=0;}
+function clearHardwareCourse(){channelPeak=[0,0];channelSample=null;hardwareYaw=null;hardwareCourseRows=[];coursePose=[0,0,0,0];courseStamp=null;yawSamples.length=0;}
 const $=id=>document.getElementById(id),rad=180/Math.PI;
 const faults={26:'Motor tracking watchdog: position or velocity error persisted',27:'No feasible modeled current interval',1:'PC state timed out',2:'STM32 control timing missed',3:'Encoder speed/count invalid',4:'Invalid virtual state',7:'Firmware is monitor-only',8:'UART error',9:'Board STOP latched; reset board',20:'Encoder/odometry fault latched; reset board',21:'Odometry sample exceeded 20 ms; reset board',22:'Left encoder sample rejected; reset board',23:'Right encoder sample rejected; reset board',24:'Automatic stop: voltage headroom',25:'Automatic stop: virtual balance failed',11:'Invalid C configuration',12:'Invalid C input',13:'C timing check',14:'Tilt limit',15:'No feasible modeled force; output is zero-PWM brake, not coast',16:'Normal stop timed out; output is zero-PWM brake'};
-const metrics=[['rmsModel','Modeled RMS current L / R','A'],['trackingTarget','Corrected left velocity target','m/s'],['trackingResidual','Left velocity tracking error','m/s'],['trackingPosition','Left position tracking error','m'],['pitchCorrection','Balance velocity correction','m/s'],['leftGPIO','Left encoder PA0 / PA1 levels',''],['leftEdges','PA0 / PA1 sampled transitions',''],['leftTimer','TIM2 register readback',''],['rightGPIO','Right encoder PA6 / PA7 levels',''],['rightEdges','PA6 / PA7 sampled transitions',''],['rightTimer','TIM3 register readback',''],['rightRawCount','Raw TIM3 counter','counts'],['sideCounts','Raw TIM2 / TIM3','counts'],['sidePositions','Encoder position L / R','m'],['sideSpeeds','Encoder speed L / R','m/s'],['sideApplied','Applied PWM L / R','%'],['sideWatchdog','Tracking watchdog L / R','s'],['rawEncoderSpeed','Raw encoder speed (reconstructed)','m/s'],['encoderCountDelta','Encoder count change / sample','counts'],['encoderVelocityResidual','Raw − filtered encoder speed','m/s'],['position','Encoder travel','m'],['speed','Encoder speed','m/s'],['rpm','Wheel speed','RPM'],['count','Raw TIM2 counter','counts'],['theta','Virtual lean','°'],['omega','Virtual lean rate','°/s'],['duty','Applied PWM','%'],['forceValue','Requested / limited force','N'],['current','Controller model current','A'],['accel','Filtered base acceleration','m/s²'],['disturbance','Virtual disturbance','N'],['rate','Telemetry rate','Hz'],['voltage','Commanded motor voltage','V'],['requestedPWM','Requested PWM L / R','%'],['plantForce','Predicted wheel force','N'],['rightCurrent','Predicted right motor current','A'],['physicalPWM','Physical output',''],['torque','Modeled shaft torque','N·m'],['measuredPosition','Measured encoder travel','m'],['measuredSpeed','Measured encoder speed','m/s'],['availableForce','Calculated force range','N'],['commandCurrent','Command current L / R','A'],['peakCurrent','Predicted run peak current','A'],['brakeCurrent','Zero-PWM brake estimate L / R','A'],['measuredCurrent','Measured motor current','A']];
+const metrics=[['rmsModel','Modeled RMS current L / R','A'],['trackingTarget','Corrected left velocity target','m/s'],['trackingResidual','Left velocity tracking error','m/s'],['trackingPosition','Left position tracking error','m'],['pitchCorrection','Balance velocity correction','m/s'],['leftGPIO','Left encoder PA0 / PA1 levels',''],['leftEdges','PA0 / PA1 sampled transitions',''],['leftTimer','TIM2 register readback',''],['rightGPIO','Right encoder PA6 / PA7 levels',''],['rightEdges','PA6 / PA7 sampled transitions',''],['rightTimer','TIM3 register readback',''],['rightRawCount','Raw TIM3 counter','counts'],['sideCounts','Raw TIM2 / TIM3','counts'],['sidePositions','Encoder odometer L / R','m'],['sideSpeeds','Encoder speed L / R','m/s'],['sideApplied','Applied PWM L / R','%'],['sideWatchdog','Tracking watchdog L / R','s'],['rawEncoderSpeed','Raw encoder speed (reconstructed)','m/s'],['encoderCountDelta','Encoder count change / sample','counts'],['encoderVelocityResidual','Raw − filtered encoder speed','m/s'],['position','Encoder travel','m'],['speed','Encoder speed','m/s'],['rpm','Wheel speed','RPM'],['count','Raw TIM2 counter','counts'],['theta','Virtual lean','°'],['omega','Virtual lean rate','°/s'],['duty','Applied PWM','%'],['forceValue','Requested / limited force','N'],['current','Predicted left motor current','A'],['accel','Filtered base acceleration','m/s²'],['disturbance','Virtual disturbance','N'],['rate','Telemetry rate','Hz'],['voltage','PWM-equivalent voltage L / R','V'],['requestedPWM','Requested PWM L / R','%'],['plantForce','Predicted wheel force','N'],['rightCurrent','Predicted right motor current','A'],['physicalPWM','Physical output',''],['torque','Modeled shaft torque','N·m'],['measuredPosition','Measured encoder travel','m'],['measuredSpeed','Measured encoder speed','m/s'],['availableForce','Force range / tracking status',''],['commandCurrent','Command current L / R','A'],['peakCurrent','Peak modeled current L / R','A'],['brakeCurrent','Zero-PWM brake estimate L / R','A'],['measuredCurrent','Measured motor current','A']];
 const metricGroups=[
  ['Balance and motion',['theta','omega','position','speed','rpm','accel','disturbance']],
  ['Encoder feedback',['sidePositions','sideSpeeds','sideCounts','measuredPosition','measuredSpeed','rawEncoderSpeed','encoderCountDelta','encoderVelocityResidual']],
  ['Motor control',['requestedPWM','sideApplied','duty','voltage','forceValue','plantForce','torque','availableForce']],
- ['Electrical protection',['current','rightCurrent','commandCurrent','peakCurrent','brakeCurrent','measuredCurrent']],
+ ['Electrical protection',['current','rightCurrent','rmsModel','peakCurrent','commandCurrent','brakeCurrent','measuredCurrent']],
  ['Safety and timing',['physicalPWM','sideWatchdog','rate']],
- ['Hardware diagnostics',['rmsModel','trackingTarget','trackingResidual','trackingPosition','pitchCorrection','leftGPIO','leftEdges','count','leftTimer','rightGPIO','rightEdges','rightRawCount','rightTimer']]
+ ['Hardware diagnostics',['trackingTarget','trackingResidual','trackingPosition','pitchCorrection','leftGPIO','leftEdges','count','leftTimer','rightGPIO','rightEdges','rightRawCount','rightTimer']]
 ];
 const metricRoot=$('metrics');metricRoot.className='';
 for(const [heading,groupIds] of metricGroups){
@@ -188,6 +189,7 @@ function sample(f){
   if(f.type===7){
     if(!f.v.every(Number.isFinite)){stop('Invalid course telemetry');return;}
     const applied=!!(f.flags&64);
+    if(applied&&(f.flags&16)){channelSample={ms:f.ms,pwm:f.v.slice(4,6),current:f.v.slice(6,8)};if(mode)channelPeak=channelPeak.map((p,i)=>Math.max(p,Math.abs(channelSample.current[i])));}
     const stage=f.flags&15, dual=!!(f.flags&16), deg=x=>(x*180/Math.PI).toFixed(1);
     if(stage&&mode){
       const v=(f.count|0)/1e6,rate=f.v[2],dt=courseStamp===null?0:((f.ms-courseStamp)>>>0)/1000;
@@ -195,7 +197,7 @@ function sample(f){
       courseStamp=f.ms;
       hardwareYaw={x_m:coursePose[0],y_m:coursePose[1],heading_rad:f.v[0],heading_deg:f.v[0]*180/Math.PI};
       const point={t:f.ms/1000,ref:f.v[1]*180/Math.PI,heading:hardwareYaw.heading_deg,x:coursePose[0],y:coursePose[1],ex:dual?coursePose[2]:null,ey:dual?coursePose[3]:null,lt:v-rate*.2032,rt:v+rate*.2032,lm:dual?f.v[8]:null,rm:dual?f.v[9]:null,lv:f.v[4]*battery,rv:f.v[5]*battery,la:f.v[6],ra:f.v[7],lp:f.v[4]*100,rp:f.v[5]*100};
-      yawSamples.push(point);if(yawSamples.length>1500)yawSamples.shift();
+      yawSamples.push(point);
       hardwareCourseRows.push([f.ms,stage,point.ref,point.heading,dual?f.v[3]*180/Math.PI:null,point.lt,point.rt,point.lm,point.rm,applied?null:point.lv,applied?null:point.rv,point.la,point.ra,applied?null:point.lp,applied?null:point.rp,point.x,point.y,point.ex,point.ey]);if(hardwareCourseRows.length>24000)hardwareCourseRows.shift();
     }
     $('hardwareCourseLive').textContent=([ 'Idle','Forward 5 m','Right turn 1','Forward 5 m','Right turn 2','Forward 3 m','Final hold'][stage]||'Unknown')+
@@ -540,7 +542,9 @@ function render(){
     values.brakeCurrent=d?d.brake_estimate_A.map(x=>x.toFixed(3)).join(' / '):'Not reported';
     values.measuredCurrent=simulation?'Not connected':'No sensor';
     values.plantForce=simulation?simState.force.toFixed(3):'Not measured';
-    values.rightCurrent=simulation?simState.currents[1].toFixed(3):'Not reported';
+    values.rightCurrent=simulation?simState.currents[1].toFixed(3):'Awaiting dual-channel telemetry';
+    if(simulation)values.current=simState.currents[0].toFixed(3);
+    if(!simulation){const ch=fresh&&channelSample&&((last.ms-channelSample.ms)>>>0)<=150?channelSample:null;values.current=ch?ch.current[0].toFixed(3):'Awaiting dual-channel telemetry';values.rightCurrent=ch?ch.current[1].toFixed(3):'Awaiting dual-channel telemetry';values.voltage=ch?ch.pwm.map(x=>(x*v[6]).toFixed(2)).join(' / '):'Unavailable';values.peakCurrent=ch?channelPeak.map(x=>x.toFixed(3)).join(' / '):'Unavailable';values.commandCurrent='Not transmitted separately';}
     if(simulation)values.voltage=simState.command.slice(2,4).map(v=>v.toFixed(3)).join(' / ');
     for(const [id,value] of Object.entries(values))$(id).textContent=value;
   }
@@ -556,7 +560,8 @@ function drawYawRover(){
   const ctx=canvas.getContext('2d'),yaw=simulation?simState.yaw_odometry:hardwareYaw;
   ctx.clearRect(0,0,w,h);
   const margin=24*dpr;
-  const pts=yawSamples.length?yawSamples:[{x:0,y:0}];
+  const stride=Math.max(1,Math.ceil(yawSamples.length/1800));
+  const pts=yawSamples.length?yawSamples.filter((p,i)=>i%stride===0||i===yawSamples.length-1):[{x:0,y:0}];
   const xs=pts.flatMap(p=>[p.x,p.ex].filter(Number.isFinite)),ys=pts.flatMap(p=>[p.y,p.ey].filter(Number.isFinite));
   const range=Math.max(1,Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys));
   const scale=Math.min(w-2*margin,h-2*margin)/range;
@@ -564,7 +569,7 @@ function drawYawRover(){
   const px=x=>w/2+(x-cx)*scale,py=y=>h/2-(y-cy)*scale;
   ctx.strokeStyle='#0d9488';ctx.lineWidth=2*dpr;ctx.beginPath();
   pts.forEach((p,i)=>i?ctx.lineTo(px(p.x),py(p.y)):ctx.moveTo(px(p.x),py(p.y)));ctx.stroke();
-  if(!simulation){ctx.strokeStyle='#e87945';ctx.beginPath();let started=false;pts.forEach(p=>{if(!Number.isFinite(p.ex)||!Number.isFinite(p.ey))return;if(started)ctx.lineTo(px(p.ex),py(p.ey));else{ctx.moveTo(px(p.ex),py(p.ey));started=true;}});ctx.stroke();}
+  if(!simulation){ctx.strokeStyle='#e87945';ctx.setLineDash([5*dpr,3*dpr]);ctx.beginPath();let started=false;pts.forEach(p=>{if(!Number.isFinite(p.ex)||!Number.isFinite(p.ey))return;if(started)ctx.lineTo(px(p.ex),py(p.ey));else{ctx.moveTo(px(p.ex),py(p.ey));started=true;}});ctx.stroke();ctx.setLineDash([]);}
   const x=px(yaw.x_m),y=py(yaw.y_m),angle=-(yaw.heading_rad??yaw.heading_deg*Math.PI/180);
   ctx.save();ctx.translate(x,y);ctx.rotate(angle);
   const len=38*dpr,width=29*dpr;
@@ -578,7 +583,7 @@ function drawYawRover(){
   ctx.fillStyle='#94a3b8';ctx.font=(11*dpr)+'px sans-serif';
   ctx.fillText('Heading '+yaw.heading_deg.toFixed(1)+'°',8*dpr,16*dpr);
   ctx.fillText('Scale '+range.toFixed(1)+' m span',8*dpr,h-8*dpr);
-  if(!simulation){$('yawPhysics').textContent='Virtual path and encoder dead reckoning; motor currents are modeled.';return;}
+  if(!simulation){$('yawPhysics').textContent='Teal: virtual path · Orange dashed: encoder dead reckoning · Equal scale in meters. Motor currents are modeled.';return;}
   $('yawPhysics').textContent='Left '+(yaw.left_wheel_force_N??0).toFixed(1)+' N / '+simState.currents[0].toFixed(2)+' A · Right '+(yaw.right_wheel_force_N??0).toFixed(1)+' N / '+simState.currents[1].toFixed(2)+' A · scrub '+(yaw.modeled_scrub_resistance_Nm??0).toFixed(2)+' N·m · lateral '+(yaw.estimated_chassis_lateral_force_N??0).toFixed(1)+' N (diagnostic only)'+(yaw.turning_limited?' · YAW LIMITED':'');
   const m=simState.yaw_balance_metrics;
   if(m){
