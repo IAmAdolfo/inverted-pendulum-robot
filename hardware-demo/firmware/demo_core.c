@@ -147,10 +147,11 @@ void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
        (f->flags<=2 && fabsf(f->v[3]-s->enc.position_m)>2) || fabsf(f->v[4])>DEMO_JOG_DUTY+0.000001f || fabsf(f->v[5])>20 || (f->flags>=3 && f->flags!=5 && (f->v[6]<0 || f->v[6]>3 || floorf(f->v[6])!=f->v[6] || fabsf(f->v[7])>20 || (f->v[6]!=0 && (f->v[8]<1 || f->v[8]>120))))) { demo_core_stop(s,4);return; }
     if(f->flags==7 && f->v[9]!=0.0f && f->v[9]!=1.0f){demo_core_stop(s,4);return;}
     if(f->flags==2 && (f->v[6]!=0 && f->v[6]!=1)){demo_core_stop(s,4);return;}
-    if(f->flags==2 && f->v[7]!=0 && f->v[7]!=200 && f->v[7]!=500 && f->v[7]!=1000){demo_core_stop(s,4);return;}
+    if(f->flags==2 && f->v[7]!=0 && f->v[7]!=200 && f->v[7]!=500 && f->v[7]!=1000 && f->v[7]!=2000){demo_core_stop(s,4);return;}
 #if defined(DEMO_SCOPE_TEST) && DEMO_SCOPE_TEST
     if(f->flags==2 && f->v[7]>200){demo_core_stop(s,4);return;}
 #endif
+    if(f->flags==2 && (fabsf(f->v[4])>.100001f || f->v[7]>1000) && !s->dual_feedback){demo_core_stop(s,4);return;}
     if(s->mode==2 && f->flags==2 && (s->jog_side!=(unsigned)f->v[6] || s->jog!=f->v[4] || s->jog_duration_ms!=(f->v[7]==0?200u:(uint32_t)f->v[7]))){demo_core_stop(s,4);return;}
     if(f->flags!=3 && f->flags!=7 && f->v[6]==3 && f->flags!=5){demo_core_stop(s,4);return;}
     if(s->mode && s->command_seen && now-s->last_command_ms>s->max_command_gap_ms)s->max_command_gap_ms=now-s->last_command_ms;
@@ -414,7 +415,14 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
         s->virtual_applied=0;slowdown_output(s,dt);
     } else if(s->mode==2) {
         if(now-s->jog_start>=s->jog_duration_ms)demo_core_stop(s,0);
-        else s->applied=s->jog;
+        else if(fabsf(s->jog)>.100001f || s->jog_duration_ms>1000){
+            float speed=s->odometry.wheel[s->jog_side].velocity_m_s;
+            float emf=DEMO_CONFIG.ke_V_s_rad*speed/DEMO_CONFIG.radius_m;
+            float cap=DEMO_JOG_CURRENT_LIMIT_A*DEMO_CONFIG.resistance_ohm;
+            if(!s->dual_feedback || !isfinite(emf) || fabsf(emf)>cap ||
+               fabsf(s->jog*s->battery-emf)>cap)demo_core_stop(s,27);
+            else s->applied=s->jog;
+        }else s->applied=s->jog;
     } else if(s->mode==3 || s->mode==4 || s->mode==7) {
         /* Mode 7 keeps a loaded reference trajectory separate from the
          * encoder-driven observed pendulum. Never report the reference
@@ -568,7 +576,7 @@ void demo_core_config(DemoFrame *out) {
     out->flags|=256u; /* course telemetry */
     out->flags|=256u;
     out->flags|=128u; /* onboard quintic trajectory selector */
-    out->flags|=512u|1024u; /* selectable channel and duration */
+    out->flags|=512u|1024u|2048u; /* selectable channel and duration */
 #endif
     #if defined(DEMO_SCOPE_TEST) && DEMO_SCOPE_TEST && DEMO_SCOPE_SIDE == 2
     out->flags|=512u; /* selectable commissioning channel */
