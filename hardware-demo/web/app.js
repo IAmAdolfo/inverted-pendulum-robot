@@ -29,6 +29,7 @@ for(const [heading,groupIds] of metricGroups){
 }
 let port=null,reader=null,writer=null,reading=null,parser=new Parser(),last=null,config=null,lastAt=0;
 let hardwareTrajectory={mode:0,distance:5,duration:8};
+let fallVisual=null;
 let feedback='encoder',boardState=null,trajectoryFrame=null,electricalFrame=null,viewState=null,encoderDiagnostic=null,priorHardwareSpeed=null;
 // Pure diagnostic reconstruction from existing board telemetry; never feeds motor control.
 function reconstructEncoderSample(previous,current){
@@ -110,7 +111,7 @@ function logEvent(message){
 const say=text=>{const old=$('message').textContent;$('message').textContent=text;if(old!==text)logEvent(text);};
 $('clearLog').onclick=()=>{eventEntries.length=0;$('eventLog').textContent='Events cleared.';};
 function finiteInput(id,min,max){const v=$(id).valueAsNumber;if(!Number.isFinite(v)||v<min||v>max)throw Error(`${id}: enter a value from ${min} to ${max}`);return v;}
-function command(){return !simulation&&last?encode({type:1,seq:last.seq,ms:last.ms,flags:mode,v:[pendulum.theta,pendulum.omega,battery,origin,jog,controllerActive()&&pendulum.time<forceUntil?force:0,mode===2?jogSide:hardwareTrajectory.mode,hardwareTrajectory.distance,hardwareTrajectory.duration]}):null;}
+function command(){return !simulation&&last?encode({type:1,seq:last.seq,ms:last.ms,flags:mode,v:[mode===5?0:pendulum.theta,mode===5?0:pendulum.omega,battery,origin,jog,controllerActive()&&pendulum.time<forceUntil?force:0,mode===2?jogSide:hardwareTrajectory.mode,hardwareTrajectory.distance,hardwareTrajectory.duration]}):null;}
 // At most one write in flight plus one newest packet. Never queue old states.
 async function send(){
   pending=command();if(writing||!writer||!pending)return;
@@ -128,7 +129,7 @@ function reset(){
   const lean=finiteInput('initial',-Infinity,Infinity);battery=finiteInput('battery',10,12.7);
   if(config&&config.v[6]>0&&Math.abs(lean/rad)>=config.v[6])throw Error('Initial lean exceeds the compiled tilt limit');
   clearHardwareCourse();
-  stop();viewState=null;boardState=null;electricalFrame=null;origin=last?last.v[0]:0;pendulum.reset(lean);history=[];sideHistory=[];trackingHistory=[];elapsed=0;clearTrajectory();priorHardwareSpeed=null;
+  stop();fallVisual=null;viewState=null;boardState=null;electricalFrame=null;origin=last?last.v[0]:0;pendulum.reset(lean);history=[];sideHistory=[];trackingHistory=[];elapsed=0;clearTrajectory();priorHardwareSpeed=null;
   say('Reset. Travel origin is the current encoder position.');
 }
 function ready(){
@@ -213,19 +214,23 @@ function sample(f){
     else dt=((f.ms-last.ms)>>>0)/1000;
   }
   if(mode&&last&&(now-lastAt>100||dt<=0||dt>.05))stop('Telemetry gap. Motor stopped; reset before continuing.');
-  if(!simulation && (f.flags&16) && boardState && boardState.seq===f.seq && boardState.flags===5 && mode) {
+  if(!simulation && (f.flags&16) && (f.flags&1) && mode && mode!==5) {
     mode=5;force=0;forceUntil=0;jog=0;
-    say(f.flags&32?'Balance failed: virtual state frozen; physical motor slowing.':'Automatic slowdown: measured motor speed leaves too little voltage headroom. Balancing disengaged.');
+    say(f.flags&32?'Balance failed: controlled motor slowdown in progress.':'Automatic slowdown: measured motor speed leaves too little voltage headroom. Balancing disengaged.');
   }
   if((mode===3||mode===4||mode===7) && (!boardState || ((f.ms-boardState.ms)>>>0)>60)){if(boardArmed || (f.flags&1) || now-runAt>60){stop('Board state telemetry stale: motor stopped.');return;}}
-  if((mode===3||mode===4||mode===7||mode===5) && boardState && (boardState.flags===mode || (boardState.flags===0 && boardArmed && !(f.flags&1))) && ((f.ms-boardState.ms)>>>0)<=60){
+  if((mode===3||mode===4||mode===7||mode===5) && boardState && (boardState.flags===mode || (mode===5 && boardState.flags===7) || (boardState.flags===0 && boardArmed && !(f.flags&1))) && ((f.ms-boardState.ms)>>>0)<=60){
     viewState=boardState;pendulum.theta=boardState.v[0];pendulum.omega=boardState.v[1];pendulum.accel=boardState.v[2];pendulum.time=boardState.v[9];
   }
   encoderDiagnostic=reconstructEncoderSample(last,f);
   last=f;lastAt=now;rateN++;
   if(now-rateAt>=1000){rate=rateN*1000/(now-rateAt);rateN=0;rateAt=now;}
   const fault=f.flags>>>8;
-  if(fault){stop('Board fault: '+(faults[fault]||fault));}
+  if(!simulation && (f.flags&32) && !fallVisual && (mode===5 || controllerActive())){
+    fallVisual={start:now,angle:pendulum.theta,sign:Math.sign(pendulum.theta)||1};
+  }
+  // Only the two explicitly recoverable automatic-stop codes may keep mode 5 alive.
+  if(fault && !(mode===5 && (f.flags&16) && (f.flags&1) && (fault===24||fault===25))){stop('Board fault: '+(faults[fault]||fault));}
   if((f.flags&64) && !priorModeCActive)
     logEvent('STM32 Mode C speed-opposing bias is active (model-based; not measured current).');
   if(f.flags&1)boardArmed=true;
@@ -407,7 +412,7 @@ const ns='http://www.w3.org/2000/svg';
 function node(tag,attrs,text){const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);if(text)n.textContent=text;$('scene').append(n);return n;}
 function draw(){
   const svg=$('scene'),w=svg.clientWidth,h=svg.clientHeight,scale=Math.min(210,w*.38),ground=h-42,geometry=simulation?simState?.geometry:null,py=ground-(geometry?.pivot_height_m??20/scale)*scale;
-  const p=displayedPosition(),theta=pendulum.theta,camera=Math.abs(p)>.6?p-Math.sign(p)*.6:0,cx=w/2-camera*scale,x=cx+p*scale;
+  const p=displayedPosition(),theta=fallVisual&&!simulation?fallVisual.sign*Math.min(Math.PI/2,Math.max(Math.abs(pendulum.theta),Math.abs(fallVisual.angle)+.5*10.3*Math.pow(Math.max(0,performance.now()-fallVisual.start)/1000,2))):pendulum.theta,camera=Math.abs(p)>.6?p-Math.sign(p)*.6:0,cx=w/2-camera*scale,x=cx+p*scale;
   svg.setAttribute('viewBox',`0 0 ${w} ${h}`);svg.replaceChildren();
   const line=(x1,y1,x2,y2,extra={})=>node('line',{x1,y1,x2,y2,stroke:'var(--line)','stroke-width':1,...extra});
   line(0,ground,w,ground);
@@ -423,6 +428,7 @@ function draw(){
   node('text',{x:tx+(theta>=0?14:-14),y:ty+4,'text-anchor':theta>=0?'start':'end',fill:'var(--fg)','font-size':11},(theta*180/Math.PI).toFixed(1)+'°');
   const f=controllerActive()&&pendulum.time<forceUntil?force:0;
   if(f){const dx=Math.sign(f)*Math.min(65,15+Math.abs(f)*6);line(tx-dx,ty,tx,ty,{stroke:'var(--danger)','stroke-width':2});node('text',{x:tx-dx,y:ty-12,class:'view-label'},f.toFixed(1)+' N');}
+  if(fallVisual&&!simulation)node('text',{x:10,y:36,class:'view-label'},'Balance failed · illustrative fall after cutoff (not telemetry)');
   node('text',{x:10,y:20,class:'view-label'},simulation?'Predicted travel + lean · no hardware output':last?(feedback==='ideal'?'Ideal state · physical motor output · encoder shown separately':feedback==='emulation'?'Virtual loaded rover · real encoder tracks wheel motion':'Travel follows encoder · virtual pendulum'):'Waiting for STM32 telemetry');
 }
 function plot(id,col,title){
