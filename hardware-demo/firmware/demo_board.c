@@ -80,7 +80,9 @@ static float output_side(unsigned side,float duty) {
 #else
     /* Initial unloaded bench operation only; all other modes locked. */
     if(!core.dual_feedback || demo_encoder_fault || uart_fault)duty=0;
-    else if(core.mode==2){if(side!=core.jog_side || fabsf(duty)>DEMO_JOG_DUTY+0.000001f)duty=0;}
+    else if(core.mode==2){if(side!=core.jog_side || fabsf(duty)>DEMO_JOG_DUTY+0.000001f)duty=0;
+        float emf=DEMO_CONFIG.ke_V_s_rad*odometry.wheel[side].velocity_m_s/DEMO_CONFIG.radius_m;
+        if(fabsf((duty*core.battery-emf)/DEMO_CONFIG.resistance_ohm)>DEMO_CONFIG.model_current_limit_A){demo_core_stop(&core,27);duty=0;}}
     else if(core.mode!=7 && !(core.mode==5 && core.stopping_source==7))duty=0;
     /* Mode 7 uses the core's modeled-current envelope; jog remains capped. */
 #endif
@@ -261,7 +263,8 @@ void demo_board_poll(void) {
             /* Active control needs board state within the dashboard's 60 ms watchdog.
                Slots 1,3,7,9 give a maximum 40 ms scheduled gap; GPIO diagnostics
                remain available while stopped or commissioning. */
-            if((core.mode==3 || core.mode==4 || core.mode==7 || core.mode==5) && (slot==1u || slot==3u))demo_core_state(&core,&aux);
+            if(core.mode==2 && slot%2u==0u){memset(&aux,0,sizeof(aux));aux.type=9;aux.seq=core.seq;aux.ms=core.tick;aux.count=left_count;aux.flags=demo_right_encoder_raw;aux.v[0]=odometry.wheel[0].position_m;aux.v[1]=odometry.wheel[1].position_m;aux.v[2]=odometry.velocity[0];aux.v[3]=odometry.velocity[1];aux.v[4]=left;aux.v[5]=right;aux.v[6]=amps[0];aux.v[7]=amps[1];aux.v[8]=core.dual_feedback?1:0;aux.v[9]=core.watchdog_events;}
+            else if((core.mode==3 || core.mode==4 || core.mode==7 || core.mode==5) && (slot==1u || slot==3u))demo_core_state(&core,&aux);
             else if(slot==2u)demo_core_trajectory(&core,&aux);
             else if(slot==6u && (core.seq/10u)%3u==2u){memset(&aux,0,sizeof(aux));aux.type=14;aux.seq=core.seq;aux.ms=core.tick;aux.flags=core.mode;aux.v[0]=core.virtual_cmd.current_A[0];aux.v[1]=core.virtual_cmd.current_A[1];aux.v[2]=core.virtual_cmd.voltage_V[0];aux.v[3]=core.virtual_cmd.voltage_V[1];aux.v[4]=core.balance_assist_force_N;float rail=core.battery*DEMO_CONFIG.max_duty;float threshold=rail-.5f*DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.model_current_limit_A;aux.v[5]=threshold;aux.v[6]=fabsf(DEMO_CONFIG.ke_V_s_rad*odometry.velocity[0]/DEMO_CONFIG.radius_m);aux.v[7]=fabsf(DEMO_CONFIG.ke_V_s_rad*odometry.velocity[1]/DEMO_CONFIG.radius_m);aux.v[8]=rail;aux.v[9]=DEMO_CONFIG.model_current_limit_A;}
             else if(slot==6u && (core.seq/10u)%3u==1u){memset(&aux,0,sizeof(aux));aux.type=13;aux.seq=core.seq;aux.ms=core.tick;aux.flags=core.mode;aux.v[0]=peak[0];aux.v[1]=peak[1];aux.v[2]=brake[0];aux.v[3]=brake[1];aux.v[4]=odometry.wheel[0].position_m-core.side_origin[0];aux.v[5]=odometry.wheel[1].position_m-core.side_origin[1];aux.v[6]=core.modeled_current_sq[0];aux.v[7]=core.modeled_current_sq[1];aux.v[8]=DEMO_CONFIG.model_current_limit_A;aux.v[9]=core.watchdog_events;}
