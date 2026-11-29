@@ -229,7 +229,7 @@ function sample(f){
     mode=5;force=0;forceUntil=0;jog=0;
     say(f.flags&32?'Balance failed: controlled motor slowdown in progress.':'Automatic slowdown: measured motor speed leaves too little voltage headroom. Balancing disengaged.');
   }
-  if((mode===3||mode===4||mode===7) && (!boardState || ((f.ms-boardState.ms)>>>0)>60)){if(boardArmed || (f.flags&1) || now-runAt>60){stop('Board state telemetry stale: motor stopped.');return;}}
+  if((mode===3||mode===4||mode===7) && (!boardState || boardState.flags!==mode || ((f.ms-boardState.ms)>>>0)>60)){if(viewState || now-runAt>100){stop('Board state telemetry stale: motor stopped.');return;}}
   if((mode===3||mode===4||mode===7||mode===5) && boardState && (boardState.flags===mode || (mode===5 && boardState.flags===7) || (boardState.flags===0 && boardArmed && !(f.flags&1))) && ((f.ms-boardState.ms)>>>0)<=60){
     viewState=boardState;pendulum.theta=boardState.v[0];pendulum.omega=boardState.v[1];pendulum.accel=boardState.v[2];pendulum.time=boardState.v[9];
   }
@@ -499,9 +499,9 @@ function render(){
   $('age').textContent=last?`Sample age ${Math.round(age)} ms · ${parser.errors} discarded bytes`:'No encoder samples';
   $('connect').disabled=!!port||connecting||switching;
   $('sourceMode').disabled=connecting||disconnecting||switching;$('disconnect').disabled=!port;
-  const canRun=!interruption&&!switching&&!!fresh&&!!config&&!!(last.flags&2)&&$('reviewed').checked&&!mode&&!(last.flags&1)&&!(last.flags>>>8);
+  const canRun=!interruption&&!fallVisual&&!switching&&!!fresh&&!!config&&!!(last.flags&2)&&$('reviewed').checked&&!mode&&!(last.flags&1)&&!(last.flags>>>8);
   $('run').disabled=!canRun || (config.flags&3)!==3;
-  if(!simulation){const reason=switching?'Switching mode':!fresh?'Waiting for fresh telemetry':!config?'Waiting for firmware configuration':!(last.flags&2)?'Firmware output locked':!$('reviewed').checked?'Confirm safety review':last.flags>>>8?(faults[last.flags>>>8]||'Board fault '+(last.flags>>>8)):mode||(last.flags&1)?'Motor already active':(config.flags&3)!==3?'Commissioning-only firmware':'Ready to run';$('run').title=reason;if($('run').disabled)$('age').textContent+=' · Run blocked: '+reason;}
+  if(!simulation){const reason=interruption||fallVisual?'Reset interrupted experiment':switching?'Switching mode':!fresh?'Waiting for fresh telemetry':!config?'Waiting for firmware configuration':!(last.flags&2)?'Firmware output locked':!$('reviewed').checked?'Confirm safety review':last.flags>>>8?(faults[last.flags>>>8]||'Board fault '+(last.flags>>>8)):mode||(last.flags&1)?'Motor already active':(config.flags&3)!==3?'Commissioning-only firmware':'Ready to run';$('run').title=reason;if($('run').disabled)$('age').textContent+=' · Run blocked: '+reason;}
   if(!simulation){
     const modeC=!!(config?.flags&32);
     $('hardwareModeC').textContent=!config?
