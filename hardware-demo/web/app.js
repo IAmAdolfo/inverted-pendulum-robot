@@ -30,6 +30,8 @@ for(const [heading,groupIds] of metricGroups){
 let port=null,reader=null,writer=null,reading=null,parser=new Parser(),last=null,config=null,lastAt=0;
 let hardwareTrajectory={mode:0,distance:5,duration:8};
 let fallVisual=null, interruption=null;
+let lastPlotPaint=-Infinity,lastWriteAt=null,writeGapMs=0,writeDurationMs=0;
+const timingRows=[];
 let feedback='encoder',boardState=null,trajectoryFrame=null,electricalFrame=null,viewState=null,encoderDiagnostic=null,priorHardwareSpeed=null;
 // Pure diagnostic reconstruction from existing board telemetry; never feeds motor control.
 function reconstructEncoderSample(previous,current){
@@ -116,7 +118,7 @@ function command(){return !simulation&&last?encode({type:1,seq:last.seq,ms:last.
 async function send(){
   pending=command();if(writing||!writer||!pending)return;
   writing=true;
-  try{while(pending&&writer){const packet=pending;pending=null;await writer.write(packet);}}
+  try{while(pending&&writer){const packet=pending;pending=null;const started=performance.now();await writer.write(packet);const finished=performance.now();writeDurationMs=finished-started;writeGapMs=lastWriteAt===null?0:finished-lastWriteAt;lastWriteAt=finished;}}
   catch(e){if(mode&&!interruption)interruption={message:'Serial write failed: '+e.message,boardMs:last?.ms,elapsed};mode=0;pending=null;say('Serial write failed: '+e.message);}
   finally{writing=false;}
 }
@@ -130,7 +132,7 @@ function reset(){
   const lean=finiteInput('initial',-Infinity,Infinity);battery=finiteInput('battery',10,12.7);
   if(config&&config.v[6]>0&&Math.abs(lean/rad)>=config.v[6])throw Error('Initial lean exceeds the compiled tilt limit');
   clearHardwareCourse();
-  stop();fallVisual=null;interruption=null;viewState=null;boardState=null;electricalFrame=null;origin=last?last.v[0]:0;pendulum.reset(lean);history=[];sideHistory=[];trackingHistory=[];elapsed=0;clearTrajectory();priorHardwareSpeed=null;
+  stop();fallVisual=null;interruption=null;timingRows.length=0;lastWriteAt=null;writeGapMs=0;writeDurationMs=0;viewState=null;boardState=null;electricalFrame=null;origin=last?last.v[0]:0;pendulum.reset(lean);history=[];sideHistory=[];trackingHistory=[];elapsed=0;clearTrajectory();priorHardwareSpeed=null;
   say('Reset. Travel origin is the current encoder position.');
 }
 function ready(){
@@ -228,6 +230,7 @@ function sample(f){
   last=f;lastAt=now;rateN++;
   if(now-rateAt>=1000){rate=rateN*1000/(now-rateAt);rateN=0;rateAt=now;}
   const fault=f.flags>>>8;
+  timingRows.push([f.ms,now,dt*1000,writeGapMs,writeDurationMs,mode,Number(!!(f.flags&1)),fault]);
   if(!simulation && (f.flags&32) && !fallVisual && (mode===5 || controllerActive())){
     fallVisual={start:now,angle:pendulum.theta,sign:Math.sign(pendulum.theta)||1};
   }
@@ -386,6 +389,7 @@ function telemetryExportData(){
   if(!simulation){const extra='hardware_course_stage,hardware_heading_target_deg,hardware_virtual_heading_deg,hardware_encoder_heading_deg,wheel_target_left_m_s,wheel_target_right_m_s,wheel_measured_left_m_s,wheel_measured_right_m_s,wheel_requested_left_V,wheel_requested_right_V,wheel_modeled_left_A,wheel_modeled_right_A,wheel_requested_left_percent,wheel_requested_right_percent,virtual_path_x_m,virtual_path_y_m,encoder_path_x_m,encoder_path_y_m'.split(',');const ti=orderedHeaders.indexOf('board_ms');let k=-1;for(const row of orderedRows){while(k+1<hardwareCourseRows.length&&hardwareCourseRows[k+1][0]<=row[ti])k++;row.push(...(k>=0&&row[ti]-hardwareCourseRows[k][0]<=100?hardwareCourseRows[k].slice(1):Array(extra.length).fill('')));}orderedHeaders.push(...extra);}
   if(!simulation){const ti=orderedHeaders.indexOf('board_ms');let k=-1;for(const row of orderedRows){while(k+1<sideHistory.length&&sideHistory[k+1][0]<=row[ti])k++;const p=sideHistory[k];row.push(...(p&&row[ti]-p[0]<=150?[...p,row[ti]-p[0]]:Array(10).fill('')));}orderedHeaders.push(...'side_sample_board_ms,left_raw_count,right_raw_count,left_encoder_position_m,right_encoder_position_m,left_encoder_speed_m_s,right_encoder_speed_m_s,left_applied_pwm_percent,right_applied_pwm_percent,side_sample_age_ms'.split(','));}
   if(!simulation){const ti=orderedHeaders.indexOf('board_ms');let k=-1;for(const row of orderedRows){while(k+1<trackingHistory.length&&trackingHistory[k+1][0]<=row[ti])k++;const p=trackingHistory[k];row.push(...(p&&row[ti]-p[0]<=150?[...p,row[ti]-p[0]]:Array(12).fill('')));}orderedHeaders.push(...'tracking_sample_board_ms,left_modeled_current_ema_A2,right_modeled_current_ema_A2,left_tracking_target_m_s,left_tracking_error_m_s,left_tracking_position_error_m,pitch_velocity_correction_m_s,ideal_reference_pitch_rad,ideal_reference_rate_rad_s,ideal_reference_position_m,ideal_reference_velocity_m_s,tracking_sample_age_ms'.split(','));}
+  if(!simulation){const ti=orderedHeaders.indexOf('board_ms');let k=-1;for(const row of orderedRows){while(k+1<timingRows.length&&timingRows[k+1][0]<=row[ti])k++;const p=timingRows[k];row.push(...(p&&p[0]===row[ti]?p.slice(1):Array(7).fill('')),interruption?.message??'');}orderedHeaders.push(...'host_monotonic_ms,board_sample_interval_ms,host_write_completion_gap_ms,host_write_duration_ms,host_command_mode,board_armed,raw_board_fault,run_interruption_reason'.split(','));}
   const now=new Date(),pad=n=>String(n).padStart(2,'0');
   const timestamp=`${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
   return {headers:orderedHeaders,rows:orderedRows,filename:`rover-${simulation?'simulation':'hardware'}_${timestamp}`};
@@ -438,7 +442,7 @@ function draw(){
 function plot(id,col,title){
   const c=$(id),w=c.clientWidth,h=150,dpr=devicePixelRatio||1;c.width=w*dpr;c.height=h*dpr;const g=c.getContext('2d');g.scale(dpr,dpr);
   const color=v=>{c.style.color=v;return getComputedStyle(c).color;};
-  const rows=history.filter(r=>Number.isFinite(r[col]));let lo=0,hi=0;for(const r of rows){lo=Math.min(lo,r[col]);hi=Math.max(hi,r[col]);}const pad=Math.max((hi-lo)*.15,col===5?.1:.005);
+  const stride=Math.max(1,Math.ceil(history.length/1500));const rows=history.filter((r,i)=>Number.isFinite(r[col])&&(i%stride===0||i===history.length-1));let lo=0,hi=0;for(const r of rows){lo=Math.min(lo,r[col]);hi=Math.max(hi,r[col]);}const pad=Math.max((hi-lo)*.15,col===5?.1:.005);
   const X=t=>55+t/Math.max(1e-6,elapsed)*(w-70),Y=v=>120-(v-lo+pad)/(hi-lo+2*pad)*90;
   g.font='12px system-ui';g.fillStyle=color('var(--muted)');g.fillText(title,55,14);g.strokeStyle=color('var(--line)');
   for(let i=0;i<3;i++){const v=lo-pad+(hi-lo+2*pad)*i/2,y=Y(v);g.beginPath();g.moveTo(55,y);g.lineTo(w-15,y);g.stroke();g.textAlign='right';g.fillText(v.toFixed(col===5?1:3),48,y+4);}
@@ -541,8 +545,8 @@ function render(){
     for(const [id,value] of Object.entries(values))$(id).textContent=value;
   }
   if(!last)for(const [id] of metrics)$(id).textContent='—';
-  if(simulation||hardwareYaw){const now=performance.now();if(now-lastYawPaint>=150){lastYawPaint=now;drawYawCharts();drawYawRover();}}
-  draw();plot('angle',5,simulation?'Predicted lean (°)':'Virtual lean (°)');plot('travel',3,simulation||feedback==='ideal'||feedback==='emulation'?'Predicted travel (m)':'Encoder travel (m)');renderTrajectoryCharts();
+  if(simulation||hardwareYaw){const now=performance.now();if(now-lastYawPaint>=250){lastYawPaint=now;drawYawCharts();drawYawRover();}}
+  draw();const paintNow=performance.now();if(paintNow-lastPlotPaint>=250){lastPlotPaint=paintNow;plot('angle',5,simulation?'Predicted lean (°)':'Virtual lean (°)');plot('travel',3,simulation||feedback==='ideal'||feedback==='emulation'?'Predicted travel (m)':'Encoder travel (m)');renderTrajectoryCharts();}
 }
 function drawYawRover(){
   const canvas=$('yawRoverView'),rect=canvas.getBoundingClientRect();
