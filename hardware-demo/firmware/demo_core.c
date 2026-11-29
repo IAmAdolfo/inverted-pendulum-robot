@@ -91,7 +91,7 @@ static bool trajectory_step(DemoCore *s,const RoverState *x,float dt,RoverState 
     if(!rover_time_warp_step(&s->warp,s->trajectory_distance_m,s->trajectory_duration_s,
                              s->trajectory_mode==2,state,dt,limited)
        ||!rover_trajectory_evaluate(0,s->trajectory_distance_m,s->trajectory_duration_s,0,
-                 s->mode==7?s->target_dynamics.time:s->dynamics.time,&nominal))return false;
+                 s->dynamics.time,&nominal))return false;
     s->trajectory_phase_s=(float)s->warp.phase;
     s->trajectory_rate=(float)s->warp.rate;
     s->trajectory_rate_dot=(float)s->warp.rate_dot;
@@ -420,15 +420,6 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
             if(!demo_dynamics_yaw(ideal?&s->dynamics:&s->target_dynamics,s->virtual_duty,s->battery,s->yaw_rate,dt,next)) {demo_core_stop(s,4);goto report;}
             s->yaw_rate=next[0];s->heading+=next[1];
         }
-        if(s->mode==7) {
-            bool target_ok=demo_dynamics_step_dual(&s->target_dynamics,true,0,0,
-                s->virtual_applied,s->battery,s->disturbance,dt,s->yaw_enabled?s->virtual_duty:NULL,s->yaw_rate);
-            if(!target_ok || fabsf(s->target_dynamics.x[2])>=DEMO_MODE_C_VIRTUAL_TILT_CUTOFF_RAD) {
-                /* Reference failed: do not continue driving a stale target. */
-                begin_failed_balance(s);
-                slowdown_output(s,dt);
-            }
-        }
         /* Never substitute ideal pitch for encoder-driven pitch, including turns. */
         bool ok=(s->mode==5) ? true : demo_dynamics_step_dual(&s->dynamics,ideal,s->dual_feedback?s->odometry.position-s->forward_origin:s->enc.position_m-s->reference,
             s->velocity,ideal?s->virtual_applied:s->applied,s->battery,s->disturbance,dt,s->yaw_enabled?s->virtual_duty:NULL,s->yaw_rate);
@@ -464,7 +455,18 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
                 if(status==ROVER_OK) {
                     for(unsigned j=0;j<2;j++)s->virtual_duty[j]=s->virtual_cmd.duty[j];
                     s->virtual_applied=s->virtual_cmd.duty[0];
-                    if(s->mode==7)status=emulation_output(s,&target_x,dt);
+                    if(s->mode==7){
+                        /* Receding one-step loaded prediction, anchored to observed state.
+                           Preserve elapsed experiment time for nominal reference telemetry. */
+                        s->target_dynamics=s->dynamics;
+                        if(!demo_dynamics_step_dual(&s->target_dynamics,true,0,0,
+                            s->virtual_applied,s->battery,s->disturbance,dt,s->virtual_duty,s->yaw_rate)){
+                            begin_failed_balance(s);slowdown_output(s,dt);goto report;
+                        }
+                        target_x=(RoverState){s->target_dynamics.x[0],s->target_dynamics.x[1],
+                            s->target_dynamics.x[2],s->target_dynamics.x[3]};
+                        status=emulation_output(s,&target_x,dt);
+                    }
                     else status=rover_force_to_pwm(&DEMO_CONFIG,s->virtual_cmd.limited_force_N,physical_w,s->battery,&s->cmd);
                 }
             } else status=rover_step(&DEMO_CONFIG,&x,&ref,physical_w,s->battery,dt,&s->cmd);
