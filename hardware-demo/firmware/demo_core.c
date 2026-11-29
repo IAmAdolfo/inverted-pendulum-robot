@@ -485,12 +485,24 @@ report:
 void demo_core_trajectory(const DemoCore *s,DemoFrame *out) {
     memset(out,0,sizeof(*out));out->type=5;out->seq=s->seq;out->ms=s->tick;
     out->flags=s->trajectory_mode;
-    out->v[0]=s->trajectory_ref_p;
-    out->v[1]=s->trajectory_ref_v;
-    out->v[2]=s->trajectory_ref_accel;
-    out->v[3]=s->trajectory_nominal_p;
-    out->v[4]=s->trajectory_nominal_v;
-    out->v[5]=s->trajectory_nominal_accel;
+    const bool course=s->course.stage!=0;
+    const bool moving=s->trajectory_mode!=0;
+    /* Report the same cumulative reference used by the controller.
+       During turns and final hold the longitudinal reference is stationary. */
+    out->count=s->course.stage;
+    out->v[0]=(course?s->course_origin:0)+(moving?s->trajectory_ref_p:0);
+    out->v[1]=moving?s->trajectory_ref_v:0;
+    out->v[2]=moving?s->trajectory_ref_accel:0;
+    RoverTrajectoryReference nominal;
+    if(course && moving && rover_trajectory_evaluate(0,s->trajectory_distance_m,s->trajectory_duration_s,0,s->course.elapsed,&nominal)){
+        out->v[3]=s->course_origin+(float)nominal.position;
+        out->v[4]=(float)nominal.velocity;
+        out->v[5]=(float)nominal.acceleration;
+    }else{
+        out->v[3]=(course?s->course_origin:0)+(moving?s->trajectory_nominal_p:0);
+        out->v[4]=moving?s->trajectory_nominal_v:0;
+        out->v[5]=moving?s->trajectory_nominal_accel:0;
+    }
     out->v[6]=s->trajectory_phase_s;
     out->v[7]=s->trajectory_rate;
     out->v[8]=s->trajectory_distance_m;
