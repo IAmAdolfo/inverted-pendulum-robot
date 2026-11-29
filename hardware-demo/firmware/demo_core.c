@@ -282,7 +282,7 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
     float accel=27.41f*pitch_error+7.0f*rate_error+.25f*position_error+2.3f*velocity_error;
     /* Feed forward only the correction actually admitted by the velocity bound. */
     float previous_correction=correction;
-    correction=fmaxf(-.6f,fminf(.6f,correction+dt*(accel-2.0f*correction)));
+    correction=fmaxf(-.6f,fminf(.6f,correction+dt*accel));
     s->pitch_velocity_correction=correction;
     float correction_accel=(correction-previous_correction)/dt;
     /* Keep commanded speed below the independent back-EMF stop threshold.
@@ -308,8 +308,7 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
             float ep=p-(s->odometry.wheel[j].position_m-s->side_origin[j]);
             float target=fmaxf(-speed_cap,fminf(speed_cap,v+correction+fmaxf(-.15f,fminf(.15f,2.0f*ep))));
             float ev=target-s->odometry.velocity[j];
-            /* Blend raw and filtered velocity to reduce quantization-driven PWM chatter. */
-            float motor_ev=target-(.5f*s->odometry.wheel[j].velocity_m_s+.5f*s->odometry.velocity[j]);
+            float motor_ev=target-s->odometry.wheel[j].velocity_m_s;
             s->side_error_s[j]=(fabsf(ep)>.25f||fabsf(ev)>.50f)?s->side_error_s[j]+dt:0;
             if(s->side_error_s[j]>.25f){s->fault=26;return ROVER_BAD_SAMPLE;}
             float integral=fmaxf(-.5f,fminf(.5f,s->side_integral[j]+dt*(.3f*ev-.5f*s->side_integral[j])));
@@ -350,7 +349,7 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
     float integral=fmaxf(-0.5f,fminf(0.5f,s->tracking_integral+dt*(.3f*speed_error-.5f*s->tracking_integral)));
     float v_request=(DEMO_CONFIG.ke_V_s_rad+DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.viscous_Nm_s_rad/DEMO_CONFIG.kt_Nm_A)*target/DEMO_CONFIG.radius_m
                    +DEMO_CONFIG.ke_V_s_rad*.08f*(s->target_dynamics.acceleration+correction_accel)/DEMO_CONFIG.radius_m
-                   +2.0f*(target-(.5f*s->enc.velocity_m_s+.5f*physical_v))+integral;
+                   +2.0f*(target-s->enc.velocity_m_s)+integral;
     const float measured_w=s->enc.velocity_m_s/DEMO_CONFIG.radius_m;
     const float emf=DEMO_CONFIG.ke_V_s_rad*measured_w;
     const float current_V=DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.model_current_limit_A*.95f;
