@@ -421,6 +421,7 @@ function telemetryExportData(){
     exportGroups[3],
     'wheel_requested_left_percent,wheel_requested_right_percent,left_applied_pwm_percent,right_applied_pwm_percent,wheel_requested_left_V,wheel_requested_right_V',
     'loaded_left_A,loaded_right_A,loaded_left_V,loaded_right_V,loaded_current_limit_A,loaded_voltage_limit_V',
+    'sync_loaded_left_A,sync_loaded_right_A,sync_unloaded_left_A,sync_unloaded_right_A,sync_unloaded_left_V,sync_unloaded_right_V,sync_left_emf_V,sync_right_emf_V,sync_center_position_m,sync_center_speed_m_s,protection_15_board_ms,protection_15_age_ms',
     exportGroups[4],
     'wheel_modeled_left_A,wheel_modeled_right_A,physical_peak_left_A,physical_peak_right_A,physical_brake_left_A,physical_brake_right_A,physical_model_limit_A,physical_left_ema_A2,physical_right_ema_A2,left_modeled_current_ema_A2,right_modeled_current_ema_A2',
     exportGroups[5],
@@ -449,16 +450,16 @@ $('commissionExport').onclick=guarded(()=>{
   const blob=new Blob([commissioningHeader.join(',')+'\n'+commissioningRows.map(r=>r.join(',')).join('\n')],{type:'text/csv'}),url=URL.createObjectURL(blob),a=document.createElement('a');
   a.href=url;a.download='motor-commissioning_'+new Date().toISOString().replace(/[:.]/g,'-')+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 });
-$('export').onclick=()=>{
+$('export').onclick=guarded(()=>{
   const {headers,rows,filename}=telemetryExportData();
   const blob=new Blob([headers.join(',')+'\n'+rows.map(row=>row.join(',')).join('\n')],{type:'text/csv'}),url=URL.createObjectURL(blob),a=document.createElement('a');
   a.href=url;a.download=filename+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-};
-$('exportExcel').onclick=()=>{
+});
+$('exportExcel').onclick=guarded(()=>{
   const {headers,rows,filename}=telemetryExportData();
   if(typeof window.exportRoverXlsx!=='function')throw Error('Excel export script did not load');
   window.exportRoverXlsx(headers,rows,filename+'.xlsx');
-};
+});
 const ns='http://www.w3.org/2000/svg';
 function node(tag,attrs,text){const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);if(text)n.textContent=text;$('scene').append(n);return n;}
 function draw(){
