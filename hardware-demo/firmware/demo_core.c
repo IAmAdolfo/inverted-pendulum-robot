@@ -256,7 +256,7 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
     float position_error=s->dynamics.x[0]-s->target_dynamics.x[0];
     float velocity_error=s->dynamics.x[1]-s->target_dynamics.x[1];
     /* Observed pitch feedback remains active in every emulation trajectory. */
-    float accel=27.41f*pitch_error+8.45f*rate_error+.728f*position_error+1.869f*velocity_error;
+    float accel=27.41f*pitch_error+8.45f*rate_error+1.0f*position_error+1.869f*velocity_error;
     /* Feed forward only the correction actually admitted by the velocity bound. */
     float previous_correction=correction;
     correction=fmaxf(-.6f,fminf(.6f,correction+dt*accel));
