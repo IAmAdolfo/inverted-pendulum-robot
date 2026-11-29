@@ -161,6 +161,7 @@ void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
         if(f->flags!=2 && fabsf(f->v[0])>=ROVER_BALANCE_FAILED_RAD){demo_core_stop(s,4);return;}
         if(!s->stop_seen)return;
         if(f->flags==7 && f->v[6]==3 && !s->dual_feedback){demo_core_stop(s,4);return;} /* Faults require STOP before a new Run. */
+        s->disable_balance_assist=(f->v[9]==1.0f);
         s->first_fault=0;s->watchdog_events=0;s->max_command_gap_ms=0;
         s->yaw_enabled=false;s->heading_target=0;s->heading=s->yaw_rate=0;s->virtual_duty[0]=s->virtual_duty[1]=0;
         s->forward_origin=s->odometry.position;s->encoder_heading_origin=s->odometry.heading;
@@ -431,7 +432,7 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
             /* Course progression uses observed state, not ideal motion. */
             if(!course_step(s,&trajectory_state,dt)||!trajectory_step(s,&trajectory_state,dt,&ref))demo_core_stop(s,4);
             else {
-            demo_mode_c_reference(s,&ref,&x,dt);
+            if(!s->disable_balance_assist)demo_mode_c_reference(s,&ref,&x,dt);
             float physical_w[2]={(s->dual_feedback?s->odometry.velocity[0]:s->enc.velocity_m_s)/DEMO_CONFIG.radius_m,(s->dual_feedback?s->odometry.velocity[1]:s->enc.velocity_m_s)/DEMO_CONFIG.radius_m};
             RoverStatus status;
             if(ideal || s->mode==7) {
