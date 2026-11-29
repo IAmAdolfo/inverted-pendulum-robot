@@ -37,6 +37,7 @@ def log_line(line):
 def save_report():
     log_line(f'\n=== Host regression completed={completed} ===\n')
 
+REPORT.write_text('',encoding='utf-8')
 log_line(f'\n=== Host regression {started} | HEAD {head} ===\n')
 print(f'Writing live results to {REPORT}',flush=True)
 atexit.register(save_report)
