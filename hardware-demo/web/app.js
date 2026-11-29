@@ -62,7 +62,7 @@ function reconstructEncoderSample(previous,current){
 const controllerActive=()=>mode===1||mode===3||mode===4||mode===7;
 const displayedPosition=()=>viewState?viewState.v[3]:(last?last.v[0]-origin:0);
 const displayedSpeed=()=>viewState?viewState.v[4]:(last?last.v[1]:0);
-let jogSide=0;
+let jogSide=0,jogDuration=200;
 let mode=0,jog=0,origin=0,battery=11.1,pendulum=new Pendulum(),force=0,forceUntil=0;
 let history=[],elapsed=0,pending=null,writing=false,connecting=false,disconnecting=false,runAt=0,boardArmed=false;
 let rateN=0,rateAt=performance.now(),rate=0;
@@ -118,7 +118,7 @@ function logEvent(message){
 const say=text=>{const old=$('message').textContent;$('message').textContent=text;if(old!==text)logEvent(text);};
 $('clearLog').onclick=()=>{eventEntries.length=0;$('eventLog').textContent='Events cleared.';};
 function finiteInput(id,min,max){const v=$(id).valueAsNumber;if(!Number.isFinite(v)||v<min||v>max)throw Error(`${id}: enter a value from ${min} to ${max}`);return v;}
-function command(){return !simulation&&last?encode({type:1,seq:last.seq,ms:last.ms,flags:mode,v:[mode===5?0:pendulum.theta,mode===5?0:pendulum.omega,battery,origin,jog,controllerActive()&&pendulum.time<forceUntil?force:0,mode===2?jogSide:hardwareTrajectory.mode,hardwareTrajectory.distance,hardwareTrajectory.duration,hardwarePolicy==='auto_stop'?1:0]}):null;}
+function command(){return !simulation&&last?encode({type:1,seq:last.seq,ms:last.ms,flags:mode,v:[mode===5?0:pendulum.theta,mode===5?0:pendulum.omega,battery,origin,jog,controllerActive()&&pendulum.time<forceUntil?force:0,mode===2?jogSide:hardwareTrajectory.mode,mode===2?((config?.flags&1024)?jogDuration:0):hardwareTrajectory.distance,hardwareTrajectory.duration,hardwarePolicy==='auto_stop'?1:0]}):null;}
 // At most one write in flight plus one newest packet. Never queue old states.
 async function send(){
   pending=command();if(writing||!writer||!pending)return;
@@ -162,13 +162,14 @@ function start(next,jogDuty=0){
   reset();mode=next;jog=jogDuty;runAt=performance.now();boardArmed=false;
   say(next!==2?'Starting controller on STM32…':'Starting bounded direction-check pulse…');void send();
 }
-const commissioningHeader='event,host_elapsed_ms,board_ms,sequence,pulse_id,selected_side,requested_pwm_percent,board_armed,fault,left_raw_count,right_raw_count,left_position_m,right_position_m,left_speed_m_s,right_speed_m_s,left_applied_pwm_percent,right_applied_pwm_percent,PA0_edges,PA1_edges,PA6_edges,PA7_edges,left_estimated_current_A,supply_config_V'.split(',');
+const commissioningHeader='event,host_elapsed_ms,board_ms,sequence,pulse_id,selected_side,requested_pwm_percent,board_armed,fault,left_raw_count,right_raw_count,left_position_m,right_position_m,left_speed_m_s,right_speed_m_s,left_applied_pwm_percent,right_applied_pwm_percent,PA0_edges,PA1_edges,PA6_edges,PA7_edges,left_estimated_current_A,supply_config_V,right_estimated_current_A,requested_duration_ms'.split(',');
 let commissioningRows=[],commissioningStart=null,commissioningPulse=0,commissioningSide='',commissioningDuty='',sideHistory=[],trackingHistory=[];
 function commissioningRecord(event,f=null){
   if(commissioningStart===null)return;
-  const row=[event,performance.now()-commissioningStart,f?.ms??'',f?.seq??'',commissioningPulse,commissioningSide,commissioningDuty,...Array(16).fill('')];
+  const row=[event,performance.now()-commissioningStart,f?.ms??'',f?.seq??'',commissioningPulse,commissioningSide,commissioningDuty,...Array(18).fill('')];
   if(f?.type===2){row[7]=Number(!!(f.flags&1));row[8]=f.flags>>>8;row[21]=f.v[5];row[22]=f.v[6];}
-  if(f?.type===9)row.splice(9,8,f.count,f.flags&65535,...f.v.slice(0,4),f.v[4]*100,f.v[5]*100);
+  if(f?.type===9){row.splice(9,8,f.count,f.flags&65535,...f.v.slice(0,4),f.v[4]*100,f.v[5]*100);if(mode===2&&(config?.flags&1024)){row[21]=f.v[6];row[23]=f.v[7];row[22]=battery;}}
+  row[24]=jogDuration;
   if(f?.type===11){row[17]=f.v[0];row[18]=f.v[1];}
   if(f?.type===10){row[19]=f.v[0];row[20]=f.v[1];}
   if(commissioningRows.length<60000)commissioningRows.push(row);
@@ -188,9 +189,9 @@ function sample(f){
     if(!f.v.every(Number.isFinite)||f.v[6]<0)return;
     config=f;
     const pulse=f.count>0 && f.count<=2500 ? f.count/100 : null;
-    $('jogLeft').textContent=pulse ? (f.flags&512?`Left motor +${pulse}% · 200 ms`:`−${pulse}% pulse · 200 ms`) : 'Update firmware for pulses';
-    for(const [id,side] of [['jogLeftReverse','Left'],['jogRightReverse','Right']]){ $(id).hidden=!(f.flags&512); $(id).textContent=pulse?`${side} motor −${pulse}% · 200 ms`:'Update firmware for pulses'; }
-    $('jogRight').textContent=pulse ? (f.flags&512?`Right motor +${pulse}% · 200 ms`:`+${pulse}% pulse · 200 ms`) : 'Update firmware for pulses';
+    $('jogLeft').textContent=pulse ? (f.flags&512?`Left motor +${pulse}% · selected duration`:`−${pulse}% pulse · selected duration`) : 'Update firmware for pulses';
+    for(const [id,side] of [['jogLeftReverse','Left'],['jogRightReverse','Right']]){ $(id).hidden=!(f.flags&512); $(id).textContent=pulse?`${side} motor −${pulse}% · selected duration`:'Update firmware for pulses'; }
+    $('jogRight').textContent=pulse ? (f.flags&512?`Right motor +${pulse}% · selected duration`:`+${pulse}% pulse · selected duration`) : 'Update firmware for pulses';
     $('config').textContent=`K = [${f.v.slice(0,4).map(v=>v.toFixed(3)).join(', ')}] · ${(1/f.v[7]).toFixed(0)} Hz · ${(100*f.v[4]).toFixed(0)}% PWM cap · force range derived from voltage, speed and current · ${f.v[8].toFixed(3)} A/motor model cap · ${f.v[9]} modeled motors / 1 physical demo motor`;return;
   }
   if(f.type===7){
@@ -349,7 +350,9 @@ $('run').onclick=guarded(()=>start(1));$('stop').onclick=()=>stop();$('reset').o
 function jogPulse(sign,reverse=false){
   jogSide=(config?.flags&512)&&sign>0?1:0;
   if(!config || !(config.count>0 && config.count<=2500))throw Error('Flash updated pulse firmware first');
-  const fraction=Number($('characterizationDuty')?.value??100)/100;
+  const fraction=Number($('characterizationDuty')?.value??10)/ (config.count/100);
+  jogDuration=Number($('characterizationDuration')?.value??200);
+  if(![200,500,1000].includes(jogDuration)|| (jogDuration!==200&&!(config.flags&1024)))throw Error('Updated firmware required for longer pulses');
   if(!Number.isFinite(fraction)||fraction<=0||fraction>1)throw Error('Select a valid pulse fraction');
   const duty=((config.flags&512)?(reverse?-1:1):sign)*config.count/10000*fraction;
   start(2,duty);
@@ -357,10 +360,11 @@ function jogPulse(sign,reverse=false){
 }
 if(!simulation){
   const panel=document.createElement('div');panel.style.cssText='margin:8px 0;display:grid;gap:6px';
-  const label=document.createElement('label');label.textContent='Characterization pulse (% of firmware PWM cap)';
+  const label=document.createElement('label');label.textContent='Characterization pulse (actual PWM %)';
   const select=document.createElement('select');select.id='characterizationDuty';
-  for(const n of [10,20,30,40,50,60,70,80,90,100]){const option=document.createElement('option');option.value=n;option.textContent=n+'% of cap';select.append(option);}
-  select.value='100';label.append(select);panel.append(label);
+  for(const n of [1,2,3,4,5,6,7,8,9,10]){const option=document.createElement('option');option.value=n;option.textContent=n+'%';select.append(option);}
+  select.value='4';label.append(select);panel.append(label);
+  const durationLabel=document.createElement('label');durationLabel.textContent='Pulse duration';const duration=document.createElement('select');duration.id='characterizationDuration';for(const n of [200,500,1000]){const option=document.createElement('option');option.value=n;option.textContent=n+' ms';duration.append(option);}durationLabel.append(duration);panel.append(durationLabel);
   const note=document.createElement('small');note.textContent='Wheels suspended. Record commissioning, select a level, then pulse one side and direction. Wait for a complete stop before each pulse. Never exceed the firmware cap.';panel.append(note);
   $('jogLeft').parentElement.insertAdjacentElement('beforebegin',panel);
 }
