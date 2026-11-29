@@ -233,11 +233,17 @@ static void demo_mode_c_reference(DemoCore *s,RoverState *reference,
         DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.model_current_limit_A);
     const float threshold=fmaxf(0.0f,headroom/c*DEMO_CONFIG.radius_m);
     const float onset=0.70f*threshold;
-    const float excess=fmaxf(0.0f,fabsf(state->v)-onset);
+    /* In hardware emulation use each encoder's speed, not just mean travel.
+       A forward bias cannot correct a pure differential turn; yaw allocation
+       and independent per-wheel stopping protection remain responsible there. */
+    float critical_speed=fabsf(state->v);
+    if(s->mode==7 && s->dual_feedback)
+        critical_speed=fmaxf(fabsf(s->odometry.velocity[0]),fabsf(s->odometry.velocity[1]));
+    const float excess=fmaxf(0.0f,critical_speed-onset);
     const float angle_weight=fmaxf(0.0f,1.0f-fabsf(state->theta)/0.2094395102f); /* 12 deg */
     const float rate_weight=fmaxf(0.0f,1.0f-fabsf(state->omega)/2.0943951024f); /* 120 deg/s */
     float desired=0.0f;
-    if(excess>0.0f) {
+    if(excess>0.0f && fabsf(state->v)>0.01f) {
         desired=-copysignf(fminf(20.0f,40.0f*excess)*
                           angle_weight*rate_weight,state->v);
     }
@@ -250,8 +256,8 @@ static void demo_mode_c_reference(DemoCore *s,RoverState *reference,
         fabsf(kp)>1e-6f?s->balance_assist_force_N/kp:0.0f;
     reference->p+=s->balance_assist_reference_m;
 }
-/* Mode 7: virtual loaded rover runs independently of the encoder. The
- * real, unloaded motor tracks its wheel motion. This EMULATES KINEMATICS,
+/* Mode 7: observed-state LQR drives a loaded motion generator. The
+ * unloaded motor tracks that reference with encoder feedback. This EMULATES KINEMATICS,
  * not inertia, torque, winding temperature or loaded current.
  * Commission gains and current model before powered tests.
  */
