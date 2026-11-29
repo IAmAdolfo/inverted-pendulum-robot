@@ -30,8 +30,8 @@ for(const [heading,groupIds] of metricGroups){
  for(const id of ids){const [,label,unit]=metrics.find(m=>m[0]===id);const box=document.createElement('div');box.className='metric';const l=document.createElement('label');l.textContent=label;const strong=document.createElement('strong');strong.id=id;strong.textContent='—';const span=document.createElement('span');span.textContent=' '+unit;box.append(l,strong,span);grid.append(box);}
  section.append(title,grid);metricRoot.append(section);
 }
-const safetyStrip=document.createElement('section');safetyStrip.style.cssText='padding:4px 8px;margin:4px 0;font-size:11px';
-const safetyStatus=document.createElement('div');const safetyBar=document.createElement('progress');safetyBar.max=1;safetyBar.style.cssText='width:100%;height:6px;display:block;margin:3px 0';safetyBar.setAttribute('aria-label','Protection headroom utilization');const loadedNumbers=document.createElement('div');loadedNumbers.style.cssText='font-size:11px;overflow-wrap:anywhere';safetyStrip.append(safetyStatus,safetyBar,loadedNumbers);$('scene').insertAdjacentElement('afterend',safetyStrip);
+const safetyStrip=document.createElement('section');safetyStrip.style.cssText='padding:4px 8px;margin:4px 0;font-size:11px;height:52px;box-sizing:border-box;overflow:hidden';
+const safetyStatus=document.createElement('div');safetyStatus.style.cssText='height:16px;line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';const safetyBar=document.createElement('progress');safetyBar.max=1;safetyBar.style.cssText='width:100%;height:6px;display:block;margin:3px 0';safetyBar.setAttribute('aria-label','Protection headroom utilization');const loadedNumbers=document.createElement('div');loadedNumbers.style.cssText='font-size:11px;height:16px;line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums';safetyStrip.append(safetyStatus,safetyBar,loadedNumbers);$('scene').insertAdjacentElement('afterend',safetyStrip);
 let port=null,reader=null,writer=null,reading=null,parser=new Parser(),last=null,config=null,lastAt=0;
 let hardwareTrajectory={mode:0,distance:5,duration:8};
 let fallVisual=null, interruption=null;
@@ -609,7 +609,8 @@ function render(){
   safetyStatus.style.color=color;
   safetyStatus.textContent=failed?'Fault / interruption':slowing?'Automatic slowdown active':assist?'Mode C · balance-aware intervention':available?(ratio>=.9?'Critical headroom':ratio>=.7?'Reduced headroom':'Normal control'):simulation?'Protection telemetry unavailable':mode?'Starting / awaiting protection telemetry':elapsed>0?'Stopped — reset for next run':'Ready — awaiting run';
   if(available)safetyStatus.textContent+=' · '+(ratio*100).toFixed(0)+'% combined modeled utilization';
-  loadedNumbers.textContent=available?'Loaded model L/R: '+lf.v.slice(0,2).map(x=>x.toFixed(3)).join(' / ')+' A · '+lf.v.slice(2,4).map(x=>x.toFixed(2)).join(' / ')+' V · Mode C bias '+lf.v[4].toFixed(2)+' N · physical utilization '+(physicalRatio*100).toFixed(0)+'% (modeled)':'';
+  loadedNumbers.textContent=available?'Loaded model L/R: '+lf.v.slice(0,2).map(x=>x.toFixed(3)).join(' / ')+' A · '+lf.v.slice(2,4).map(x=>x.toFixed(2)).join(' / ')+' V · Mode C bias '+lf.v[4].toFixed(2)+' N · physical utilization '+(physicalRatio*100).toFixed(0)+'% (modeled)':'Loaded model L/R: — A · — V · Mode C bias — N · headroom utilization —';
+  loadedNumbers.title=loadedNumbers.textContent;safetyStatus.title=safetyStatus.textContent;
   if(!last)for(const [id] of metrics){const el=$(id);if(el)el.textContent='—';}
   if(simulation||hardwareYaw){const now=performance.now();if(now-lastYawPaint>=250){lastYawPaint=now;drawYawCharts();drawYawRover();}}
   draw();const paintNow=performance.now();if(paintNow-lastPlotPaint>=250){lastPlotPaint=paintNow;plot('angle',5,simulation?'Predicted lean (°)':'Virtual lean (°)');plot('travel',3,simulation||feedback==='ideal'?'Predicted travel (m)':'Encoder travel (m)');renderTrajectoryCharts();}
