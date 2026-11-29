@@ -397,7 +397,8 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
          * encoder-driven observed pendulum. Never report the reference
          * trajectory as actual hardware motion. */
         bool ideal=s->mode==3;
-        if((ideal||s->mode==7) && s->yaw_enabled){
+        if(s->mode==7 && s->dual_feedback){s->heading=s->odometry.heading;s->yaw_rate=s->odometry.yaw_rate;}
+        if(ideal && s->yaw_enabled){
             double next[2];
             if(!demo_dynamics_yaw(ideal?&s->dynamics:&s->target_dynamics,s->virtual_duty,s->battery,s->yaw_rate,dt,next)) {demo_core_stop(s,4);goto report;}
             s->yaw_rate=next[0];s->heading+=next[1];
@@ -427,7 +428,7 @@ void demo_core_tick(DemoCore *s,uint32_t count,uint32_t now,DemoFrame *out) {
             RoverState x={s->dynamics.x[0],s->dynamics.x[1],s->dynamics.x[2],s->dynamics.x[3]};
             RoverState ref={0};
             RoverState trajectory_state=x;
-            if(s->mode==7)trajectory_state=(RoverState){s->target_dynamics.x[0],s->target_dynamics.x[1],s->target_dynamics.x[2],s->target_dynamics.x[3]};
+            /* Course progression uses observed state, not ideal motion. */
             if(!course_step(s,&trajectory_state,dt)||!trajectory_step(s,&trajectory_state,dt,&ref))demo_core_stop(s,4);
             else {
             demo_mode_c_reference(s,&ref,&x,dt);
