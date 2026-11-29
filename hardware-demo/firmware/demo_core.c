@@ -316,7 +316,7 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
             float motor_ev=target-s->odometry.wheel[j].velocity_m_s;
             s->side_error_s[j]=(fabsf(ep)>.25f||fabsf(ev)>.50f)?s->side_error_s[j]+dt:0;
             if(s->side_error_s[j]>.25f){s->fault=26;return ROVER_BAD_SAMPLE;}
-            float integral=fmaxf(-.5f,fminf(.5f,s->side_integral[j]+dt*(.3f*ev-.5f*s->side_integral[j])));
+            float integral=fmaxf(-1.1f,fminf(1.1f,s->side_integral[j]+dt*(2.0f*ev)));
             float emf=DEMO_CONFIG.ke_V_s_rad*s->odometry.wheel[j].velocity_m_s/DEMO_CONFIG.radius_m;
             /* Continuous-rating baseline pending validated transient thermal model. */
             float bound=DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.model_current_limit_A*.95f;
@@ -350,8 +350,9 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
     s->tracking_error_s=(fabsf(pos_error)>0.25f || fabsf(speed_error)>0.50f)
         ?s->tracking_error_s+dt:0.0f;
     if(s->tracking_error_s>0.25f){s->fault=26;return ROVER_BAD_SAMPLE;}
-    /* Conservative, provisional voltage PI; anti-windup and slew limiting. */
-    float integral=fmaxf(-0.5f,fminf(0.5f,s->tracking_integral+dt*(.3f*speed_error-.5f*s->tracking_integral)));
+    /* Bounded voltage PI: retain steady-state friction correction; existing
+       anti-windup and current envelope remain authoritative. */
+    float integral=fmaxf(-1.1f,fminf(1.1f,s->tracking_integral+dt*(2.0f*speed_error)));
     float v_request=(DEMO_CONFIG.ke_V_s_rad+DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.viscous_Nm_s_rad/DEMO_CONFIG.kt_Nm_A)*target/DEMO_CONFIG.radius_m
                    +DEMO_CONFIG.ke_V_s_rad*.08f*ff_accel/DEMO_CONFIG.radius_m
                    +2.0f*(target-s->enc.velocity_m_s)+integral;
