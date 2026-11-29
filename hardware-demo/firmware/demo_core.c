@@ -285,6 +285,11 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
     correction=fmaxf(-.6f,fminf(.6f,correction+dt*accel));
     s->pitch_velocity_correction=correction;
     float correction_accel=(correction-previous_correction)/dt;
+    /* Smooth the acceleration feedforward near stationary references, where
+       encoder quantization and correction derivatives otherwise excite reversals.
+       Keep pitch feedback and the velocity PI active. */
+    const float motion_weight=fminf(1.0f,fabsf(virtual_x->v)/0.15f);
+    const float ff_accel=s->target_dynamics.acceleration+motion_weight*correction_accel;
     /* Keep commanded speed below the independent back-EMF stop threshold.
        Reserve a full modeled current drop, rather than the stop's half drop. */
     const float speed_cap=fmaxf(0.0f,(s->battery*DEMO_CONFIG.max_duty-
@@ -319,7 +324,7 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
             float hi=fminf(DEMO_CONFIG.max_duty,(emf+bound)/s->battery);
             if(lo>hi){s->fault=27;return ROVER_BAD_SAMPLE;}
             /* Provisional unloaded motor time constant, matched to host surrogate. */
-            float acceleration_ff=DEMO_CONFIG.ke_V_s_rad*.08f*(s->target_dynamics.acceleration+correction_accel)/DEMO_CONFIG.radius_m;
+            float acceleration_ff=DEMO_CONFIG.ke_V_s_rad*.08f*ff_accel/DEMO_CONFIG.radius_m;
             float request=((DEMO_CONFIG.ke_V_s_rad+DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.viscous_Nm_s_rad/DEMO_CONFIG.kt_Nm_A)*target/DEMO_CONFIG.radius_m+acceleration_ff+2.0f*motor_ev+integral)/s->battery;
             s->requested_duty[j]=request;
             /* Faster tracking slew, still bounded by measured-speed current envelope.
@@ -348,7 +353,7 @@ static RoverStatus emulation_output(DemoCore *s,const RoverState *virtual_x,floa
     /* Conservative, provisional voltage PI; anti-windup and slew limiting. */
     float integral=fmaxf(-0.5f,fminf(0.5f,s->tracking_integral+dt*(.3f*speed_error-.5f*s->tracking_integral)));
     float v_request=(DEMO_CONFIG.ke_V_s_rad+DEMO_CONFIG.resistance_ohm*DEMO_CONFIG.viscous_Nm_s_rad/DEMO_CONFIG.kt_Nm_A)*target/DEMO_CONFIG.radius_m
-                   +DEMO_CONFIG.ke_V_s_rad*.08f*(s->target_dynamics.acceleration+correction_accel)/DEMO_CONFIG.radius_m
+                   +DEMO_CONFIG.ke_V_s_rad*.08f*ff_accel/DEMO_CONFIG.radius_m
                    +2.0f*(target-s->enc.velocity_m_s)+integral;
     const float measured_w=s->enc.velocity_m_s/DEMO_CONFIG.radius_m;
     const float emf=DEMO_CONFIG.ke_V_s_rad*measured_w;
