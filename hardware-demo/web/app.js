@@ -405,9 +405,37 @@ function telemetryExportData(){
       orderedHeaders.push('protection_'+type+'_board_ms','protection_'+type+'_age_ms',...names.split(','));
     }
   }
+  // Final presentation order includes auxiliary hardware streams, not just base history.
+  const logicalGroups=[
+    exportGroups[0],
+    'hardware_course_stage,board_armed,host_command_mode',
+    exportGroups[1],
+    'run_left_position_m,run_right_position_m,left_encoder_position_m,right_encoder_position_m,left_encoder_speed_m_s,right_encoder_speed_m_s,wheel_measured_left_m_s,wheel_measured_right_m_s',
+    exportGroups[2],
+    'ideal_reference_position_m,ideal_reference_velocity_m_s,ideal_reference_pitch_rad,ideal_reference_rate_rad_s',
+    'hardware_heading_target_deg,hardware_virtual_heading_deg,hardware_encoder_heading_deg,virtual_path_x_m,virtual_path_y_m,encoder_path_x_m,encoder_path_y_m',
+    YAW_CSV_EXTRA,
+    'wheel_target_left_m_s,wheel_target_right_m_s,left_tracking_target_m_s,left_tracking_error_m_s,left_tracking_position_error_m,pitch_velocity_correction_m_s',
+    exportGroups[3],
+    'wheel_requested_left_percent,wheel_requested_right_percent,left_applied_pwm_percent,right_applied_pwm_percent,wheel_requested_left_V,wheel_requested_right_V',
+    'loaded_left_A,loaded_right_A,loaded_left_V,loaded_right_V,loaded_current_limit_A,loaded_voltage_limit_V',
+    exportGroups[4],
+    'wheel_modeled_left_A,wheel_modeled_right_A,physical_peak_left_A,physical_peak_right_A,physical_brake_left_A,physical_brake_right_A,physical_model_limit_A,physical_left_ema_A2,physical_right_ema_A2,left_modeled_current_ema_A2,right_modeled_current_ema_A2',
+    exportGroups[5],
+    'mode_c_bias_N,left_back_emf_V,right_back_emf_V,physical_stop_back_emf_V',
+    exportGroups[6],
+    'left_raw_count,right_raw_count',
+    'fault,raw_board_fault,run_interruption_reason,board_watchdog_events',
+    'host_monotonic_ms,board_sample_interval_ms,host_write_completion_gap_ms,host_write_duration_ms,side_sample_board_ms,side_sample_age_ms,tracking_sample_board_ms,tracking_sample_age_ms,protection_14_board_ms,protection_14_age_ms,protection_13_board_ms,protection_13_age_ms'
+  ];
+  const availableNames=new Set(orderedHeaders);
+  const finalHeaders=[...new Set(logicalGroups.flatMap(g=>g.split(',')).filter(n=>availableNames.has(n)))];
+  if(finalHeaders.length!==orderedHeaders.length||availableNames.size!==orderedHeaders.length)throw Error('Final CSV grouping mismatch: '+orderedHeaders.filter(n=>!finalHeaders.includes(n)).join(','));
+  const finalIndices=finalHeaders.map(n=>orderedHeaders.indexOf(n));
+  const finalRows=orderedRows.map(row=>{if(row.length!==orderedHeaders.length)throw Error('CSV row width mismatch');return finalIndices.map(i=>row[i]);});
   const now=new Date(),pad=n=>String(n).padStart(2,'0');
   const timestamp=`${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
-  return {headers:orderedHeaders,rows:orderedRows,filename:`rover-${simulation?'simulation':'hardware'}_${timestamp}`};
+  return {headers:finalHeaders,rows:finalRows,filename:`rover-${simulation?'simulation':'hardware'}_${timestamp}`};
 }
 $('commissionRecord').onclick=guarded(()=>{
   if(simulation||mode||!last||performance.now()-lastAt>100)throw Error('Connect hardware and stop before recording');
