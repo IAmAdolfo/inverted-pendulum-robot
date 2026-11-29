@@ -218,6 +218,19 @@ h1{font-size:20px}
 #metrics>details:not([open])>.grid{display:none}
 #metrics>details>summary{padding:0}
 @media(max-width:850px){#metrics{grid-template-columns:1fr}#metrics .grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Responsive workstation: allow intrinsic content to shrink without clipping. */
+.shell,.workspace,.sidebar,.panel,.data-summary,.metric,.grid{min-width:0}
+canvas,svg{max-width:100%}
+#metrics .grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr))}
+#metrics .metric strong{overflow-wrap:anywhere;font-size:clamp(14px,1.2vw,17px)}
+#metrics .metric label{line-height:1.4;margin-bottom:4px}
+.commandbar{position:sticky;top:35px;z-index:25}
+.panel-header,.workspace-header,.topbar-right,.section-heading{flex-wrap:wrap}
+.sidebar input,.sidebar select{min-width:0;max-width:100%}
+@media(max-width:1250px){.main-layout{grid-template-columns:minmax(0,1fr)}.sidebar{max-height:none;overflow:visible;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr))}}
+@media(max-width:760px){#metrics,.charts,#trajectoryComparison .trajectory-comparison{grid-template-columns:minmax(0,1fr)}.commandbar{position:static}.sidebar{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:420px){.commandbar .row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.commandbar button,#stop{min-width:0;width:100%}.sidebar .row{grid-template-columns:minmax(0,1fr)}}
 </style>
 </head>
 <body>
