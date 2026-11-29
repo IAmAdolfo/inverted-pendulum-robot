@@ -72,3 +72,8 @@ subprocess.CalledProcessError: host-test.cmd returned non-zero exit status 2.
 - Friction course FAIL at 120 s, fault 4, final 5.078 m, peak estimated current 1.347 A, dwell zero; final heading error -4.3411 deg.
 - Previous 045609d course FAIL at 4.915 m, 1.352 A. No demonstrated settling improvement; endpoint error alone is not a pass.
 - Protocol, scope and odometry checks passed. Hardware deployment remains pending.
+
+## Regression 98924a40b3ed157b58b6b8d3485f4b08c6ab5fe6
+- Ideal course PASS 46.95 s, 12.996 m, peak 0.291 A.
+- Friction course FAIL 120 s, fault 4, 5.051 m, peak 1.356 A, dwell zero; final heading error about -5 degrees, speed 0.15 m/s.
+- Stationary damping alone does not resolve settling. Hardware validation pending.
