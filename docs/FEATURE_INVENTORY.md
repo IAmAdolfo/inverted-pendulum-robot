@@ -157,3 +157,8 @@ Shared controller gains and protections remain unchanged. Linux host builds
 are supported. See [course geometry, software test results and limitations](THREE_CONE_SLALOM.md).
 Status: implemented and tested in nonlinear simulation and firmware host models;
 not flashed or physically validated, and not sensor-based cone navigation.
+
+Slalom dashboard startup correction: the HTTP server now serves the new status
+module. A real-launcher script-dependency regression catches missing imports;
+the previous disk-only UI tests did not catch this 404. Dashboard-only fix;
+no board rebuild or flash required.

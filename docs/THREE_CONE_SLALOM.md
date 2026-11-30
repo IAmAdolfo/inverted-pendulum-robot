@@ -96,3 +96,14 @@ not cone sensing or physical chassis localization. Clearance is checked at
 sampled modeled poses, not guaranteed under unmeasured slip, disturbances or
 a different physical footprint. The repository's physical 1.5 kg payload
 balance requirement remains a bench/rover validation task.
+
+### Dashboard startup fix
+
+The initial slalom commit omitted `course_status.js` from the HTTP server's
+asset allowlist. Its 404 response prevented the dashboard module from loading,
+leaving the canvas blank and buttons uninitialized. The server now serves it.
+A new real-launcher test follows every local script import and verifies HTTP
+200 and JavaScript MIME type. It reproduced the 404 before the fix; both HTTP
+dashboard tests, the mocked JavaScript dashboard suite and the 17 status/label
+cases passed afterward. Pull and restart the dashboard launcher; no firmware
+rebuild or reflash is needed for this fix.
