@@ -145,3 +145,26 @@ Whenever a PR adds, removes, or changes a capability, its author should update t
 Generated results (such as `pc-sim/results/` and `matlab/results/`) are normally ignored by Git; they stay on your computer unless you deliberately archive an approved report. Pull requests sync **tracked code and documentation**, not automatically those local experiment outputs.
 
 **Inventory itself changes documentation only**: no C controller, LQR gains, STM32 code, current limits, Python plant, tests, or dashboard behavior.
+
+## Three-cone slalom (November 30, 2026)
+
+The dashboard full-course selection now follows 5 m → right → 5 m → right,
+then passes cones centered at 3/4/5 m along the last straight, left–right–left.
+It approaches sideways before cone 1, returns to the centerline with the rear
+edge 0.5 m beyond cone 3, balances for 30 seconds, then continues holding.
+Stage labels, metre-scaled cone graphics and safety-state bar colors are updated.
+Shared controller gains and protections remain unchanged. Linux host builds
+are supported. See [course geometry, software test results and limitations](THREE_CONE_SLALOM.md).
+Status: implemented and tested in nonlinear simulation and firmware host models;
+not flashed or physically validated, and not sensor-based cone navigation.
+
+Slalom dashboard startup correction: the HTTP server now serves the new status
+module. A real-launcher script-dependency regression catches missing imports;
+the previous disk-only UI tests did not catch this 404. Dashboard-only fix;
+no board rebuild or flash required.
+
+Current traversal stage is now displayed prominently above the main pendulum
+in Simulation and Hardware, with explicit paused/stopped/stale states. This
+reuses live telemetry and does not alter firmware or course progression.
+Stage transitions additionally receive a timed visual highlight, explicit
+change cue and large stage number; no flashing or controller changes.

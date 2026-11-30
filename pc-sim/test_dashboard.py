@@ -6,7 +6,7 @@ import re
 import subprocess
 import sys
 import unittest
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urljoin
 
 class DashboardTests(unittest.TestCase):
     @classmethod
@@ -23,6 +23,27 @@ class DashboardTests(unittest.TestCase):
         conn.request('POST' if data is not None else 'GET',path,json.dumps(data) if data is not None else None,headers or {})
         response=conn.getresponse();body=response.read().decode();status=response.status;conn.close()
         return status,body
+    def test_browser_script_dependency_graph(self):
+        # Fetch scripts through the real launcher, rather than loading modules
+        # directly from disk (which bypasses HTTP routing and MIME checks).
+        status,page=self.request('/')
+        self.assertEqual(status,200)
+        pending=re.findall(r'<script\b[^>]*\bsrc="([^"]+)"',page)
+        visited=set()
+        while pending:
+            path=urljoin('/',pending.pop())
+            if path in visited:continue
+            visited.add(path)
+            conn=http.client.HTTPConnection('127.0.0.1',self.port,timeout=10)
+            conn.request('GET',path)
+            response=conn.getresponse();source=response.read().decode();conn.close()
+            self.assertEqual(response.status,200,path)
+            self.assertIn('javascript',response.getheader('Content-Type',''),path)
+            for dependency in re.findall(r"(?:from\s*|import\s*)['\"](\./[^'\"]+)['\"]",source):
+                pending.append(urljoin(path,dependency))
+        self.assertIn('/app.js',visited)
+        self.assertIn('/course_status.js',visited)
+
     def test_shared_page_and_protected_actions(self):
         status,page=self.request('/?mode=hardware');self.assertEqual(status,200)
         self.assertIn('sourceMode',page);self.assertIn('Simulation',page)

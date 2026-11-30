@@ -96,3 +96,19 @@ physical slowdown still uses live encoder data and retains timeout/fault braking
 This boundary marks experiment failure; it is not ground-contact physics or a
 restored 15-degree cutoff. A fresh arm must start strictly inside the boundary.
 Controller capability flags are now 31; earlier firmware reports 15.
+
+### Three-cone course extension
+
+Configuration capability bit `8192` permits command `v[6]=4` (full course plus
+three-cone slalom). Existing `v[6]=3` retains the legacy course. Mode 4 here is
+a trajectory selection, not the command feedback-mode flag. Slalom supports
+feedback flags 3 (Ideal) and 7 (Unloaded Motor, requiring dual feedback);
+feedback flag 4 (Encoder) rejects it. Arm parameters must still remain unchanged
+throughout the run, and all existing command freshness/STOP checks apply.
+
+Type 7 course telemetry stores the complete stage in `flags >> 16`; bits 0–3
+retain the low stage nibble for older decoders. Bits 4 and 5 still mean dual
+feedback and yaw limited. This avoids aliasing stage 16+ with those flags.
+Type 5 `count` continues to carry the full stage. Stage 21 is the continuous
+30-second final balance; 22 means completed while balancing remains enabled.
+See [the course guide](../docs/THREE_CONE_SLALOM.md) for geometry and stage meanings.

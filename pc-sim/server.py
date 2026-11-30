@@ -15,6 +15,7 @@ from native import HERE, SOURCES, fingerprint, build
 from plant import advance, advance_after_control, GEOMETRY, motor, rhs
 from time_warp import TimeWarpedTrajectory
 from yaw_live import LiveYaw
+from yaw_guidance import MinimumJerkHeading
 from urllib.parse import urlsplit
 
 # This object connects the COMPILED C controller to the Python physical
@@ -45,6 +46,9 @@ class Simulation:
         self.yaw.configure_tires(*getattr(self,'yaw_tire_settings',(.381,.65)))
         self.yaw.configure(getattr(self,'yaw_enabled',False),getattr(self,'yaw_target_deg',-90.0),getattr(self,'yaw_duration_s',6.0))
         self.course_phase='stabilize' if getattr(self,'course_enabled',False) else 'off'
+        self.course_stage=0
+        self.course_hold_s=0.0
+        self.course_heading=0.0
         self.course_dwell=0.0
         self.course_offset=0.0
         self.course_phase_start=0.0
@@ -120,6 +124,7 @@ class Simulation:
                     headroom=headroom_shortage,base_acceleration_m_s2=base_acceleration)
             else:
                 trajectory_ref=self.course_reference(c['dt'],headroom_shortage,base_acceleration)
+            if self.status:return
             if self.headroom_policy=='balance_aware':
                 # Simulation-only experiment: shift the position reference to
                 # request speed-opposing force, retaining the compiled C LQR,
@@ -175,7 +180,44 @@ class Simulation:
         if self.t>=self.trace_next or self.fell:
             self.trace.append([self.t,self.x[0],math.degrees(self.x[2])]);self.trace_next=self.t+0.05
         if self.fell:self.running=False;self.stopping=False;self.message='Balancing experiment ended at its angle boundary; state frozen. Reset before another run.'
+    def slalom_reference(self,dt,headroom,acceleration):
+        stage=self.course_stage
+        distance=self.controller.dll.sim_course_distance(stage)
+        p,v,theta,omega=self.x
+        target=self.course_offset+distance
+        balanced=abs(theta)<math.radians(1) and abs(omega)<math.radians(3) and abs(v)<.03 and not headroom
+        heading_ok=abs(self.yaw.odometry.yaw_rad-self.course_heading)<math.radians(.1) and abs(self.yaw.rate)<math.radians(2)
+        if distance:
+            ref=self.trajectory.step([p-self.course_offset,v,theta,omega],dt,
+                saturation=bool(self.command[8]),headroom=headroom,base_acceleration_m_s2=acceleration)
+            result=(ref[0]+self.course_offset,ref[1],0,0)
+            finished=self.trajectory.snapshot().completed
+        else:
+            result=(target,0,0,0)
+            finished=stage in (0,21,22) or self.yaw.time>=self.yaw.duration_s
+        ready=balanced and heading_ok and abs(p-target)<.05 and finished and not self.yaw.limited and not self.command[8]
+        self.course_dwell=self.course_dwell+dt if ready else 0.0
+        if stage==21:self.course_hold_s=self.course_dwell
+        if stage==22:return result
+        if self.t-self.course_phase_start>=120 and stage<21:
+            self.status=3;self.message='Course stage timed out';return result
+        if self.course_dwell >= (30 if stage==21 else .5):
+            self.course_offset=target
+            self.course_stage+=1;stage=self.course_stage
+            self.course_dwell=0;self.course_phase_start=self.t
+            self.course_phase='slalom_'+str(stage)
+            distance=self.controller.dll.sim_course_distance(stage)
+            if distance:self.trajectory.configure(True,distance,8,True)
+            elif stage<21:
+                start=self.course_heading
+                self.course_heading+=self.controller.dll.sim_course_turn(stage)
+                self.yaw.enabled=True;self.yaw.time=0;self.yaw.duration_s=5
+                self.yaw.target_deg=math.degrees(self.course_heading)
+                self.yaw.heading=MinimumJerkHeading(start,self.course_heading-start,5)
+        return result
+
     def course_reference(self,dt,headroom,acceleration):
+        if getattr(self,'slalom_enabled',False):return self.slalom_reference(dt,headroom,acceleration)
         p,v,theta,omega=self.x
         balanced=abs(theta)<math.radians(1) and abs(omega)<math.radians(3) and abs(v)<.03 and not headroom
         phase=self.course_phase
@@ -258,7 +300,12 @@ class Simulation:
             offset=self.course_offset
             trajectory['position_ref_m']+=offset
             trajectory['raw_position_ref_m']+=offset
-            if self.course_phase in ('stabilize','turn','hold'):
+            if getattr(self,'slalom_enabled',False) and not self.controller.dll.sim_course_distance(self.course_stage):
+                trajectory.update(position_ref_m=offset,velocity_ref_m_s=0.,acceleration_ref_m_s2=0.,raw_position_ref_m=offset,raw_velocity_ref_m_s=0.,raw_acceleration_ref_m_s2=0.)
+                raw_ref=type(raw_ref)(0.,0.,0.,0.)
+                local_position=0.
+            elif self.course_phase in ('stabilize','turn','hold'):
+
                 target=0 if self.course_phase=='stabilize' else self.trajectory.distance_m if self.course_phase=='turn' else 2*self.trajectory.distance_m
                 trajectory.update(position_ref_m=target,velocity_ref_m_s=0.,acceleration_ref_m_s2=0.)
             return dict(trajectory_raw=dict(
@@ -272,7 +319,7 @@ class Simulation:
                 headroom_warning_time=self.headroom_warning_time,headroom_warning_speed=self.headroom_warning_speed,
                 post_control=self.post_control,contact=self.contact,geometry=GEOMETRY,shutdown_sample=self.shutdown_sample,running=self.running,stopping=self.stopping,stop_complete=self.stop_complete,auto_stop=self.auto_stop,auto_stop_time=self.auto_stop_time,auto_stop_speed=self.auto_stop_speed,stale=self.stale,building=self.building,message=self.message,
                 t=self.t,x=self.x[:],command=self.command[:],status=self.status,fell=self.fell,
-                course_phase=self.course_phase,yaw_odometry=self.yaw.snapshot(),applied_voltages=self.applied_voltages[:],
+                course_stage=self.course_stage,course_hold_s=self.course_hold_s,course_complete=self.course_stage==22,course_phase=self.course_phase,yaw_odometry=self.yaw.snapshot(),applied_voltages=self.applied_voltages[:],
                 yaw_balance_metrics=dict(max_abs_lean_deg=self.max_abs_lean_deg,
                     traction_limited_samples=self.traction_limit_count,
                     total_control_samples=self.traction_sample_count,
@@ -294,6 +341,9 @@ class Simulation:
             traj=data.get('trajectory',{})
             yaw=data.get('yaw',{})
             course=data.get('course_enabled',False)
+            slalom=data.get('slalom_enabled',False)
+            if type(slalom) is not bool:raise ValueError('Slalom enabled must be boolean')
+            if slalom:course=True
             if type(course) is not bool:raise ValueError('Course enabled must be boolean')
             enabled=traj.get('enabled',False)
             warp=traj.get('time_warp_enabled',False)
@@ -325,6 +375,7 @@ class Simulation:
                     if fingerprint()!=self.controller.stamp:self.stale=True
                     if self.stale:raise ValueError('Rebuild the changed C source before running')
                 self.course_enabled=course
+                self.slalom_enabled=slalom
                 self.trajectory=validated_trajectory
                 self.yaw_plant_scales=scales
                 self.yaw_tire_settings=tire
@@ -459,7 +510,7 @@ def serve(port=0,open_browser=True,initial_mode='simulation'):
             if path in ('/','/index.html'):
                 page=(web/'index.html').read_text(encoding='utf-8').replace('__SESSION_TOKEN__',token)
                 return self.reply(200,page,'text/html; charset=utf-8')
-            if path in ('/app.js','/model.js','/simulation.js','/trajectory_charts.js','/xlsx-export.js'):
+            if path in ('/app.js','/model.js','/simulation.js','/trajectory_charts.js','/xlsx-export.js','/course_status.js'):
                 return self.reply(200,(web/path[1:]).read_text(encoding='utf-8'),'text/javascript; charset=utf-8')
             if path=='/state':
                 try:return self.reply(200,get_sim().snapshot())

@@ -97,3 +97,7 @@ EXPORT int sim_traction(const double*x,const double*v,const double*c,double rate
 EXPORT int sim_rhs(const double*x,const double*v,const double*c,double push,double rate,double*out){return rover_dynamics_rhs(x,v,c,push,rate,out);}
 EXPORT int sim_rk4(const double*x,const double*v,const double*c,double h,double push,double rate,double*out){return rover_dynamics_rk4(x,v,c,h,push,rate,out);}
 EXPORT int sim_yaw_dynamics(double rate,double theta,double omega,double moment,double scrub,double inertia,double damping,double dt,double*out){return rover_yaw_dynamics(rate,theta,omega,moment,scrub,inertia,damping,dt,out);}
+
+#include "rover_course.h"
+EXPORT double sim_course_distance(unsigned stage) { return rover_slalom_distance(stage); }
+EXPORT double sim_course_turn(unsigned stage) { return rover_slalom_turn(stage); }

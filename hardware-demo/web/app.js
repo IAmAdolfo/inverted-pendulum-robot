@@ -1,3 +1,4 @@
+import {courseLabel,protectionStatus,createStageCue} from './course_status.js';
 import {Parser,encode,Pendulum} from './model.js';
 import {simulationFrame,simulationRequest} from './simulation.js';
 import {recordTrajectory,recordHardwareTrajectory,clearTrajectory,renderTrajectoryCharts} from './trajectory_charts.js';
@@ -7,8 +8,9 @@ const yawSamples=[];
 let synchronizedFrame=null;
 let channelPeak=[0,0],channelSample=null,protectionFrame=null,loadedFrame=null,timingFrame=null,watchdogFrame=null;
 const protectionRows=[];
+let hardwareCourseStage=null;
 let hardwareYaw=null,hardwareCourseRows=[],coursePose=[0,0,0,0],courseStamp=null;
-function clearHardwareCourse(){synchronizedFrame=null;channelPeak=[0,0];channelSample=null;protectionFrame=null;loadedFrame=null;timingFrame=null;watchdogFrame=null;protectionRows.length=0;hardwareYaw=null;hardwareCourseRows=[];coursePose=[0,0,0,0];courseStamp=null;yawSamples.length=0;}
+function clearHardwareCourse(){hardwareCourseStage=null;synchronizedFrame=null;channelPeak=[0,0];channelSample=null;protectionFrame=null;loadedFrame=null;timingFrame=null;watchdogFrame=null;protectionRows.length=0;hardwareYaw=null;hardwareCourseRows=[];coursePose=[0,0,0,0];courseStamp=null;yawSamples.length=0;}
 const $=id=>document.getElementById(id),rad=180/Math.PI;
 const faults={26:'Motor tracking watchdog: position or velocity error persisted',27:'No feasible modeled current interval',1:'PC state timed out',2:'STM32 control timing missed',3:'Encoder speed/count invalid',4:'Invalid virtual state',7:'Firmware is monitor-only',8:'UART error',9:'Board STOP latched; reset board',20:'Encoder/odometry fault latched; reset board',21:'Odometry sample exceeded 20 ms; reset board',22:'Left encoder sample rejected; reset board',23:'Right encoder sample rejected; reset board',24:'Automatic stop: voltage headroom',25:'Automatic stop: virtual balance failed',11:'Invalid C configuration',12:'Invalid C input',13:'C timing check',14:'Tilt limit',15:'No feasible modeled force; output is zero-PWM brake, not coast',16:'Normal stop timed out; output is zero-PWM brake'};
 const metrics=[['rmsModel',simulation?'Modeled RMS current L / R':'Unloaded command RMS estimate L / R','A'],['trackingTarget','Corrected left velocity target','m/s'],['trackingResidual','Left velocity tracking error','m/s'],['trackingPosition','Left position tracking error','m'],['pitchCorrection','Balance velocity correction','m/s'],['leftGPIO','Left encoder PA0 / PA1 levels',''],['leftEdges','PA0 / PA1 sampled transitions',''],['leftTimer','TIM2 register readback',''],['rightGPIO','Right encoder PA6 / PA7 levels',''],['rightEdges','PA6 / PA7 sampled transitions',''],['rightTimer','TIM3 register readback',''],['rightRawCount','Raw TIM3 counter','counts'],['sideCounts','Raw TIM2 / TIM3','counts'],['sidePositions','Run-relative encoder position L / R','m'],['sideSpeeds','Encoder speed L / R','m/s'],['sideApplied','Applied PWM L / R','%'],['sideWatchdog','Tracking watchdog L / R','s'],['rawEncoderSpeed','Raw encoder speed (reconstructed)','m/s'],['encoderCountDelta','Encoder count change / sample','counts'],['encoderVelocityResidual','Raw − filtered encoder speed','m/s'],['position','Encoder travel','m'],['speed','Encoder speed','m/s'],['rpm','Wheel speed','RPM'],['count','Raw TIM2 counter','counts'],['theta','Virtual lean','°'],['omega','Virtual lean rate','°/s'],['duty','Applied PWM','%'],['forceValue','Requested / limited force','N'],['current',simulation?'Loaded model · left current':'Estimated unloaded motor current · L','A'],['loadedLeftCurrent','Estimated loaded motor current · L','A'],['accel','Filtered base acceleration','m/s²'],['disturbance','Virtual disturbance','N'],['rate','Telemetry rate','Hz'],['voltage','PWM-equivalent voltage L / R','V'],['requestedPWM','Requested PWM L / R','%'],['plantForce','Predicted wheel force','N'],['rightCurrent',simulation?'Loaded model · right current':'Estimated unloaded motor current · R','A'],['loadedRightCurrent','Estimated loaded motor current · R','A'],['physicalPWM','Physical output',''],['torque','Modeled shaft torque','N·m'],['measuredPosition','Measured encoder travel','m'],['measuredSpeed','Measured encoder speed','m/s'],['availableForce','Force range / tracking status',''],['commandCurrent',simulation?'Command current L / R':'Unloaded command current estimate L / R','A'],['peakCurrent',simulation?'Peak modeled current L / R':'Unloaded modeled peak L / R','A'],['brakeCurrent',simulation?'Zero-PWM brake estimate L / R':'Unloaded zero-PWM brake estimate L / R','A'],['measuredCurrent','Measured motor current','A']];
@@ -31,7 +33,7 @@ for(const [heading,groupIds] of metricGroups){
  section.append(title,grid);metricRoot.append(section);
 }
 const safetyStrip=document.createElement('section');safetyStrip.style.cssText='padding:4px 8px;margin:4px 0;font-size:11px;height:52px;box-sizing:border-box;overflow:hidden';
-const safetyStatus=document.createElement('div');safetyStatus.style.cssText='height:16px;line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';const safetyBar=document.createElement('progress');safetyBar.max=1;safetyBar.style.cssText='width:100%;height:6px;display:block;margin:3px 0';safetyBar.setAttribute('aria-label','Protection headroom utilization');const loadedNumbers=document.createElement('div');loadedNumbers.style.cssText='font-size:11px;height:16px;line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums';safetyStrip.append(safetyStatus,safetyBar,loadedNumbers);$('scene').insertAdjacentElement('afterend',safetyStrip);
+const safetyStatus=document.createElement('div');safetyStatus.id='motorSafetyState';safetyStatus.style.cssText='height:16px;line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';const safetyBar=document.createElement('progress');safetyBar.id='motorSafetyBar';safetyBar.max=1;safetyBar.className='safety-progress';safetyBar.style.cssText='width:100%;height:6px;display:block;margin:3px 0';safetyBar.setAttribute('aria-label','Protection headroom utilization');const loadedNumbers=document.createElement('div');loadedNumbers.style.cssText='font-size:11px;height:16px;line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums';safetyStrip.append(safetyStatus,safetyBar,loadedNumbers);$('scene').insertAdjacentElement('afterend',safetyStrip);
 let port=null,reader=null,writer=null,reading=null,parser=new Parser(),last=null,config=null,lastAt=0;
 let hardwareTrajectory={mode:0,distance:5,duration:8};
 let fallVisual=null, interruption=null;
@@ -74,7 +76,7 @@ const YAW_CSV_EXTRA='plant_inertia_scale,plant_damping_scale,plant_scrub_scale,c
 function yawExportValues(s){
   const y=s.yaw_odometry,m=s.yaw_balance_metrics||{};
   if(!y)return Array(YAW_CSV_EXTRA.split(',').length).fill('');
-  return [y.plant_inertia_scale,y.plant_damping_scale,y.plant_scrub_scale,s.course_offset_m,s.course_phase_elapsed_s,s.trajectory_local_position_ref_m,s.course_phase==='off'?0:({stabilize:1,leg1:2,turn:3,leg2:4,hold:5}[s.course_phase]),Number(!!y.enabled),
+  return [y.plant_inertia_scale,y.plant_damping_scale,y.plant_scrub_scale,s.course_offset_m,s.course_phase_elapsed_s,s.trajectory_local_position_ref_m,s.course_phase?.startsWith('slalom_')?s.course_stage:s.course_phase==='off'?0:({stabilize:1,leg1:2,turn:3,leg2:4,hold:5}[s.course_phase]),Number(!!y.enabled),
     y.target_heading_deg,
     y.duration_s,
     y.reference_heading_deg,
@@ -150,7 +152,7 @@ function ready(){
   if(fallVisual||interruption)throw Error('Reset the interrupted or failed experiment before running again');
   if(last.flags>>>8)throw Error('Clear the board fault before starting');
 }
-function simSetup(action){return {action,course_enabled:$('courseEnabled').checked,initial:finiteInput('initial',-Infinity,Infinity),battery:finiteInput('battery',8,12.7),trajectory:{enabled:$('trajectoryEnabled').checked,time_warp_enabled:$('trajectoryEnabled').checked&&$('trajectoryTimeWarp').checked,distance_m:finiteInput('trajectoryDistance',-20,20),duration_s:finiteInput('trajectoryDuration',1,120)},yaw:{wheelbase_m:finiteInput('wheelbaseM',.15,.8),tire_mu:finiteInput('tireMu',.05,1.5),inertia_scale:finiteInput('yawInertiaScale',.25,3),damping_scale:finiteInput('yawDampingScale',.25,3),scrub_scale:finiteInput('yawScrubScale',.25,3),enabled:$('yawEnabled').checked,target_deg:finiteInput('yawTarget',-180,180),duration_s:finiteInput('yawDuration',2,60)}};}
+function simSetup(action){return {action,slalom_enabled:$('courseEnabled').checked,course_enabled:$('courseEnabled').checked,initial:finiteInput('initial',-Infinity,Infinity),battery:finiteInput('battery',8,12.7),trajectory:{enabled:$('trajectoryEnabled').checked,time_warp_enabled:$('trajectoryEnabled').checked&&$('trajectoryTimeWarp').checked,distance_m:finiteInput('trajectoryDistance',-20,20),duration_s:finiteInput('trajectoryDuration',1,120)},yaw:{wheelbase_m:finiteInput('wheelbaseM',.15,.8),tire_mu:finiteInput('tireMu',.05,1.5),inertia_scale:finiteInput('yawInertiaScale',.25,3),damping_scale:finiteInput('yawDampingScale',.25,3),scrub_scale:finiteInput('yawScrubScale',.25,3),enabled:$('yawEnabled').checked,target_deg:finiteInput('yawTarget',-180,180),duration_s:finiteInput('yawDuration',2,60)}};}
 function start(next,jogDuty=0){
   if(simulation){if(next!==1)throw Error('Motor pulses are Hardware-only');return simAction(simSetup('configure_run'));}
   if(autoCharacterization&&!autoInternal)throw Error('Stop automated characterization first');
@@ -159,7 +161,8 @@ function start(next,jogDuty=0){
     if(!config || (config.flags&3)!==3)throw Error('Controller firmware required; this board is monitor-only or pulse-only');
     if(hardwareTrajectory.mode && !(config.flags&128))throw Error('Trajectory-capable STM32 firmware required. Build and flash the updated controller.');
     if(feedback==='emulation' && !(config.flags&64))throw Error('Updated emulation firmware required: build and flash the new controller image.');
-    if(hardwareTrajectory.mode===3 && (!(config.flags&256)||feedback==='encoder'))throw Error('Course requires updated firmware and Ideal or Unloaded Motor feedback mode.');
+    if(hardwareTrajectory.mode===4 && !(config.flags&8192))throw Error('Slalom-capable firmware required; rebuild and flash first.');
+    if(hardwareTrajectory.mode>=3 && (!(config.flags&256)||feedback==='encoder'))throw Error('Course requires updated firmware and Ideal or Unloaded Motor feedback mode.');
     next=feedback==='ideal'?3:feedback==='emulation'?7:4;
   }
   reset();mode=next;jog=jogDuty;runAt=performance.now();boardArmed=false;
@@ -203,7 +206,7 @@ function sample(f){
     if(!f.v.every(Number.isFinite)){stop('Invalid course telemetry');return;}
     const applied=!!(f.flags&64);
     if(applied&&(f.flags&16)){channelSample={ms:f.ms,pwm:f.v.slice(4,6),current:f.v.slice(6,8)};if(mode)channelPeak=channelPeak.map((p,i)=>Math.max(p,Math.abs(channelSample.current[i])));}
-    const stage=f.flags&15, dual=!!(f.flags&16), deg=x=>(x*180/Math.PI).toFixed(1);
+    const stage=(f.flags>>>16)||(f.flags&15), dual=!!(f.flags&16), deg=x=>(x*180/Math.PI).toFixed(1);
     if(stage&&mode){
       const v=(f.count|0)/1e6,rate=f.v[2],dt=courseStamp===null?0:((f.ms-courseStamp)>>>0)/1000;
       if(dt>0&&dt<.15){coursePose[0]+=v*Math.cos(f.v[0])*dt;coursePose[1]+=v*Math.sin(f.v[0])*dt;if(dual){const speed=(f.v[8]+f.v[9])/2;coursePose[2]+=speed*Math.cos(f.v[3])*dt;coursePose[3]+=speed*Math.sin(f.v[3])*dt;}}
@@ -213,7 +216,9 @@ function sample(f){
       yawSamples.push(point);
       hardwareCourseRows.push([f.ms,stage,point.ref,point.heading,dual?f.v[3]*180/Math.PI:null,point.lt,point.rt,point.lm,point.rm,applied?null:point.lv,applied?null:point.rv,point.la,point.ra,applied?null:point.lp,applied?null:point.rp,point.x,point.y,point.ex,point.ey]);if(hardwareCourseRows.length>24000)hardwareCourseRows.shift();
     }
-    $('hardwareCourseLive').textContent=([ 'Idle','Forward 5 m','Right turn 1','Forward 5 m','Right turn 2','Forward 3 m','Final hold'][stage]||'Unknown')+
+    const stageLabel=((config?.flags&8192)&&hardwareTrajectory.mode===4?(stage?courseLabel(stage):'Idle / stopped'):([ 'Idle','Forward 5 m','Right turn 1','Forward 5 m','Right turn 2','Forward 3 m','Final hold'][stage]||courseLabel(stage)));
+    hardwareCourseStage={stage,label:stageLabel,at:performance.now()};
+    $('hardwareCourseLive').textContent=stageLabel+
       ' | Virtual heading '+deg(f.v[0])+'° / '+deg(f.v[1])+'° | yaw '+deg(f.v[2])+'°/s'+
       (dual?' | Encoder heading '+deg(f.v[3])+'° | L/R speed '+f.v[8].toFixed(2)+' / '+f.v[9].toFixed(2)+' m/s':' | No dual feedback')+
       (applied?' | Applied PWM ':' | Requested PWM ')+(100*f.v[4]).toFixed(1)+' / '+(100*f.v[5]).toFixed(1)+'% | Modeled current '+f.v[6].toFixed(2)+' / '+f.v[7].toFixed(2)+' A';
@@ -581,6 +586,43 @@ function plot(id,col,title){
   g.textAlign='left';g.fillText((0).toFixed(1)+' s',55,144);g.textAlign='right';g.fillText(elapsed.toFixed(1)+' s',w-15,144);
   g.strokeStyle=color('var(--accent)');g.lineWidth=2;g.beginPath();rows.forEach((r,i)=>i?g.lineTo(X(r[0]),Y(r[col])):g.moveTo(X(r[0]),Y(r[col])));g.stroke();
 }
+const stageCue=createStageCue();
+function renderCurrentStage(age,fresh){
+  let label,stageKey=null,stageNumber='—';
+  if(simulation){
+    const phase=simState?.course_phase;
+    const activeCourse=phase&&phase!=='off';
+    if(!simState)label='Waiting for simulation telemetry';
+    else if(age>=1000||simState.stale)label='Stage unavailable · simulation telemetry stale';
+    else if(simState.status||simState.fell||simState.post_control)label='Traversal stopped · controller fault / balance ended';
+    else if(simState.stopping||simState.stop_complete)label='Traversal stopped · slowdown';
+    else if(activeCourse){
+      const stage=simState.course_stage;
+      if(phase.startsWith('slalom_'))stageNumber=String(stage).padStart(2,'0');
+      if(simState.running)stageKey='simulation:'+phase;
+      const detail=phase.startsWith('slalom_')?`Stage ${stage}/22 · ${courseLabel(stage)}`:
+        ({stabilize:'Stabilizing before course',leg1:'Leg 1 · forward travel',turn:'Turning to next leg',leg2:'Leg 2 · forward travel',hold:'Final balance hold'}[phase]||'Unknown course stage');
+      label=(simState.running?'':'Paused · ')+detail;
+      if(phase==='slalom_21')label+=` · ${(simState.course_hold_s||0).toFixed(1)} / 30 s`;
+    }else label=simState.running?'Course inactive · standalone experiment':'Idle · no course running';
+  }else if(interruption||fallVisual||(fresh&&(last.flags>>>8)))label='Traversal stopped · fault / interruption';
+  else if(!fresh)label='Stage unavailable · waiting for fresh STM32 telemetry';
+  else if(mode===5)label='Traversal stopped · slowdown';
+  else if(!mode&&!(last.flags&1))label='Idle / stopped';
+  else if(!hardwareCourseStage||performance.now()-hardwareCourseStage.at>450)label='Stage unavailable · awaiting course telemetry';
+  else if(!hardwareCourseStage.stage)label='Course inactive · standalone experiment';
+  else {
+    stageKey='hardware:'+hardwareCourseStage.stage;
+    stageNumber=String(hardwareCourseStage.stage).padStart(2,'0');
+    label=(hardwareTrajectory.mode===4?`Stage ${hardwareCourseStage.stage}/22 · `:'')+hardwareCourseStage.label;
+  }
+  const cue=stageCue(stageKey,performance.now());
+  $('courseStageBanner').className='course-stage-banner'+(cue.highlight?' stage-change':'');
+  $('stageNumber').textContent=stageNumber;
+  if($('stageChangeCue').textContent!==cue.message)$('stageChangeCue').textContent=cue.message;
+  $('stageChangeCue').hidden=!cue.highlight;
+  if($('currentStage').textContent!==label)$('currentStage').textContent=label;
+}
 function render(){
   const age=performance.now()-lastAt,fresh=last&&age<100;
   if(!simulation&&mode&&!fresh)stop('Encoder telemetry stale: motor stopped.');
@@ -603,7 +645,7 @@ function render(){
   $('feedbackMode').disabled=connecting||disconnecting||switching||!!mode;
   if(!simulation){for(const id of ['motionMode','hardwareCourse','trajectoryEnabled','trajectoryTimeWarp','trajectoryDistance','trajectoryDuration','trajectoryApply'])$(id).disabled=!!mode||connecting||disconnecting||switching;
     syncTrajectoryWarpAvailability();
-    $('trajectoryStatus').textContent=['Balance in place','Normal-time minimum jerk','Time-warped minimum jerk','Full autonomous course'][hardwareTrajectory.mode]+' · '+hardwareTrajectory.distance+' m / '+hardwareTrajectory.duration+' s';}
+    $('trajectoryStatus').textContent=['Balance in place','Normal-time minimum jerk','Time-warped minimum jerk','Legacy course','Full course + three-cone slalom'][hardwareTrajectory.mode]+' · '+hardwareTrajectory.distance+' m / '+hardwareTrajectory.duration+' s';}
   for(const id of ['jogLeft','jogRight','jogLeftReverse','jogRightReverse'])$(id).disabled=!!autoCharacterization||!canRun || !(config.count>0 && config.count<=2500);
   $('normalStop').disabled=!fresh||!controllerActive()||!config||(config.flags&4)!==4;
   $('push').disabled=$('wind').disabled=!controllerActive();
@@ -627,8 +669,8 @@ function render(){
       syncTrajectoryWarpAvailability();
     }
     const yaw=simulation?simState.yaw_odometry:hardwareYaw;
+    $('courseStatus').textContent=simState.course_phase==='off'?'Course disabled':simState.course_phase?.startsWith('slalom_')?courseLabel(simState.course_stage)+(simState.course_stage===21?' · '+simState.course_hold_s.toFixed(1)+' / 30 s':''):'Course phase: '+(simState.course_phase||'off');
     if(yaw){
-      $('courseStatus').textContent='Course phase: '+(simState.course_phase||'off');
       $('motionMode').disabled=!available||simState.running||simState.post_control||simState.building;
       $('courseEnabled').disabled=!available||simState.running||simState.post_control||simState.building;
       $('yawStatus').textContent=(yaw.enabled?'Yaw enabled':'Yaw disabled')+' · desired '+yaw.reference_heading_deg.toFixed(1)+'° · encoder '+yaw.heading_deg.toFixed(1)+'° · true model '+yaw.true_heading_deg.toFixed(1)+'° · yaw rate '+(yaw.yaw_rate_rad_s*180/Math.PI).toFixed(1)+'°/s'+(yaw.turning_limited?' · turning limited':'');
@@ -682,24 +724,35 @@ function render(){
   // Never suppress actual interlocks or change the board's fault state here.
   const active=!simulation&&!!mode&&boardArmed;
   const failed=!simulation&&!!(interruption||fallVisual||(active&&((last?.flags>>>8)||timingFrame?.flags)));
-  const slowing=active&&!!(last?.flags&16)&&!!(last?.flags&1);
-  const assist=active&&!!(last?.flags&64);
+  const slowing=active&&fresh&&!!(last?.flags&16)&&!!(last?.flags&1);
+  const assist=active&&fresh&&!!(last?.flags&64);
   const lf=active&&fresh&&loadedFrame&&last&&((last.ms-loadedFrame.ms)>>>0)<=450?loadedFrame:null;
   if(!simulation){const s=active&&fresh&&synchronizedFrame&&((last.ms-synchronizedFrame.ms)>>>0)<=450?synchronizedFrame:null;const age=s?((last.ms-s.ms)>>>0):0;const mark=age>250?' ~':'';for(const [id,i] of [['loadedLeftCurrent',0],['loadedRightCurrent',1],['current',2],['rightCurrent',3]]){const valid=s&&(i>=2||s.flags===7);$(id).textContent=valid?s.v[i].toFixed(3)+mark:'—';$(id).title=valid?'Synchronized model estimate; sample age '+age+' ms':'No fresh synchronized sample';} $('voltage').textContent=s?s.v.slice(4,6).map(x=>x.toFixed(2)).join(' / ')+mark:'—';}
   const physicalRatio=lf&&lf.v[5]>0?Math.max(lf.v[6],lf.v[7])/lf.v[5]:NaN;
   const loadedRatio=lf&&lf.v[8]>0&&lf.v[9]>0?Math.max(Math.abs(lf.v[0])/lf.v[9],Math.abs(lf.v[1])/lf.v[9],Math.abs(lf.v[2])/lf.v[8],Math.abs(lf.v[3])/lf.v[8]):NaN;
   const ratio=Math.max(physicalRatio,loadedRatio);
   const available=active&&!!lf&&Number.isFinite(ratio);
-  const color=failed?'#dc2626':slowing?'#ea580c':assist?'#eab308':available?(ratio>=.9?'#ea580c':ratio>=.7?'#eab308':'#16a34a'):'#94a3b8';
-  safetyBar.value=failed||slowing?1:available?Math.max(0,Math.min(1,ratio)):0;
-  safetyBar.style.accentColor=color;
-  safetyStatus.style.color=color;
-  safetyStatus.textContent=failed?'Fault / interruption':slowing?'Automatic slowdown active':assist?'Mode C · balance-aware intervention':available?(ratio>=.9?'Critical headroom':ratio>=.7?'Reduced headroom':'Normal control'):simulation?'Protection telemetry unavailable':mode?'Starting / awaiting protection telemetry':elapsed>0?'Stopped — reset for next run':'Ready — awaiting run';
+  const simRatio=simulation&&d&&simState.config.current_cap>0?Math.max(...d.command_A.map(Math.abs),...(d.predicted_A||[]).map(Math.abs))/simState.config.current_cap:NaN;
+  const protection=protectionStatus({
+    fault:simulation?!!(simState?.status||simState?.fell||simState?.post_control):!!(failed||(fresh&&(last?.flags>>>8))),
+    slowing:simulation?!!simState?.stopping:slowing,
+    assist:simulation?!!simState?.balance_assist_active:assist,
+    warning:simulation?!!(simState?.headroom_warning_active||simState?.command?.[8]):false,
+    active:simulation?!!simState?.running:active,
+    available:simulation?!!simState&&age<1000&&!simState.stale&&!simState.building&&Number.isFinite(simRatio):available,
+    ratio:simulation?simRatio:ratio
+  });
+  safetyBar.value=protection.value;
+  safetyBar.style.accentColor=protection.color;
+  safetyBar.style.setProperty('--safety-color',protection.color);
+  safetyStatus.style.color=protection.color;
+  safetyStatus.textContent=protection.label;
   if(available)safetyStatus.textContent+=' · '+(ratio*100).toFixed(0)+'% combined modeled utilization';
   loadedNumbers.textContent=available?'Loaded model L/R: '+lf.v.slice(0,2).map(x=>x.toFixed(3)).join(' / ')+' A · '+lf.v.slice(2,4).map(x=>x.toFixed(2)).join(' / ')+' V · Mode C bias '+lf.v[4].toFixed(2)+' N · physical utilization '+(physicalRatio*100).toFixed(0)+'% (modeled)':'Loaded model L/R: — A · — V · Mode C bias — N · headroom utilization —';
   loadedNumbers.title=loadedNumbers.textContent;safetyStatus.title=safetyStatus.textContent;
   if(!last)for(const [id] of metrics){const el=$(id);if(el)el.textContent='—';}
   if(simulation||hardwareYaw){const now=performance.now();if(now-lastYawPaint>=250){lastYawPaint=now;drawYawCharts();drawYawRover();}}
+  renderCurrentStage(age,fresh);
   draw();const paintNow=performance.now();if(paintNow-lastPlotPaint>=250){lastPlotPaint=paintNow;plot('angle',5,simulation?'Predicted lean (°)':'Virtual lean (°)');plot('travel',3,simulation||feedback==='ideal'?'Predicted travel (m)':'Encoder travel (m)');renderTrajectoryCharts();}
 }
 function drawYawRover(){
@@ -712,7 +765,10 @@ function drawYawRover(){
   const margin=24*dpr;
   const stride=Math.max(1,Math.ceil(yawSamples.length/1800));
   const pts=yawSamples.length?yawSamples.filter((p,i)=>i%stride===0||i===yawSamples.length-1):[{x:0,y:0}];
+  const showCones=simulation?!!simState?.course_phase?.startsWith('slalom_'):hardwareTrajectory.mode===4;
+  const cones=showCones?[[2,-5],[1,-5],[0,-5]]:[];
   const xs=pts.flatMap(p=>[p.x,p.ex].filter(Number.isFinite)),ys=pts.flatMap(p=>[p.y,p.ey].filter(Number.isFinite));
+  xs.push(...cones.map(c=>c[0]));ys.push(...cones.map(c=>c[1]));
   const range=Math.max(1,Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys));
   const scale=Math.min(w-2*margin,h-2*margin)/range;
   const cx=(Math.max(...xs)+Math.min(...xs))/2,cy=(Math.max(...ys)+Math.min(...ys))/2;
@@ -720,14 +776,15 @@ function drawYawRover(){
   ctx.strokeStyle='#0d9488';ctx.lineWidth=2*dpr;ctx.beginPath();
   pts.forEach((p,i)=>i?ctx.lineTo(px(p.x),py(p.y)):ctx.moveTo(px(p.x),py(p.y)));ctx.stroke();
   if(!simulation){ctx.strokeStyle='#e87945';ctx.setLineDash([5*dpr,3*dpr]);ctx.beginPath();let started=false;pts.forEach(p=>{if(!Number.isFinite(p.ex)||!Number.isFinite(p.ey))return;if(started)ctx.lineTo(px(p.ex),py(p.ey));else{ctx.moveTo(px(p.ex),py(p.ey));started=true;}});ctx.stroke();ctx.setLineDash([]);}
+  cones.forEach(([cx,cy],i)=>{ctx.fillStyle='#f97316';ctx.fillRect(px(cx-.125),py(cy+.125),.25*scale,.25*scale);ctx.fillStyle='#94a3b8';ctx.font=(10*dpr)+'px sans-serif';ctx.fillText('Cone '+(i+1),px(cx)+5*dpr,py(cy)-5*dpr);});
   const x=px(yaw.x_m),y=py(yaw.y_m),angle=-(yaw.heading_rad??yaw.heading_deg*Math.PI/180);
   ctx.save();ctx.translate(x,y);ctx.rotate(angle);
-  const len=38*dpr,width=29*dpr;
+  const len=showCones ? .45*scale : 38*dpr,width=showCones ? .40*scale : 29*dpr;
   ctx.fillStyle='#64748b';ctx.strokeStyle='#e2e8f0';ctx.lineWidth=dpr;
   ctx.fillRect(-len/2,-width/2,len,width);ctx.strokeRect(-len/2,-width/2,len,width);
   ctx.fillStyle='#1d4ed8';
-  for(const dx of [-len*.32,len*.32])for(const dy of [-width*.55,width*.55])
-    ctx.fillRect(dx-5*dpr,dy-4*dpr,10*dpr,8*dpr);
+  for(const dx of [-len*.32,len*.32])for(const dy of [-width*.4,width*.4])
+    ctx.fillRect(dx-len*.09,dy-width*.075,len*.18,width*.15);
   ctx.strokeStyle='#f59e0b';ctx.lineWidth=3*dpr;ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(len*.7,0);ctx.stroke();
   ctx.restore();
   ctx.fillStyle='#94a3b8';ctx.font=(11*dpr)+'px sans-serif';
@@ -893,7 +950,7 @@ $('trajectoryApply').onclick=guarded(async()=>{
   const distance=finiteInput('trajectoryDistance',-20,20);
   const duration=finiteInput('trajectoryDuration',1,120);
   if(!simulation){
-    hardwareTrajectory={mode:$('hardwareCourse').checked?3:!$('trajectoryEnabled').checked?0:$('trajectoryTimeWarp').checked?2:1,distance,duration};
+    hardwareTrajectory={mode:$('hardwareCourse').checked?4:!$('trajectoryEnabled').checked?0:$('trajectoryTimeWarp').checked?2:1,distance,duration};
     reset();say('STM32 trajectory configured. Press Run to start; firmware capability checked on Run.');return;
   }
   throw Error('Simulation settings apply on Run or Reset');
