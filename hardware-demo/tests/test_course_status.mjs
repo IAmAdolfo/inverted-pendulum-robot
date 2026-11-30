@@ -23,3 +23,15 @@ assert.match(courseLabel(21),/30 continuous seconds/);
 assert.match(courseLabel(22),/complete.*maintaining balance/);
 assert.equal(courseLabel(999),'Unknown course stage');
 console.log('10 safety-state/color cases and 7 course-label cases passed');
+
+const {createStageCue}=await import('../web/course_status.js');
+const cue=createStageCue();
+assert.deepEqual(cue(null,0),{highlight:false,message:''});
+assert.deepEqual(cue('stage1',100),{highlight:true,message:'Stage started'});
+assert.equal(cue('stage1',3599).highlight,true);
+assert.equal(cue('stage1',3600).highlight,false);
+assert.deepEqual(cue('stage2',4000),{highlight:true,message:'Stage changed'});
+assert.equal(cue('stage2',7500).highlight,false); // repeated renders never extend it
+assert.equal(cue(null,7600).highlight,false); // stopped/stale clears immediately
+assert.equal(cue('stage2',8000).message,'Stage started'); // resume is not a stage advance
+console.log('Stage transition cue timing, no retrigger and reset cases passed');

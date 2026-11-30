@@ -21,3 +21,16 @@ export function protectionStatus({fault=false,slowing=false,assist=false,warning
   const labels={fault:'Fault / interruption',slowing:'Slowdown active',limit:'Modeled limit reached',assist:'Mode C · balance-aware intervention',warning:'Reduced headroom',normal:'Normal control',idle:'Idle / stopped',unknown:'Protection telemetry unavailable'};
   return {state,color:colors[state],label:labels[state],value:fault||slowing?1:valid?Math.min(1,ratio):0};
 }
+
+// Trigger only on actual stage identity, never on hold-counter text updates.
+export function createStageCue(durationMs=3500) {
+  let previous=null,until=0,message='';
+  return (stageKey,now)=>{
+    if(stageKey===null){previous=null;until=0;message='';}
+    else if(stageKey!==previous){
+      message=previous===null?'Stage started':'Stage changed';
+      previous=stageKey;until=now+durationMs;
+    }
+    return {highlight:stageKey!==null&&now<until,message:now<until?message:''};
+  };
+}

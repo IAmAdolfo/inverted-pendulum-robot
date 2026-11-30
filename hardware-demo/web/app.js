@@ -1,4 +1,4 @@
-import {courseLabel,protectionStatus} from './course_status.js';
+import {courseLabel,protectionStatus,createStageCue} from './course_status.js';
 import {Parser,encode,Pendulum} from './model.js';
 import {simulationFrame,simulationRequest} from './simulation.js';
 import {recordTrajectory,recordHardwareTrajectory,clearTrajectory,renderTrajectoryCharts} from './trajectory_charts.js';
@@ -586,8 +586,9 @@ function plot(id,col,title){
   g.textAlign='left';g.fillText((0).toFixed(1)+' s',55,144);g.textAlign='right';g.fillText(elapsed.toFixed(1)+' s',w-15,144);
   g.strokeStyle=color('var(--accent)');g.lineWidth=2;g.beginPath();rows.forEach((r,i)=>i?g.lineTo(X(r[0]),Y(r[col])):g.moveTo(X(r[0]),Y(r[col])));g.stroke();
 }
+const stageCue=createStageCue();
 function renderCurrentStage(age,fresh){
-  let label;
+  let label,stageKey=null,stageNumber='—';
   if(simulation){
     const phase=simState?.course_phase;
     const activeCourse=phase&&phase!=='off';
@@ -597,6 +598,8 @@ function renderCurrentStage(age,fresh){
     else if(simState.stopping||simState.stop_complete)label='Traversal stopped · slowdown';
     else if(activeCourse){
       const stage=simState.course_stage;
+      if(phase.startsWith('slalom_'))stageNumber=String(stage).padStart(2,'0');
+      if(simState.running)stageKey='simulation:'+phase;
       const detail=phase.startsWith('slalom_')?`Stage ${stage}/22 · ${courseLabel(stage)}`:
         ({stabilize:'Stabilizing before course',leg1:'Leg 1 · forward travel',turn:'Turning to next leg',leg2:'Leg 2 · forward travel',hold:'Final balance hold'}[phase]||'Unknown course stage');
       label=(simState.running?'':'Paused · ')+detail;
@@ -608,8 +611,17 @@ function renderCurrentStage(age,fresh){
   else if(!mode&&!(last.flags&1))label='Idle / stopped';
   else if(!hardwareCourseStage||performance.now()-hardwareCourseStage.at>450)label='Stage unavailable · awaiting course telemetry';
   else if(!hardwareCourseStage.stage)label='Course inactive · standalone experiment';
-  else label=(hardwareTrajectory.mode===4?`Stage ${hardwareCourseStage.stage}/22 · `:'')+hardwareCourseStage.label;
-  $('currentStage').textContent=label;
+  else {
+    stageKey='hardware:'+hardwareCourseStage.stage;
+    stageNumber=String(hardwareCourseStage.stage).padStart(2,'0');
+    label=(hardwareTrajectory.mode===4?`Stage ${hardwareCourseStage.stage}/22 · `:'')+hardwareCourseStage.label;
+  }
+  const cue=stageCue(stageKey,performance.now());
+  $('courseStageBanner').className='course-stage-banner'+(cue.highlight?' stage-change':'');
+  $('stageNumber').textContent=stageNumber;
+  if($('stageChangeCue').textContent!==cue.message)$('stageChangeCue').textContent=cue.message;
+  $('stageChangeCue').hidden=!cue.highlight;
+  if($('currentStage').textContent!==label)$('currentStage').textContent=label;
 }
 function render(){
   const age=performance.now()-lastAt,fresh=last&&age<100;

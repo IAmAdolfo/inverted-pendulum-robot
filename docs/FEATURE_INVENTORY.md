@@ -166,3 +166,5 @@ no board rebuild or flash required.
 Current traversal stage is now displayed prominently above the main pendulum
 in Simulation and Hardware, with explicit paused/stopped/stale states. This
 reuses live telemetry and does not alter firmware or course progression.
+Stage transitions additionally receive a timed visual highlight, explicit
+change cue and large stage number; no flashing or controller changes.

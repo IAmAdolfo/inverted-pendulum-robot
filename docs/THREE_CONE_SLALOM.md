@@ -119,3 +119,10 @@ in the existing controls. This is dashboard-only and needs no board reflash.
 The mocked dashboard suite checks banner placement, hardware stage decoding,
 eight simulation stages and inactive/stale states; both real-launcher HTTP
 tests and the 17 status/label cases also pass.
+
+Stage changes now add a 3.5-second teal banner highlight, a **STAGE CHANGED**
+cue and a large stage number. The first active stage uses **STAGE STARTED**.
+Only stage identity triggers the cue; hold-counter updates do not retrigger
+it. Stale/stopped states clear it, and reduced-motion preferences disable
+color transitions. Cue timing/reset tests, mocked dashboard integration and
+both real-launcher HTTP tests pass. No firmware changes or reflash required.

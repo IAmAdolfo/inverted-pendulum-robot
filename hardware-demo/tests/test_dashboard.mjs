@@ -388,3 +388,14 @@ for(const [change,expected] of [[{running:false},/Paused/],[{stale:true},/teleme
 }
 slalomUI.render();assert.match(slalomUI.element('currentStage').textContent,/Idle \/ stopped/);
 console.log('Prominent stage banner: placement, hardware telemetry, eight simulation stages and inactive/stale states passed');
+safetyUI.api.acceptSimulation({...safetySample,course_phase:'slalom_9',course_stage:9});safetyUI.render();
+assert.equal(safetyUI.element('stageNumber').textContent,'09');
+assert.match(safetyUI.element('courseStageBanner').className,/stage-change/);
+safetyUI.api.acceptSimulation({...safetySample,course_phase:'slalom_13',course_stage:13});safetyUI.render();
+assert.equal(safetyUI.element('stageNumber').textContent,'13');
+assert.equal(safetyUI.element('stageChangeCue').textContent,'Stage changed');
+safetyUI.api.acceptSimulation({...safetySample,course_phase:'slalom_13',course_stage:13,stale:true});safetyUI.render();
+assert.equal(safetyUI.element('stageChangeCue').hidden,true);
+assert.doesNotMatch(safetyUI.element('courseStageBanner').className,/stage-change/);
+assert.match(dashboardHTML,/prefers-reduced-motion:reduce/);
+console.log('Stage-change highlight, large stage number and stale-state clearing passed');
