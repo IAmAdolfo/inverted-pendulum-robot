@@ -237,6 +237,7 @@ canvas,svg{max-width:100%}
 #metrics .metric strong{display:inline-block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;max-width:calc(100% - 22px);font-size:clamp(12px,1.1vw,16px)}
 #metrics .metric span{white-space:nowrap}
 .safety-progress{appearance:none;border:0;background:#e2e8f0}.safety-progress::-webkit-progress-bar{background:#e2e8f0}.safety-progress::-webkit-progress-value{background:var(--safety-color,#94a3b8)}.safety-progress::-moz-progress-bar{background:var(--safety-color,#94a3b8)}
+.course-stage-banner{padding:10px 19px;border-block:1px solid var(--border);display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}.course-stage-banner>span{font-size:12px;color:var(--muted)}.course-stage-banner>strong{font-size:16px;line-height:1.4;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -257,6 +258,7 @@ canvas,svg{max-width:100%}
     <div class="workspace">
       <section id="workspace" class="panel visual-panel" aria-label="Rover visualization">
         <div class="panel-header workspace-header"><div><span class="eyebrow">Live visualization</span><h2>Rover state</h2></div><span class="panel-kicker">Model / encoder</span></div>
+        <div class="course-stage-banner" role="status" aria-live="polite"><span>Current stage</span><strong id="currentStage">Waiting for telemetry</strong></div>
         <svg id="scene" role="img" aria-label="Rover travel from the encoder and simulated pendulum lean"></svg>
         <div class="scene-footer"><span id="source">Choose Simulation or Hardware.</span><span>Rover visualization is modeled in Simulation mode.</span></div>
       </section>

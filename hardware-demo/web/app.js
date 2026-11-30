@@ -8,8 +8,9 @@ const yawSamples=[];
 let synchronizedFrame=null;
 let channelPeak=[0,0],channelSample=null,protectionFrame=null,loadedFrame=null,timingFrame=null,watchdogFrame=null;
 const protectionRows=[];
+let hardwareCourseStage=null;
 let hardwareYaw=null,hardwareCourseRows=[],coursePose=[0,0,0,0],courseStamp=null;
-function clearHardwareCourse(){synchronizedFrame=null;channelPeak=[0,0];channelSample=null;protectionFrame=null;loadedFrame=null;timingFrame=null;watchdogFrame=null;protectionRows.length=0;hardwareYaw=null;hardwareCourseRows=[];coursePose=[0,0,0,0];courseStamp=null;yawSamples.length=0;}
+function clearHardwareCourse(){hardwareCourseStage=null;synchronizedFrame=null;channelPeak=[0,0];channelSample=null;protectionFrame=null;loadedFrame=null;timingFrame=null;watchdogFrame=null;protectionRows.length=0;hardwareYaw=null;hardwareCourseRows=[];coursePose=[0,0,0,0];courseStamp=null;yawSamples.length=0;}
 const $=id=>document.getElementById(id),rad=180/Math.PI;
 const faults={26:'Motor tracking watchdog: position or velocity error persisted',27:'No feasible modeled current interval',1:'PC state timed out',2:'STM32 control timing missed',3:'Encoder speed/count invalid',4:'Invalid virtual state',7:'Firmware is monitor-only',8:'UART error',9:'Board STOP latched; reset board',20:'Encoder/odometry fault latched; reset board',21:'Odometry sample exceeded 20 ms; reset board',22:'Left encoder sample rejected; reset board',23:'Right encoder sample rejected; reset board',24:'Automatic stop: voltage headroom',25:'Automatic stop: virtual balance failed',11:'Invalid C configuration',12:'Invalid C input',13:'C timing check',14:'Tilt limit',15:'No feasible modeled force; output is zero-PWM brake, not coast',16:'Normal stop timed out; output is zero-PWM brake'};
 const metrics=[['rmsModel',simulation?'Modeled RMS current L / R':'Unloaded command RMS estimate L / R','A'],['trackingTarget','Corrected left velocity target','m/s'],['trackingResidual','Left velocity tracking error','m/s'],['trackingPosition','Left position tracking error','m'],['pitchCorrection','Balance velocity correction','m/s'],['leftGPIO','Left encoder PA0 / PA1 levels',''],['leftEdges','PA0 / PA1 sampled transitions',''],['leftTimer','TIM2 register readback',''],['rightGPIO','Right encoder PA6 / PA7 levels',''],['rightEdges','PA6 / PA7 sampled transitions',''],['rightTimer','TIM3 register readback',''],['rightRawCount','Raw TIM3 counter','counts'],['sideCounts','Raw TIM2 / TIM3','counts'],['sidePositions','Run-relative encoder position L / R','m'],['sideSpeeds','Encoder speed L / R','m/s'],['sideApplied','Applied PWM L / R','%'],['sideWatchdog','Tracking watchdog L / R','s'],['rawEncoderSpeed','Raw encoder speed (reconstructed)','m/s'],['encoderCountDelta','Encoder count change / sample','counts'],['encoderVelocityResidual','Raw − filtered encoder speed','m/s'],['position','Encoder travel','m'],['speed','Encoder speed','m/s'],['rpm','Wheel speed','RPM'],['count','Raw TIM2 counter','counts'],['theta','Virtual lean','°'],['omega','Virtual lean rate','°/s'],['duty','Applied PWM','%'],['forceValue','Requested / limited force','N'],['current',simulation?'Loaded model · left current':'Estimated unloaded motor current · L','A'],['loadedLeftCurrent','Estimated loaded motor current · L','A'],['accel','Filtered base acceleration','m/s²'],['disturbance','Virtual disturbance','N'],['rate','Telemetry rate','Hz'],['voltage','PWM-equivalent voltage L / R','V'],['requestedPWM','Requested PWM L / R','%'],['plantForce','Predicted wheel force','N'],['rightCurrent',simulation?'Loaded model · right current':'Estimated unloaded motor current · R','A'],['loadedRightCurrent','Estimated loaded motor current · R','A'],['physicalPWM','Physical output',''],['torque','Modeled shaft torque','N·m'],['measuredPosition','Measured encoder travel','m'],['measuredSpeed','Measured encoder speed','m/s'],['availableForce','Force range / tracking status',''],['commandCurrent',simulation?'Command current L / R':'Unloaded command current estimate L / R','A'],['peakCurrent',simulation?'Peak modeled current L / R':'Unloaded modeled peak L / R','A'],['brakeCurrent',simulation?'Zero-PWM brake estimate L / R':'Unloaded zero-PWM brake estimate L / R','A'],['measuredCurrent','Measured motor current','A']];
@@ -215,7 +216,9 @@ function sample(f){
       yawSamples.push(point);
       hardwareCourseRows.push([f.ms,stage,point.ref,point.heading,dual?f.v[3]*180/Math.PI:null,point.lt,point.rt,point.lm,point.rm,applied?null:point.lv,applied?null:point.rv,point.la,point.ra,applied?null:point.lp,applied?null:point.rp,point.x,point.y,point.ex,point.ey]);if(hardwareCourseRows.length>24000)hardwareCourseRows.shift();
     }
-    $('hardwareCourseLive').textContent=((config?.flags&8192)&&hardwareTrajectory.mode===4?(stage?courseLabel(stage):'Idle / stopped'):([ 'Idle','Forward 5 m','Right turn 1','Forward 5 m','Right turn 2','Forward 3 m','Final hold'][stage]||courseLabel(stage)))+
+    const stageLabel=((config?.flags&8192)&&hardwareTrajectory.mode===4?(stage?courseLabel(stage):'Idle / stopped'):([ 'Idle','Forward 5 m','Right turn 1','Forward 5 m','Right turn 2','Forward 3 m','Final hold'][stage]||courseLabel(stage)));
+    hardwareCourseStage={stage,label:stageLabel,at:performance.now()};
+    $('hardwareCourseLive').textContent=stageLabel+
       ' | Virtual heading '+deg(f.v[0])+'° / '+deg(f.v[1])+'° | yaw '+deg(f.v[2])+'°/s'+
       (dual?' | Encoder heading '+deg(f.v[3])+'° | L/R speed '+f.v[8].toFixed(2)+' / '+f.v[9].toFixed(2)+' m/s':' | No dual feedback')+
       (applied?' | Applied PWM ':' | Requested PWM ')+(100*f.v[4]).toFixed(1)+' / '+(100*f.v[5]).toFixed(1)+'% | Modeled current '+f.v[6].toFixed(2)+' / '+f.v[7].toFixed(2)+' A';
@@ -583,6 +586,31 @@ function plot(id,col,title){
   g.textAlign='left';g.fillText((0).toFixed(1)+' s',55,144);g.textAlign='right';g.fillText(elapsed.toFixed(1)+' s',w-15,144);
   g.strokeStyle=color('var(--accent)');g.lineWidth=2;g.beginPath();rows.forEach((r,i)=>i?g.lineTo(X(r[0]),Y(r[col])):g.moveTo(X(r[0]),Y(r[col])));g.stroke();
 }
+function renderCurrentStage(age,fresh){
+  let label;
+  if(simulation){
+    const phase=simState?.course_phase;
+    const activeCourse=phase&&phase!=='off';
+    if(!simState)label='Waiting for simulation telemetry';
+    else if(age>=1000||simState.stale)label='Stage unavailable · simulation telemetry stale';
+    else if(simState.status||simState.fell||simState.post_control)label='Traversal stopped · controller fault / balance ended';
+    else if(simState.stopping||simState.stop_complete)label='Traversal stopped · slowdown';
+    else if(activeCourse){
+      const stage=simState.course_stage;
+      const detail=phase.startsWith('slalom_')?`Stage ${stage}/22 · ${courseLabel(stage)}`:
+        ({stabilize:'Stabilizing before course',leg1:'Leg 1 · forward travel',turn:'Turning to next leg',leg2:'Leg 2 · forward travel',hold:'Final balance hold'}[phase]||'Unknown course stage');
+      label=(simState.running?'':'Paused · ')+detail;
+      if(phase==='slalom_21')label+=` · ${(simState.course_hold_s||0).toFixed(1)} / 30 s`;
+    }else label=simState.running?'Course inactive · standalone experiment':'Idle · no course running';
+  }else if(interruption||fallVisual||(fresh&&(last.flags>>>8)))label='Traversal stopped · fault / interruption';
+  else if(!fresh)label='Stage unavailable · waiting for fresh STM32 telemetry';
+  else if(mode===5)label='Traversal stopped · slowdown';
+  else if(!mode&&!(last.flags&1))label='Idle / stopped';
+  else if(!hardwareCourseStage||performance.now()-hardwareCourseStage.at>450)label='Stage unavailable · awaiting course telemetry';
+  else if(!hardwareCourseStage.stage)label='Course inactive · standalone experiment';
+  else label=(hardwareTrajectory.mode===4?`Stage ${hardwareCourseStage.stage}/22 · `:'')+hardwareCourseStage.label;
+  $('currentStage').textContent=label;
+}
 function render(){
   const age=performance.now()-lastAt,fresh=last&&age<100;
   if(!simulation&&mode&&!fresh)stop('Encoder telemetry stale: motor stopped.');
@@ -712,6 +740,7 @@ function render(){
   loadedNumbers.title=loadedNumbers.textContent;safetyStatus.title=safetyStatus.textContent;
   if(!last)for(const [id] of metrics){const el=$(id);if(el)el.textContent='—';}
   if(simulation||hardwareYaw){const now=performance.now();if(now-lastYawPaint>=250){lastYawPaint=now;drawYawCharts();drawYawRover();}}
+  renderCurrentStage(age,fresh);
   draw();const paintNow=performance.now();if(paintNow-lastPlotPaint>=250){lastPlotPaint=paintNow;plot('angle',5,simulation?'Predicted lean (°)':'Virtual lean (°)');plot('travel',3,simulation||feedback==='ideal'?'Predicted travel (m)':'Encoder travel (m)');renderTrajectoryCharts();}
 }
 function drawYawRover(){

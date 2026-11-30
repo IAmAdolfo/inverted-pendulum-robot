@@ -107,3 +107,15 @@ A new real-launcher test follows every local script import and verifies HTTP
 dashboard tests, the mocked JavaScript dashboard suite and the 17 status/label
 cases passed afterward. Pull and restart the dashboard launcher; no firmware
 rebuild or reflash is needed for this fix.
+
+### Prominent current-stage display
+
+A persistent **Current stage** banner above the main pendulum now shows the
+live traversal stage in both modes (for example, `Stage 13/22 · Cone 2 · pass
+on right`). Simulation shows final-hold elapsed time. Paused, stopped, faulted
+and stale/missing telemetry have explicit labels; changing a setup selector
+alone does not advance the displayed stage. The detailed telemetry remains
+in the existing controls. This is dashboard-only and needs no board reflash.
+The mocked dashboard suite checks banner placement, hardware stage decoding,
+eight simulation stages and inactive/stale states; both real-launcher HTTP
+tests and the 17 status/label cases also pass.

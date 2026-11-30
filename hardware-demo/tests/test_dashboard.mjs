@@ -362,6 +362,8 @@ slalomUI.element('run').onclick();
 assert.equal(new DataView(slalomUI.api.command().buffer).getFloat32(44,true),4);
 slalomUI.api.sample({type:7,seq:2,ms:20,count:0,flags:(17<<16)|1,v:[-Math.PI,-Math.PI,0,0,0,0,0,0,0,0]});
 assert.match(slalomUI.element('hardwareCourseLive').textContent,/Cone 3.*left/);
+slalomUI.render();
+assert.match(slalomUI.element('currentStage').textContent,/Stage 17\/22.*Cone 3.*left/);
 console.log('Live safety colors, simulation stage labels and extended firmware stage decoding passed');
 slalomUI.element('stop').onclick();
 slalomUI.api.sample({...newCfg,flags:3|128|256});slalomUI.api.sample(telemetry(3,30));
@@ -369,3 +371,20 @@ slalomUI.element('reviewed').checked=true;slalomUI.element('run').onclick();
 assert.equal(slalomUI.api.command()[12],0);
 assert.match(slalomUI.element('message').textContent,/Slalom-capable firmware required/);
 console.log('Slalom command blocked on older firmware passed');
+
+// The primary stage is above the pendulum, not inside optional setup controls.
+assert.ok(dashboardHTML.indexOf('id="currentStage"')<dashboardHTML.indexOf('id="scene"'));
+assert.ok(dashboardHTML.indexOf('id="currentStage"')>dashboardHTML.indexOf('id="workspace"'));
+for(const [stage,expected] of [[1,/Leg 1/],[2,/Right turn 1/],[5,/approach cone 1/],
+  [9,/Cone 1.*left/],[13,/Cone 2.*right/],[17,/Cone 3.*left/],
+  [21,/Final balance.*12.5 \/ 30 s/],[22,/complete.*maintaining balance/]]){
+  safetyUI.api.acceptSimulation({...safetySample,course_phase:'slalom_'+stage,course_stage:stage,course_hold_s:12.5});
+  safetyUI.render();assert.match(safetyUI.element('currentStage').textContent,expected);
+}
+for(const [change,expected] of [[{running:false},/Paused/],[{stale:true},/telemetry stale/],
+  [{status:5},/Traversal stopped/]]){
+  safetyUI.api.acceptSimulation({...safetySample,course_phase:'slalom_13',course_stage:13,...change});
+  safetyUI.render();assert.match(safetyUI.element('currentStage').textContent,expected);
+}
+slalomUI.render();assert.match(slalomUI.element('currentStage').textContent,/Idle \/ stopped/);
+console.log('Prominent stage banner: placement, hardware telemetry, eight simulation stages and inactive/stale states passed');
