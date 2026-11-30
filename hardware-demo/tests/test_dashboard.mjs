@@ -30,10 +30,11 @@ async function dashboard(mode){
   const elements=new Map(),timers=[],requests=[],events={};let serialRequests=0;
   const element=id=>{
     if(elements.has(id))return elements.get(id);
-    const e={id,valueAsNumber:1,value:'',checked:false,style:{},clientWidth:500,clientHeight:320,textContent:'',previousElementSibling:{},parentElement:{appendChild(child){return child;}},closest(){return this.parentElement;},append(...children){children.forEach((c,i)=>{if(c.id){elements.set(c.id,c);c.previousElementSibling=children[i-1];}});},setAttribute(){},replaceChildren(){},getBoundingClientRect(){return {width:this.clientWidth,height:this.clientHeight,left:0,top:0,right:this.clientWidth,bottom:this.clientHeight};},getContext(){return new Proxy({},{get:()=>()=>{}});}};
+    const e={id,valueAsNumber:1,value:'',checked:false,style:{setProperty(k,v){this[k]=v;}},insertAdjacentElement(){},querySelector(){return {};},clientWidth:500,clientHeight:320,textContent:'',previousElementSibling:{},parentElement:{insertAdjacentElement(){},appendChild(child){return child;}},closest(){return this.parentElement;},append(...children){children.forEach((c,i)=>{if(c.id){elements.set(c.id,c);c.previousElementSibling=children[i-1];}});},setAttribute(){},replaceChildren(){},getBoundingClientRect(){return {width:this.clientWidth,height:this.clientHeight,left:0,top:0,right:this.clientWidth,bottom:this.clientHeight};},getContext(){return new Proxy({},{get:()=>()=>{}});}};
     elements.set(id,e);return e;
   };
   element('battery').valueAsNumber=11.1;
+  element('characterizationDuty').value='10';element('characterizationDuration').value='200';
   for(const [id,value] of Object.entries({wheelbaseM:.381,tireMu:.65,yawDuration:5,trajectoryDuration:8,trajectoryDistance:5}))element(id).valueAsNumber=value;
   const context=vm.createContext({URLSearchParams,performance,console,Uint8Array,DataView,Math,Number,Error,Promise,
     location:{search:'?mode='+mode},navigator:{serial:{requestPort(){serialRequests++;throw Error('No board');}}},
@@ -47,6 +48,7 @@ async function dashboard(mode){
     await m.link(spec=>load(spec.replace('./','')));return m;
   }
   await (await load('app.js')).evaluate();
+  element('characterizationDuty').value='10';element('characterizationDuration').value='200';
   await new Promise(r=>setTimeout(r,20));
   const render=timers.at(-1);render();
   return {element,requests,context,render,api:modules.get('app.js').namespace,serial:()=>serialRequests};
@@ -89,7 +91,7 @@ assert.equal(hw.element('force').min,'-20');
 assert.equal(hw.element('force').max,'20');
 
 assert.equal(hw.requests.length,0);
-assert.equal(hw.element('headroomControls').hidden,true);assert.equal(hw.element('run').disabled,true);
+assert.equal(hw.element('headroomControls').hidden,false);assert.equal(hw.element('run').disabled,true);
 assert.equal(hw.element('status').textContent,'Not connected');assert.equal(hw.element('position').textContent,'—');
 hw.element('run').onclick();assert.match(hw.element('message').textContent,/fresh encoder/);
 assert.equal(hw.serial(),0);
@@ -121,11 +123,11 @@ const cfg = {type:3,count:1000,v:[-50,-65,-448,-130,.25,10,.26,.01,1.375,4]};
 pulse.api.sample(cfg);
 pulse.api.sample({type:2,seq:1,ms:10,count:0,flags:2,v:[0,0,0,0,0,0,12,1920,.0485,.01]});
 pulse.element('reviewed').checked=true;pulse.render();
-assert.equal(pulse.element('jogRight').textContent,'+10% pulse · 200 ms');
+assert.equal(pulse.element('jogRight').textContent,'+10% pulse · selected duration');
 for(const [id,expected] of [['jogRight',.1],['jogLeft',-.1]]) {
   pulse.element(id).onclick();
   const packet=pulse.api.command();
-  assert.equal(packet[12],2);
+  assert.equal(packet[12],2,pulse.element('message').textContent);
   assert.ok(Math.abs(new DataView(packet.buffer,packet.byteOffset,packet.byteLength).getFloat32(36,true)-expected)<1e-6);
   pulse.api.sample({...cfg,count:0});
   // Reset through the UI before the next request.
@@ -153,7 +155,7 @@ assert.ok(Math.abs(new DataView(modes.api.command().buffer).getFloat32(20,true)-
 modes.api.sample({type:4,seq:2,ms:20,flags:3,v:[.05,.01,.2,.8,.4,.1,.15,-25,25,.01]});
 modes.api.sample(telemetry(2,20,3));modes.render();
 assert.equal(modes.element('position').textContent,'0.800');
-assert.equal(modes.element('measuredPosition').textContent,'0.000');
+assert.equal(modes.element('measuredPosition').textContent,'—');
 assert.equal(modes.element('torque').textContent,'0.100');
 assert.equal(modes.element('feedbackMode').disabled,true);
 modes.element('feedbackMode').value='encoder';modes.element('feedbackMode').onchange();
@@ -331,3 +333,39 @@ for(const [id,side] of [['jogLeft',0],['jogRight',1]]){
 selectable.api.sample({type:7,seq:2,ms:20,count:0,flags:80,v:[0,0,0,0,0,.1,0,0,0,0]});
 assert.match(selectable.element('hardwareCourseLive').textContent,/Applied PWM 0.0 \/ 10.0%/);
 console.log('Selectable motor command, reset STOP and applied PWM labeling passed');
+
+// Render actual simulation safety states rather than a permanently grey bar.
+const safetyUI=await dashboard('simulation');
+const safetySample={...structuredClone(s),running:true,stale:false,building:false,status:0,
+  config:{...s.config,current_cap:1.375},
+  current_diagnostics:{command_A:[.1,.1],predicted_A:[.1,.1],run_peak_A:.1,brake_estimate_A:[0,0]}};
+for(const [change,color] of [
+  [{},'#16a34a'],[{headroom_warning_active:true},'#eab308'],
+  [{stopping:true},'#ea580c'],[{status:5},'#dc2626'],[{running:false},'#94a3b8'],
+  [{stale:true},'#94a3b8']
+]){
+  safetyUI.api.acceptSimulation({...safetySample,...change});safetyUI.render();
+  assert.equal(safetyUI.element('motorSafetyBar').style.accentColor,color);
+  assert.equal(safetyUI.element('motorSafetyBar').style['--safety-color'],color);
+}
+safetyUI.api.acceptSimulation({...safetySample,course_phase:'slalom_13',course_stage:13});safetyUI.render();
+assert.match(safetyUI.element('courseStatus').textContent,/Cone 2.*right/);
+safetyUI.api.acceptSimulation({...safetySample,course_phase:'slalom_22',course_stage:22});safetyUI.render();
+assert.match(safetyUI.element('courseStatus').textContent,/complete.*maintaining balance/);
+const slalomUI=await dashboard('hardware');
+slalomUI.api.sample({...newCfg,flags:3|128|256|8192});slalomUI.api.sample(telemetry(1,10));
+slalomUI.element('feedbackMode').value='ideal';slalomUI.element('feedbackMode').onchange();
+slalomUI.element('hardwareCourse').checked=true;
+slalomUI.element('trajectoryApply').onclick();
+slalomUI.element('reviewed').checked=true;
+slalomUI.element('run').onclick();
+assert.equal(new DataView(slalomUI.api.command().buffer).getFloat32(44,true),4);
+slalomUI.api.sample({type:7,seq:2,ms:20,count:0,flags:(17<<16)|1,v:[-Math.PI,-Math.PI,0,0,0,0,0,0,0,0]});
+assert.match(slalomUI.element('hardwareCourseLive').textContent,/Cone 3.*left/);
+console.log('Live safety colors, simulation stage labels and extended firmware stage decoding passed');
+slalomUI.element('stop').onclick();
+slalomUI.api.sample({...newCfg,flags:3|128|256});slalomUI.api.sample(telemetry(3,30));
+slalomUI.element('reviewed').checked=true;slalomUI.element('run').onclick();
+assert.equal(slalomUI.api.command()[12],0);
+assert.match(slalomUI.element('message').textContent,/Slalom-capable firmware required/);
+console.log('Slalom command blocked on older firmware passed');

@@ -1,0 +1,98 @@
+# Three-cone slalom
+
+Implemented on `feature/cone-traversal`, based on validated controller commit
+`9fec146ec95ff16ab4ea6f29bfcdaa5c463468ce`. The balance gains, shared balance
+controller, motor allocator, yaw gains, time-warp algorithm and existing
+watchdog/STOP protections are unchanged.
+
+## Agreed course
+
+Start at (0, 0), facing +X. Travel 5 m, turn right 90 degrees, travel 5 m,
+then turn right 90 degrees. On this final straight the cone **centers** are
+at 3 m, 4 m and 5 m: global coordinates (2, -5), (1, -5), (0, -5).
+Each base is a 0.25 m square. The 1 m center spacing leaves 0.75 m between
+base edges. This supersedes the earlier edge-spacing / extra approach plan.
+Pass left, right, left relative to the direction of travel, maintaining at
+least 0.15 m between the modeled rover footprint and each base.
+
+The modeled footprint is 0.45 m long by 0.40 m wide, from the simulator.
+The supervisor uses separate rest-to-rest travel and turn stages. It begins
+the side approach at 2.1 m down the final straight, before cone 1, leaving
+room for the unchanged controller's transient position overshoot. Nominal
+side offsets are 0.7 m. Crossings are centered between cones, with turns
+outside the cone row. Heading must settle within 0.1 degree before advancing
+in slalom mode; the legacy course retains its original tolerance.
+
+Finish on the centerline at (-0.85, -5), facing -X. This places the rear
+edge 0.5 m beyond cone 3's far edge. Require 30 continuous seconds within
+the existing position/speed/lean/rate settling tolerances, with the tighter
+heading tolerance and no allocator/yaw limiting. A failed settling check
+resets the hold timer. Completion keeps the balance controller running;
+STOP remains an explicit user action. Nominal software runs take about
+nine simulated minutes, largely due to settling before each turn/travel.
+
+## Running and telemetry
+
+In the unified dashboard select **Full course + three-cone slalom**.
+Simulation uses the shared C segment definitions through the native bridge.
+In Hardware, apply trajectory settings and use updated firmware advertising
+capability bit 8192. Ideal or Unloaded Motor feedback is required; the latter
+requires dual encoder feedback. Old firmware is rejected for this new mode.
+The old firmware trajectory mode 3 and legacy simulation course API remain
+available for regression compatibility; the dashboard selects slalom mode 4.
+
+Stages 1–5 cover the initial legs and approach; 6–17 cover the three cones;
+18–20 align at the finish; 21 is the timed balance; 22 is complete/holding.
+Labels describe these actual stages. The top view shows the fixed square
+cone bases and rover footprint at the same metre scale.
+
+The safety bar now handles simulation and hardware states. Faults and modeled
+limits are red, slowdown orange, intervention/reduced headroom yellow, fresh
+normal active control green, and inactive/unavailable telemetry grey. Text
+accompanies color. Current remains **modeled**, not measured current protection.
+
+## Cloud validation (November 30, 2026)
+
+Commands from the repository root:
+
+```bash
+python -m unittest discover -s pc-sim -p 'test_*.py' -v
+python hardware-demo/tests/run_host_tests.py
+node hardware-demo/tests/test_model.mjs
+node --experimental-vm-modules hardware-demo/tests/test_dashboard.mjs
+node hardware-demo/tests/test_course_status.mjs
+```
+
+- Python discovery: **82 tests passed**, including full-course nonlinear
+  simulation at initial lean/voltage (0 degrees, 12 V), (+1 degree, 11.1 V),
+  and (-1 degree, 12 V). Minimum full-footprint gap across these cases:
+  **0.173676 m**, evaluated at every 10 ms controller sample. All stages,
+  timeout handling, hold reset, completion, finish pose and voltage bounds
+  are checked. The four slalom tests were rerun after final telemetry edits.
+- Firmware host runner: **12 C build/run configurations passed**: locked,
+  enabled, scope, feedback, odometry and slalom tests, each with desktop and
+  STM32-selected arithmetic. Both slalom virtual modes and synthetic dual
+  encoder modes complete and retain balance; command limits, stage telemetry
+  and STOP are checked. Four trace geometry checks passed (two modes in
+  each precision build), with minimum gaps **0.172896 m** (Ideal) and
+  **0.172833 m** (synthetic encoder mode).
+- Cross-precision comparison: **4,375 cases passed**, peak absolute difference
+  2.76993293e-06.
+- JavaScript model/protocol suite and mocked dashboard suite passed. The
+  dashboard suite includes live safety colors and extended stage decoding.
+  Additional status tests passed **10 state/color cases and 7 label cases**.
+
+The native simulator and host test runner now support Linux `cc` as well as
+the existing Windows Visual Studio path. Old dashboard tests needed DOM mock
+updates and alignment with existing pulse controls and synchronized telemetry.
+Generated traces/build logs are not source files.
+
+These are simulation and host tests, **not physical hardware validation**.
+No board was flashed, no motors operated, and no ARM firmware build was run
+(the cloud has no `arm-none-eabi-gcc`). STM32-selected host arithmetic is not
+an on-target execution test. Windows execution was not rerun in this Linux
+session. Course control still uses virtual yaw / encoder dead reckoning,
+not cone sensing or physical chassis localization. Clearance is checked at
+sampled modeled poses, not guaranteed under unmeasured slip, disturbances or
+a different physical footprint. The repository's physical 1.5 kg payload
+balance requirement remains a bench/rover validation task.

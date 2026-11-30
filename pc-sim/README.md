@@ -425,3 +425,13 @@ Check angle recovery, wheel speed, current estimates and voltage feasibility.
 A successful balance is not guaranteed. Falling, allocator faults, post-control
 braking and real-driver risks remain modeled as before. **Do not use this mode
 on the STM32 or infer physical electrical safety from it.**
+
+## Three-cone slalom and Linux cloud tests
+
+The dashboard's **Full course + three-cone slalom** uses cones centered at
+3/4/5 m down the last straight, with left–right–left passes and a 30-second
+final balance. See [the course guide](../docs/THREE_CONE_SLALOM.md) for exact
+geometry, software test results, and physical-validation limits.
+Linux can now compile the shared C library with `cc`; run
+`python -m unittest discover -s pc-sim -p 'test_*.py' -v` from the repository
+root. The existing Windows Visual Studio compiler path remains available.

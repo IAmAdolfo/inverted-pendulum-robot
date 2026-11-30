@@ -1,6 +1,6 @@
 """Build and load the SAME C calculations used by the STM32 firmware.
 
-Only the Python standard library and Visual Studio C build tools are required.
+Uses the Python standard library plus Visual Studio C tools on Windows or cc on Linux.
 Every DLL is content-addressed so Windows never overwrites a loaded library.
 """
 from pathlib import Path
@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent
 FIRMWARE = HERE.parent / 'shared'
 SOURCES = [FIRMWARE/'rover_control.c', FIRMWARE/'rover_control.h',
            HERE/'controller_parameters.h', HERE/'native_bridge.c', HERE.parent/'shared/rover_config.h', HERE.parent/'shared/rover_stop.h']
-SOURCES += [FIRMWARE/name for name in ["rover_encoder.c","rover_encoder.h","rover_odometry.c","rover_odometry.h","rover_motor.c","rover_motor.h","rover_types.h","rover_trajectory.c","rover_trajectory.h","rover_time_warp.c","rover_time_warp.h","rover_yaw.c","rover_yaw.h","rover_dynamics.c","rover_dynamics.h"]]
+SOURCES += [FIRMWARE/name for name in ["rover_encoder.c","rover_encoder.h","rover_odometry.c","rover_odometry.h","rover_motor.c","rover_motor.h","rover_types.h","rover_trajectory.c","rover_trajectory.h","rover_time_warp.c","rover_time_warp.h","rover_yaw.c","rover_yaw.h","rover_dynamics.c","rover_dynamics.h","rover_course.h"]]
 BUILD = HERE/'build'
 
 def fingerprint():
@@ -39,29 +39,36 @@ def compiler_setup():
     raise RuntimeError('Install Visual Studio Build Tools with Desktop development with C++, then restart.')
 
 def build(force=False):
-    if os.name != 'nt': raise RuntimeError('This launcher currently supports Windows x64.')
     stamp = fingerprint()
     BUILD.mkdir(exist_ok=True)
-    dll = BUILD/('controller_'+stamp+'.dll')
+    suffix = '.dll' if os.name == 'nt' else '.so'
+    dll = BUILD/('controller_'+stamp+suffix)
     if force and dll.exists():
         # A loaded DLL cannot be overwritten on Windows. A fresh name also
         # ensures an explicit rebuild really invokes the compiler.
         import time
-        dll = BUILD/('controller_'+stamp+'_'+str(time.time_ns())+'.dll')
+        dll = BUILD/('controller_'+stamp+'_'+str(time.time_ns())+suffix)
     if not dll.exists():
-        setup = compiler_setup()
-        # Shell metacharacters inside quotes except % are fine; reject % and
-        # newlines because cmd expands variables even inside quoted arguments.
-        for p in [HERE,FIRMWARE,BUILD,setup]:
-            if any(c in str(p) for c in '%\r\n"'): raise RuntimeError('Move the repository to a path without percent signs or quotes.')
-        script = BUILD/'compile.cmd'
-        script.write_text('@echo off\ncall "'+str(setup)+'" >nul\nif errorlevel 1 exit /b 1\n'
-            'cl /nologo /LD /std:c11 /O2 /fp:precise /W3 '
-            '/I"'+str(FIRMWARE)+'" /I"'+str(HERE)+'" '
-            '"'+str(HERE/'native_bridge.c')+'" '+ ' '.join('"'+str(p)+'"' for p in SOURCES if p.parent==FIRMWARE and p.suffix=='.c')+' '
-            '/Fe:"'+str(dll)+'" /link /INCREMENTAL:NO\n', encoding='utf-8')
-        result = subprocess.run(['cmd.exe','/d','/c',str(script)],cwd=BUILD,
-            capture_output=True,text=True,timeout=90)
+        if os.name == 'nt':
+            setup = compiler_setup()
+            # Shell metacharacters inside quotes except % are fine; reject % and
+            # newlines because cmd expands variables even inside quoted arguments.
+            for p in [HERE,FIRMWARE,BUILD,setup]:
+                if any(c in str(p) for c in '%\r\n"'): raise RuntimeError('Move the repository to a path without percent signs or quotes.')
+            script = BUILD/'compile.cmd'
+            script.write_text('@echo off\ncall "'+str(setup)+'" >nul\nif errorlevel 1 exit /b 1\n'
+                'cl /nologo /LD /std:c11 /O2 /fp:precise /W3 '
+                '/I"'+str(FIRMWARE)+'" /I"'+str(HERE)+'" '
+                '"'+str(HERE/'native_bridge.c')+'" '+ ' '.join('"'+str(p)+'"' for p in SOURCES if p.parent==FIRMWARE and p.suffix=='.c')+' '
+                '/Fe:"'+str(dll)+'" /link /INCREMENTAL:NO\n', encoding='utf-8')
+            result = subprocess.run(['cmd.exe','/d','/c',str(script)],cwd=BUILD,
+                capture_output=True,text=True,timeout=90)
+        else:
+            sources = [str(p) for p in SOURCES if p.parent == FIRMWARE and p.suffix == '.c']
+            result = subprocess.run(['cc', '-shared', '-fPIC', '-std=c11', '-O2',
+                '-I'+str(FIRMWARE), '-I'+str(HERE), str(HERE/'native_bridge.c'),
+                *sources, '-lm', '-o', str(dll)], cwd=BUILD,
+                capture_output=True, text=True, timeout=90)
         (BUILD/'last-build.txt').write_text(result.stdout+result.stderr,encoding='utf-8')
         if result.returncode or not dll.exists():
             raise RuntimeError('C build failed. Fix the source and rebuild.\n'+(result.stdout+result.stderr)[-6000:])
@@ -71,6 +78,8 @@ def build(force=False):
 class Controller:
     def __init__(self,path,stamp):
         self.stamp=stamp; self.dll=ct.CDLL(str(path))
+        for name in ('sim_course_distance', 'sim_course_turn'):
+            fn=getattr(self.dll,name);fn.argtypes=[ct.c_uint];fn.restype=ct.c_double
         ptr=ct.POINTER(ct.c_double)
         self.dll.sim_config.argtypes=[ptr];self.dll.sim_config.restype=ct.c_int
         self.dll.sim_control.argtypes=[ptr,ptr,ct.c_double,ptr];self.dll.sim_control.restype=ct.c_int

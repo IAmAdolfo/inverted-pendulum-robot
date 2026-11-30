@@ -106,21 +106,30 @@ static bool trajectory_step(DemoCore *s,const RoverState *x,float dt,RoverState 
 
 static bool course_step(DemoCore *s,const RoverState *x,float dt){
     unsigned stage=s->course.stage;
-    if(!stage||stage==6)return true;
-    bool straight=stage%2!=0;
-    double target=s->course_origin+(straight?rover_course_distance(stage):0);
+    const bool slalom=s->arm_trajectory_mode==4;
+    const unsigned hold=slalom?ROVER_SLALOM_HOLD_STAGE:6;
+    if(!stage || stage>hold || (!slalom && stage==hold))return true;
+    bool straight=slalom?rover_slalom_distance(stage)>0:stage%2!=0;
+    double distance=slalom?rover_slalom_distance(stage):rover_course_distance(stage);
+    double target=s->course_origin+(straight?distance:0);
     bool ready=fabs(x->p-target)<=.05 && fabs(x->v)<=.03 &&
         fabs(x->theta)<=.01745329252 && fabs(x->omega)<=.05235987756 &&
-        fabs(s->heading-s->heading_target)<=.03490658504 &&
+        fabs(s->heading-s->heading_target)<=(slalom?.001745329252:.03490658504) &&
         fabs(s->yaw_rate)<=.03490658504 && !s->yaw_limited && !s->virtual_cmd.saturated &&
-        (straight?s->warp.phase>=s->trajectory_duration_s:s->heading_phase>=s->heading_duration);
-    if(!rover_course_ready(&s->course,dt,ready))return s->course.elapsed<120;
-    if(straight){
-        s->course_origin=(float)target;s->trajectory_mode=0;
-        if(s->course.stage==6)return true;
-        return demo_core_heading(s,-1.5707963267948966,5);
+        (stage==hold || (straight?s->warp.phase>=s->trajectory_duration_s:s->heading_phase>=s->heading_duration));
+    if(stage==hold){
+        s->course.dwell=ready?s->course.dwell+dt:0;
+        if(s->course.dwell>=30){s->course.stage++;s->course.dwell=0;}
+        return true; /* Completion keeps balancing; never disable motors here. */
     }
-    s->trajectory_mode=2;s->trajectory_distance_m=(float)rover_course_distance(s->course.stage);
+    if(!rover_course_ready(&s->course,dt,ready))return s->course.elapsed<120;
+    if(straight)s->course_origin=(float)target;
+    unsigned next=s->course.stage;
+    s->trajectory_mode=0;
+    if(next==hold)return true;
+    double next_distance=slalom?rover_slalom_distance(next):(next%2?rover_course_distance(next):0);
+    if(next_distance==0)return demo_core_heading(s,slalom?s->heading_target+rover_slalom_turn(next)-s->heading:-1.5707963267948966,5);
+    s->trajectory_mode=2;s->trajectory_distance_m=(float)next_distance;
     s->trajectory_duration_s=8;memset(&s->warp,0,sizeof(s->warp));
     return true;
 }
@@ -144,7 +153,8 @@ void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
     for(unsigned i=0;i<10;i++)if(!isfinite(f->v[i])) { demo_core_stop(s,4);return; }
     if((DEMO_CONFIG.max_angle_rad>0 && fabsf(f->v[0])>DEMO_CONFIG.max_angle_rad) || fabsf(f->v[1])>20 ||
        f->v[2]<DEMO_CONFIG.battery_min_V || f->v[2]>DEMO_CONFIG.battery_max_V ||
-       (f->flags<=2 && fabsf(f->v[3]-s->enc.position_m)>2) || fabsf(f->v[4])>DEMO_JOG_DUTY+0.000001f || fabsf(f->v[5])>20 || (f->flags>=3 && f->flags!=5 && (f->v[6]<0 || f->v[6]>3 || floorf(f->v[6])!=f->v[6] || fabsf(f->v[7])>20 || (f->v[6]!=0 && (f->v[8]<1 || f->v[8]>120))))) { demo_core_stop(s,4);return; }
+       (f->flags<=2 && fabsf(f->v[3]-s->enc.position_m)>2) || fabsf(f->v[4])>DEMO_JOG_DUTY+0.000001f || fabsf(f->v[5])>20 || (f->flags>=3 && f->flags!=5 && (f->v[6]<0 || f->v[6]>4 || floorf(f->v[6])!=f->v[6] || fabsf(f->v[7])>20 || (f->v[6]!=0 && (f->v[8]<1 || f->v[8]>120))))) { demo_core_stop(s,4);return; }
+    if(f->flags==4 && f->v[6]==4){demo_core_stop(s,4);return;}
     if(f->flags==7 && f->v[9]!=0.0f && f->v[9]!=1.0f){demo_core_stop(s,4);return;}
     if(f->flags==2 && (f->v[9]<0 || f->v[9]>2 || floorf(f->v[9])!=f->v[9])){demo_core_stop(s,4);return;}
     if(f->flags==2 && f->v[9]!=0 && (f->v[7]!=2000 || fabsf(f->v[4])<=.10f || !s->dual_feedback)){demo_core_stop(s,4);return;}
@@ -168,7 +178,7 @@ void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
     if(s->mode==0) {
         if(f->flags!=2 && fabsf(f->v[0])>=ROVER_BALANCE_FAILED_RAD){demo_core_stop(s,4);return;}
         if(!s->stop_seen)return;
-        if(f->flags==7 && f->v[6]==3 && !s->dual_feedback){demo_core_stop(s,4);return;} /* Faults require STOP before a new Run. */
+        if(f->flags==7 && f->v[6]>=3 && !s->dual_feedback){demo_core_stop(s,4);return;} /* Faults require STOP before a new Run. */
         s->disable_balance_assist=(f->v[9]==1.0f);
         s->first_fault=0;s->watchdog_events=0;s->max_command_gap_ms=0;
         s->yaw_enabled=false;s->heading_target=0;s->heading=s->yaw_rate=0;s->virtual_duty[0]=s->virtual_duty[1]=0;
@@ -185,7 +195,7 @@ void demo_core_receive(DemoCore *s,const DemoFrame *f,uint32_t now) {
         s->trajectory_distance_m=f->v[7];s->trajectory_duration_s=f->v[8];
         s->arm_trajectory_mode=s->trajectory_mode;s->arm_distance=f->v[7];s->arm_duration=f->v[8];
         s->course=(RoverCourse){0};s->course_origin=0;
-        if(s->trajectory_mode==3){s->course.stage=1;s->trajectory_mode=2;s->trajectory_distance_m=5;s->trajectory_duration_s=8;}
+        if(s->trajectory_mode>=3){s->course.stage=1;s->trajectory_mode=2;s->trajectory_distance_m=5;s->trajectory_duration_s=8;}
         memset(&s->warp,0,sizeof(s->warp));
         s->trajectory_phase_s=s->trajectory_rate=s->trajectory_rate_dot=0;
         s->trajectory_ref_p=s->trajectory_ref_v=s->trajectory_ref_accel=0;
@@ -597,6 +607,7 @@ void demo_core_config(DemoFrame *out) {
     out->flags|=32u; /* new Mode C speed bias built into STM32 virtual demo */
     out->flags|=64u; /* unloaded motor rover-motion emulation */
     out->flags|=256u; /* course telemetry */
+    out->flags|=8192u; /* extended slalom stages and trajectory mode 4 */
     out->flags|=256u;
     out->flags|=128u; /* onboard quintic trajectory selector */
     out->flags|=512u|1024u|2048u; /* selectable channel and duration */
@@ -632,7 +643,7 @@ void demo_core_course(const DemoCore *s,DemoFrame *out){
     memset(out,0,sizeof(*out));out->type=7;out->seq=s->seq;out->ms=s->tick;
     /* Signed virtual forward velocity in micrometres/s, carried in count. */
     out->count=(uint32_t)(int32_t)(1e6f*(s->mode==7?s->target_dynamics.x[1]:s->dynamics.x[1]));
-    out->flags=s->course.stage|(s->dual_feedback?16u:0u)|(s->yaw_limited?32u:0u);
+    out->flags=(s->course.stage&15u)|(s->course.stage<<16)|(s->dual_feedback?16u:0u)|(s->yaw_limited?32u:0u);
     out->v[0]=(float)s->heading;out->v[1]=(float)s->heading_target;out->v[2]=(float)s->yaw_rate;
     out->v[3]=s->odometry.heading-s->encoder_heading_origin;
     out->v[4]=s->cmd.duty[0];out->v[5]=s->cmd.duty[1];
