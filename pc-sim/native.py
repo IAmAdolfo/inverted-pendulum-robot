@@ -81,6 +81,8 @@ class Controller:
         for name in ('sim_course_distance', 'sim_course_turn'):
             fn=getattr(self.dll,name);fn.argtypes=[ct.c_uint];fn.restype=ct.c_double
         ptr=ct.POINTER(ct.c_double)
+        self.dll.sim_course_heading_tolerance.argtypes=[ct.c_uint,ct.c_double]
+        self.dll.sim_course_heading_tolerance.restype=ct.c_double
         self.dll.sim_config.argtypes=[ptr];self.dll.sim_config.restype=ct.c_int
         self.dll.sim_control.argtypes=[ptr,ptr,ct.c_double,ptr];self.dll.sim_control.restype=ct.c_int
         self.dll.sim_normal_stop.argtypes=[ct.c_double,ct.c_double,ptr,ptr];self.dll.sim_normal_stop.restype=ct.c_int

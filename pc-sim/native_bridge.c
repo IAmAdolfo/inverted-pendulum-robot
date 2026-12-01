@@ -101,3 +101,4 @@ EXPORT int sim_yaw_dynamics(double rate,double theta,double omega,double moment,
 #include "rover_course.h"
 EXPORT double sim_course_distance(unsigned stage) { return rover_slalom_distance(stage); }
 EXPORT double sim_course_turn(unsigned stage) { return rover_slalom_turn(stage); }
+EXPORT double sim_course_heading_tolerance(unsigned stage,double dwell) { return rover_slalom_heading_tolerance(stage,dwell); }

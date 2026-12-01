@@ -186,7 +186,8 @@ class Simulation:
         p,v,theta,omega=self.x
         target=self.course_offset+distance
         balanced=abs(theta)<math.radians(1) and abs(omega)<math.radians(3) and abs(v)<.03 and not headroom
-        heading_ok=abs(self.yaw.odometry.yaw_rad-self.course_heading)<math.radians(.1) and abs(self.yaw.rate)<math.radians(2)
+        heading_tolerance=self.controller.dll.sim_course_heading_tolerance(stage,self.course_dwell)
+        heading_ok=abs(self.yaw.odometry.yaw_rad-self.course_heading)<heading_tolerance and abs(self.yaw.rate)<math.radians(2)
         if distance:
             ref=self.trajectory.step([p-self.course_offset,v,theta,omega],dt,
                 saturation=bool(self.command[8]),headroom=headroom,base_acceleration_m_s2=acceleration)
