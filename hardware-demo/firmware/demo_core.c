@@ -114,7 +114,7 @@ static bool course_step(DemoCore *s,const RoverState *x,float dt){
     double target=s->course_origin+(straight?distance:0);
     bool ready=fabs(x->p-target)<=.05 && fabs(x->v)<=.03 &&
         fabs(x->theta)<=.01745329252 && fabs(x->omega)<=.05235987756 &&
-        fabs(s->heading-s->heading_target)<=(slalom?.001745329252:.03490658504) &&
+        fabs(s->heading-s->heading_target)<=(slalom?rover_slalom_heading_tolerance(stage,s->course.dwell):.03490658504) &&
         fabs(s->yaw_rate)<=.03490658504 && !s->yaw_limited && !s->virtual_cmd.saturated &&
         (stage==hold || (straight?s->warp.phase>=s->trajectory_duration_s:s->heading_phase>=s->heading_duration));
     if(stage==hold){

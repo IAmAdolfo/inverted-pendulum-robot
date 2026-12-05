@@ -18,6 +18,16 @@ static inline bool rover_course_ready(RoverCourse *c,double dt,bool ready){
  */
 #define ROVER_SLALOM_HOLD_STAGE 21u
 #define ROVER_SLALOM_COMPLETE_STAGE 22u
+/* Enter intermediate-stage settling at 0.3 degree. Once settling has
+ * started, tolerate bounded heading ripple rather than chatter at that
+ * boundary. Any other failed readiness check resets dwell and re-arms the
+ * precise entry condition. Final hold retains its continuous 0.1-degree gate.
+ */
+static inline double rover_slalom_heading_tolerance(unsigned stage,double dwell) {
+    if(stage>0 && stage<ROVER_SLALOM_HOLD_STAGE)
+        return dwell>0 ? .008726646260 : .005235987756; /* 0.5 / 0.3 degree */
+    return .001745329252; /* Final hold: 0.1 degree, radians */
+}
 static inline double rover_slalom_distance(unsigned stage) {
     switch(stage) {
     case 1: case 3:return 5; case 5:return 2.1;

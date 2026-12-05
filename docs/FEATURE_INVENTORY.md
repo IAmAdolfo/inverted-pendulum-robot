@@ -168,3 +168,14 @@ in Simulation and Hardware, with explicit paused/stopped/stale states. This
 reuses live telemetry and does not alter firmware or course progression.
 Stage transitions additionally receive a timed visual highlight, explicit
 change cue and large stage number; no flashing or controller changes.
+
+### December 1, 2026 — slalom intermediate-stage settling
+
+Stages 1–20 use 0.3-degree heading entry / 0.5-degree exit hysteresis for the
+existing 0.5 s settling timer. All other readiness guards remain; final hold
+still requires the original continuous 30 s and 0.1-degree heading gate.
+Shared C defines the rule for firmware and simulator. Three full-course PC
+simulations are about 47 s faster (~9%) with minimum modeled gap 0.170110 m;
+firmware host traces retain >=0.167290 m. This is software validation, not proof
+of faster physical operation or elimination of motor hunting. Firmware changes
+require rebuild/flash; see THREE_CONE_SLALOM.md for evidence and limitations.

@@ -20,16 +20,18 @@ The supervisor uses separate rest-to-rest travel and turn stages. It begins
 the side approach at 2.1 m down the final straight, before cone 1, leaving
 room for the unchanged controller's transient position overshoot. Nominal
 side offsets are 0.7 m. Crossings are centered between cones, with turns
-outside the cone row. Heading must settle within 0.1 degree before advancing
-in slalom mode; the legacy course retains its original tolerance.
+outside the cone row. Intermediate slalom stages enter settling within 0.3 degree of target heading.
+During the existing 0.5-second dwell, a 0.5-degree exit band tolerates small
+heading ripple. Any failed readiness check resets dwell and requires 0.3-degree
+alignment again. Final hold remains at 0.1 degree; legacy course is unchanged.
 
 Finish on the centerline at (-0.85, -5), facing -X. This places the rear
 edge 0.5 m beyond cone 3's far edge. Require 30 continuous seconds within
-the existing position/speed/lean/rate settling tolerances, with the tighter
-heading tolerance and no allocator/yaw limiting. A failed settling check
+the existing position/speed/lean/rate settling tolerances, with the original
+0.1-degree final-heading tolerance and no allocator/yaw limiting. A failed settling check
 resets the hold timer. Completion keeps the balance controller running;
 STOP remains an explicit user action. Nominal software runs take about
-nine simulated minutes, largely due to settling before each turn/travel.
+eight simulated minutes, largely due to settling before each turn/travel.
 
 ## Running and telemetry
 
@@ -126,3 +128,57 @@ Only stage identity triggers the cue; hold-counter updates do not retrigger
 it. Stale/stopped states clear it, and reduced-motion preferences disable
 color transitions. Cue timing/reset tests, mocked dashboard integration and
 both real-launcher HTTP tests pass. No firmware changes or reflash required.
+
+### December 1: reduce intermediate-stage settling delays
+
+The uploaded November 30 unloaded-emulation trace reached final hold at 433.38 s.
+Stage 14 alone lasted 66.39 s: position was within 0.05 m for 99.5% of its
+samples and virtual lean within 1 degree for 100%, but heading was within the
+old 0.1-degree band for only 2.1%. These are per-condition occupancy statistics,
+not proof that heading alone caused every delay. Speed/rate checks also reset
+settling. Motor hunting itself is not repaired by changing stage acceptance.
+
+Intermediate stages 1–20 now enter the existing half-second settling dwell at
+0.3 degree heading error and reset it above 0.5 degree. Any other failed
+readiness check also resets dwell, requiring the entry band again. This avoids
+repeated heading-boundary resets without skipping reference completion,
+position/speed/lean/rate requirements, yaw/current saturation checks, or stage
+timeout. Shared C supplies the tolerance to firmware and the PC simulator.
+Stage 21 still requires 30 continuous seconds with the original 0.1-degree
+heading tolerance. Neither final-hold behavior nor legacy course is relaxed.
+No balance/yaw gains, motor tracking gains, PWM/current limits, watchdog or
+STOP behavior changed.
+
+Measured software comparisons (seconds include final hold):
+
+| Nonlinear PC simulation | Baseline | Updated | Updated minimum footprint gap |
+|---|---:|---:|---:|
+| 0 degrees, 12 V | 533.71 | 486.60 | 0.170116 m |
+| +1 degree, 11.1 V | 534.23 | 487.10 | 0.170118 m |
+| -1 degree, 12 V | 534.23 | 487.09 | 0.170110 m |
+
+Firmware host Ideal and synthetic-encoder runs complete at 493.25 / 492.99 s;
+minimum sampled gaps are 0.167343 / 0.167290 m in both arithmetic profiles.
+This reduces the nominal total time by about 9–10%, not to a four-minute course.
+The 0.15 m minimum clearance and final pose assertions remain unchanged.
+
+Validation commands:
+
+```bash
+python -m unittest discover -s pc-sim -p test_slalom.py -v
+python -m unittest discover -s pc-sim -p 'test_*.py' -v
+python hardware-demo/tests/run_host_tests.py
+```
+
+Full Python discovery passes 86 tests. The focused suite passes 7 tests,
+including three full-course cases, entry/exit
+heading ripple, reset by each of ten readiness guards, unchanged strict final
+hold, timeout and geometry. The host runner passes all 12 configurations,
+four sampled-path geometry checks and 4,375 precision comparisons (peak absolute
+difference 2.76993293e-06). A pristine baseline snapshot passes its 4 original
+slalom tests. An initial baseline run was interrupted by the source-fingerprint
+guard when candidate edits changed shared source; the pristine rerun avoids
+that contamination. No physical hardware run, Windows run or ARM firmware build
+was performed. Hardware improvement remains unverified and requires rebuilding,
+flashing and a fresh recorded run. The previous physical trace's final-hold
+oscillation remains an open issue; do not claim this change fixes it.

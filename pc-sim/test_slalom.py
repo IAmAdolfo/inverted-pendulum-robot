@@ -34,6 +34,7 @@ class SlalomTests(unittest.TestCase):
                 self.assertEqual(stages,list(range(23)))
                 self.assertGreaterEqual(minimum,.15)
                 self.assertGreaterEqual(s.t-hold_start,30-1e-4)
+                self.assertLess(s.t,510, 'Intermediate stages must not regress to the old ~534 s settling time')
                 self.assertAlmostEqual(x,FINISH[0],delta=.05)
                 self.assertAlmostEqual(y,FINISH[1],delta=.05)
                 self.assertAlmostEqual(s.yaw.psi,FINISH[2],delta=math.radians(.1))
@@ -55,5 +56,48 @@ class SlalomTests(unittest.TestCase):
         s.course_stage=1;s.course_phase='slalom_1';s.t=121
         s.slalom_reference(.01,False,0)
         self.assertNotEqual(s.status,0);self.assertEqual(s.course_stage,1)
+
+    def settling_turn(self):
+        s=Simulation(self.controller);s.slalom_enabled=True;s.course_enabled=True;s.reset()
+        s.course_stage=2;s.course_phase='slalom_2';s.yaw.time=5;s.yaw.duration_s=5
+        s.x=[0,0,0,0];s.yaw.rate=0;s.yaw.limited=False
+        return s
+
+    def test_heading_ripple_can_finish_intermediate_settle(self):
+        s=self.settling_turn()
+        s.yaw.odometry.yaw_rad=math.radians(.4)
+        s.slalom_reference(.01,False,0)
+        self.assertEqual(s.course_dwell,0) # outside entry band
+        s.yaw.odometry.yaw_rad=math.radians(.25)
+        s.slalom_reference(.01,False,0)
+        self.assertGreater(s.course_dwell,0)
+        for i in range(49):
+            s.yaw.odometry.yaw_rad=math.radians(.4 if i%2 else -.4)
+            s.slalom_reference(.01,False,0)
+        self.assertEqual(s.course_stage,3)
+        self.assertEqual(s.course_dwell,0)
+
+    def test_heading_hysteresis_never_bypasses_other_settling_guards(self):
+        for guard in ('heading','position','speed','lean','lean_rate','yaw_rate','yaw_limit','allocator','headroom','phase'):
+            with self.subTest(guard=guard):
+                s=self.settling_turn();s.course_dwell=.49
+                s.yaw.odometry.yaw_rad=math.radians(.4)
+                if guard=='heading':s.yaw.odometry.yaw_rad=math.radians(.6)
+                if guard=='position':s.x[0]=.06
+                if guard=='speed':s.x[1]=.04
+                if guard=='lean':s.x[2]=math.radians(1.1)
+                if guard=='lean_rate':s.x[3]=math.radians(3.1)
+                if guard=='yaw_rate':s.yaw.rate=math.radians(2.1)
+                if guard=='yaw_limit':s.yaw.limited=True
+                if guard=='allocator':s.command[8]=1
+                if guard=='phase':s.yaw.time=4
+                s.slalom_reference(.01,guard=='headroom',0)
+                self.assertEqual(s.course_stage,2);self.assertEqual(s.course_dwell,0)
+
+    def test_final_hold_does_not_inherit_heading_hysteresis(self):
+        s=self.settling_turn();s.course_stage=21;s.course_dwell=29.99
+        s.yaw.odometry.yaw_rad=math.radians(.2)
+        s.slalom_reference(.01,False,0)
+        self.assertEqual(s.course_stage,21);self.assertEqual(s.course_hold_s,0)
 
 if __name__=='__main__':unittest.main()
